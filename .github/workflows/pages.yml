@@ -6,6 +6,9 @@ on:
     paths:
       - site/**
       - serve/**
+      - internal/**
+      - go.mod
+      - go.sum
       - src/**
       - .github/workflows/pages.yml
   workflow_dispatch:

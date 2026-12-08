@@ -1,7 +1,8 @@
-package main
+// Package build writes an app as static files.
+package build
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,16 +12,23 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/foalk-inc/silk/internal/importmap"
 )
 
-// build writes the app as static files into outDir, for any static host and
+type compiler interface {
+	Compile(ctx context.Context, name string, source []byte) (string, error)
+}
+
+// Build writes the app as static files into outDir, for any static host and
 // any base path: every URL it writes is relative. Packages load from cdn
-// through the import map recorded in js.importmap.json, which build only reads.
+// through the import map recorded in js.importmap.json, which Build only
+// reads; it must have been made from the js.lock named lockID.
 //
 // The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
 // without the dev client a browser's import.meta has no hot, so it never runs.
-func build(h *helper, appDir, outDir, cdn, lockID string) error {
-	made, err := builtRecord(h, appDir, lockID)
+func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string) error {
+	made, err := builtRecord(ctx, c, appDir, lockID)
 	if err != nil {
 		return err
 	}
@@ -28,7 +36,7 @@ func build(h *helper, appDir, outDir, cdn, lockID string) error {
 		return err
 	}
 
-	err = filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
+	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -52,13 +60,13 @@ func build(h *helper, appDir, outDir, cdn, lockID string) error {
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			mapJSON, err := made.browserMap(cdn)
+			mapJSON, err := made.BrowserMap(cdn)
 			if err != nil {
 				return err
 			}
 			content = []byte(builtPage(string(content), string(mapJSON)))
 		case filepath.Ext(rel) == ".tsx" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
-			code, err := h.compile(filepath.Base(rel), content)
+			code, err := c.Compile(ctx, filepath.Base(rel), content)
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
@@ -70,30 +78,21 @@ func build(h *helper, appDir, outDir, cdn, lockID string) error {
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
-	if err != nil {
-		return err
-	}
-	fmt.Printf("built %s\n", outDir)
-	return nil
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
 // current js.lock and covers every package the app imports.
-func builtRecord(h *helper, appDir, lockID string) (*record, error) {
-	content, err := os.ReadFile(filepath.Join(appDir, "js.importmap.json"))
+func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*importmap.Record, error) {
+	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("js.importmap.json is missing; run install")
 	} else if err != nil {
 		return nil, err
 	}
-	var made record
-	if err := json.Unmarshal(content, &made); err != nil {
-		return nil, fmt.Errorf("js.importmap.json: %w", err)
-	}
 	if made.Lock != lockID {
 		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
 	}
-	wanted, err := appImports(h, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
+	wanted, err := importmap.AppImports(ctx, c, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
 	if err != nil {
 		return nil, err
 	}

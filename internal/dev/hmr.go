@@ -1,10 +1,11 @@
-package main
+package dev
 
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"io/fs"
-	"log"
+	"log/slog"
 	"net/http"
 	"path"
 	"strings"
@@ -24,7 +25,10 @@ type message struct {
 	Message string `json:"message,omitempty"`
 }
 
+// hub holds the pages connected for HMR.
 type hub struct {
+	log *slog.Logger
+
 	mu    sync.Mutex
 	conns map[*websocket.Conn]bool
 }
@@ -32,24 +36,32 @@ type hub struct {
 func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil) // rejects other origins
 	if err != nil {
-		return
+		return // Accept has answered the request
 	}
-	h.mu.Lock()
-	h.conns[conn] = true
-	h.mu.Unlock()
+	h.add(conn)
+	defer h.remove(conn)
 	<-conn.CloseRead(r.Context()).Done()
-	h.mu.Lock()
-	delete(h.conns, conn)
-	h.mu.Unlock()
 }
 
-func (h *hub) send(m message) {
+func (h *hub) add(conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.conns[conn] = true
+}
+
+func (h *hub) remove(conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.conns, conn)
+}
+
+func (h *hub) send(ctx context.Context, m message) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for conn := range h.conns {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
 		if err := wsjson.Write(ctx, conn, m); err != nil {
-			log.Printf("hmr: %v", err)
+			h.log.Warn("hmr: send failed", "err", err)
 		}
 		cancel()
 	}
@@ -64,13 +76,19 @@ func withHotContext(id, code string) string {
 		`import.meta.hot = __silkHot(` + quote(id) + `);` + code
 }
 
-// watch polls src/ and reports what changed. File system notifications
-// would be quicker and cheaper.
-func watch(app fs.FS, h *helper, clients *hub, refresh func() (bool, error)) {
+// quote renders s as a JavaScript string literal.
+func quote(s string) string {
+	b, _ := json.Marshal(s) // not actionable: a string always marshals
+	return string(b)
+}
+
+// watch polls src/ and reports what changed until ctx is done. File system
+// notifications would be quicker and cheaper.
+func (s *server) watch(ctx context.Context) {
 	modified := map[string]time.Time{}
 	broken := false // the last refresh failed, so the page may be stale
 	for first := true; ; first = false {
-		err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
+		err := fs.WalkDir(s.app, "src", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
 				return err
 			}
@@ -89,50 +107,54 @@ func watch(app fs.FS, h *helper, clients *hub, refresh func() (bool, error)) {
 			if first {
 				return nil
 			}
-			m := change(app, h, name)
+			m := s.change(ctx, name)
 			if path.Ext(name) == ".tsx" && m.Type != "error" {
 				// A page cannot gain import map entries, so it is reloaded.
-				switch updated, err := refresh(); {
+				switch updated, err := s.imports.refresh(ctx); {
 				case err != nil:
-					log.Printf("hmr: %v", err)
+					s.log.Error("hmr: import map", "err", err)
 					m, broken = message{Type: "error", Message: err.Error()}, true
 				case updated || broken:
-					log.Printf("hmr: reload")
+					s.log.Info("hmr: reload")
 					m, broken = message{Type: "reload"}, false
 				}
 			}
-			clients.send(m)
+			s.clients.send(ctx, m)
 			return nil
 		})
 		if err != nil {
-			log.Printf("watch: %v", err) // editors briefly rename files
+			s.log.Debug("watch", "err", err) // editors briefly rename files
 		}
-		time.Sleep(100 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 
-func change(app fs.FS, h *helper, name string) message {
+func (s *server) change(ctx context.Context, name string) message {
 	start := time.Now()
 	id := "/" + name
 	switch path.Ext(name) {
 	case ".css":
-		log.Printf("hmr: css %s", id)
+		s.log.Info("hmr: css", "id", id)
 		return message{Type: "css", ID: id}
 	case ".tsx":
-		source, err := fs.ReadFile(app, name)
+		source, err := fs.ReadFile(s.app, name)
 		if err != nil {
 			return message{Type: "reload"}
 		}
-		code, err := h.compile(path.Base(name), source)
+		code, err := s.c.Compile(ctx, path.Base(name), source)
 		if err != nil {
-			log.Printf("hmr: error in %s: %v", id, err)
+			s.log.Error("hmr: compile", "id", id, "err", err)
 			return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
 		}
 		if strings.Contains(code, "import.meta.hot") {
-			log.Printf("hmr: update %s (compiled in %v)", id, time.Since(start).Round(time.Millisecond))
+			s.log.Info("hmr: update", "id", id, "took", time.Since(start).Round(time.Millisecond))
 			return message{Type: "update", ID: id}
 		}
 	}
-	log.Printf("hmr: reload for %s", id)
+	s.log.Info("hmr: reload", "id", id)
 	return message{Type: "reload"}
 }

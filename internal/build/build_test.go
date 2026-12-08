@@ -1,10 +1,15 @@
-package main
+package build
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/foalk-inc/silk/internal/apptest"
+	"github.com/foalk-inc/silk/internal/importmap"
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -15,8 +20,8 @@ const testLock = `{"version":"5"}`
 // "greet"; files are relative to the app.
 func testBuildApp(tb testing.TB, files map[string]string) string {
 	tb.Helper()
-	made := &record{
-		Lock: lockIDOf([]byte(testLock)),
+	made := &importmap.Record{
+		Lock: importmap.LockID([]byte(testLock)),
 		Imports: map[string]string{
 			"greet":            "greet@1.0.0/index.js",
 			"@solidjs/web":     "@solidjs/web@2.0.5/dist/web.dev.js", // the compiler's imports
@@ -24,11 +29,9 @@ func testBuildApp(tb testing.TB, files map[string]string) string {
 		},
 		Integrity: map[string]string{"greet@1.0.0/index.js": "sha384-x"},
 	}
-	app := tb.TempDir()
-	require.NoError(tb, writeRecord(filepath.Join(app, "js.importmap.json"), made))
-	for name, content := range files {
-		testWrite(tb, filepath.Join(app, filepath.FromSlash(name)), content)
-	}
+	app := apptest.App(tb, files)
+	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
+	require.NoError(tb, err)
 	return app
 }
 
@@ -36,6 +39,8 @@ const testPage = `<link rel="stylesheet" href="/src/style.css" /><!-- importmap 
 	`<script type="module" src="/src/main.tsx"></script><a href="https://example.test/">x</a>`
 
 func TestBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":            testPage,
 		"package.json":          `{}`,
@@ -48,7 +53,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(testHelper(t), app, out, "https://cdn.test/npm/", lockIDOf([]byte(testLock))))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock))))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -74,6 +79,8 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuild_Record(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	tests := map[string]struct {
 		main   string
 		lock   string
@@ -91,7 +98,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := build(testHelper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", lockIDOf([]byte(tt.lock)))
+			err := Build(ctx, wasmtest.Helper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)))
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")
@@ -117,9 +124,9 @@ func TestClearOut(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			app, out := filepath.Join(root, "app"), filepath.Join(root, filepath.FromSlash(tt.out))
-			testWrite(t, filepath.Join(app, "src", "main.tsx"), "")
+			apptest.Write(t, filepath.Join(app, "src", "main.tsx"), "")
 			if tt.existing != "" {
-				testWrite(t, filepath.Join(out, filepath.FromSlash(tt.existing)), "x")
+				apptest.Write(t, filepath.Join(out, filepath.FromSlash(tt.existing)), "x")
 			}
 
 			err := clearOut(app, out)

@@ -27,7 +27,8 @@ Specifications are recorded as ADRs in GitHub Discussions.
 | Path | Contents |
 |---|---|
 | `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
-| `serve/` | Development server: fetching, serving and HMR (Go) |
+| `serve/` | The command: flags, and which step runs for each subcommand (Go) |
+| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper) |
 | `bench/` | Transform timing (Go) |
 | `testdata/app/` | A small Solid app to try it with |
 
@@ -47,7 +48,7 @@ Open `http://127.0.0.1:5199/` to see the sample app. Edits under `testdata/app/s
 
 The cache is only for speed. Without `-cache`, the browser loads packages from a CDN (jsDelivr by default, `-cdn` to change it), checking each file against the hashes in `js.importmap.json`. With `-cache <cache-dir>`, locked packages that are already there are served locally.
 
-Instead of `dev` you can run `install` (add what is missing to `js.lock`), `update` (resolve everything again) or `tidy` (make `dependencies` in `package.json` match what `src` imports, then install: a package `js.lock` already holds keeps its version, a new one gets the newest). These need `-cache`. Versions published less than `-min-age` ago (default `24h`, `0` turns it off) are skipped. `dev` updates `js.importmap.json` by itself when you import something new from a declared package, but never touches `js.lock`; after changing `package.json`, run `install` and restart `dev`. Flags go before the command.
+Instead of `dev` you can run `install` (add what is missing to `js.lock`), `update` (resolve everything again) or `tidy` (make `dependencies` in `package.json` match what `src` imports, then install: a package `js.lock` already holds keeps its version, a new one gets the newest). These need `-cache`. Versions published less than `-min-age` ago (default `24h`, `0` turns it off) are skipped. `dev` updates `js.importmap.json` by itself when you import something new from a declared package, but never touches `js.lock`; after changing `package.json`, run `install` and restart `dev`. Flags go before the command; `-v` also logs every request and fetched package.
 
 On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
 
@@ -58,6 +59,7 @@ The Go tests load the WASM, so build it first. To skip the Rust build, download 
 ```sh
 gh run download --name silk-solid.wasm --dir target/wasm32-wasip1/release
 go test ./...
+golangci-lint run   # CI uses v2.13.1
 ```
 
 The Rust tests run as WASM, with wazero as the runner:

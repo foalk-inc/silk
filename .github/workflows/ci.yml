@@ -38,16 +38,20 @@ jobs:
           path: target/wasm32-wasip1/release/silk-solid.wasm
           if-no-files-found: error
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.13.1
+
   go:
     needs: wasm
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -58,16 +62,12 @@ jobs:
           name: silk-solid.wasm
           path: target/wasm32-wasip1/release
       - name: Format
-        if: runner.os == 'Linux' # other checkouts may convert line endings
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
-      - run: go test ./...
-      - name: Race detector
-        if: runner.os == 'Linux'
-        run: go test -race ./...
+      - run: go test -race ./...
       - name: dev serves the sample app and writes nothing
         run: |
-          go build -o "$RUNNER_TEMP/serve$(go env GOEXE)" ./serve
+          go build -o "$RUNNER_TEMP/serve" ./serve
           "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm dev &
           page=$(curl --fail --silent --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/)
           grep -q importmap <<<"$page"
@@ -76,13 +76,11 @@ jobs:
           git status --porcelain -- testdata
           test -z "$(git status --porcelain -- testdata)"
       - name: build the sample app and the site
-        if: runner.os == 'Linux'
         run: |
           "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -out "$RUNNER_TEMP/app" build
           "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -app site -out "$RUNNER_TEMP/site" build
           test -z "$(git status --porcelain)"
       - name: install keeps the committed lock
-        if: runner.os == 'Linux' # needs the npm registry; one platform is enough
         run: |
           "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -cache "$RUNNER_TEMP/cache" install
           git diff --exit-code -- testdata

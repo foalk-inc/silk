@@ -1,0 +1,196 @@
+package npm_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/silk/internal/npm/npmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestClient_Fetch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	p, downloads := npmtest.Package(t, "@scope/greet", "1.0.0", map[string]string{"lib/index.js": "export {};"})
+	client := npmtest.Client(t, "")
+	cache := t.TempDir()
+
+	require.NoError(t, client.Fetch(ctx, cache, filepath.Join(cache, "a"), []npm.Package{p}))
+	require.NoError(t, client.Fetch(ctx, cache, filepath.Join(cache, "b"), []npm.Package{p}))
+
+	content, err := os.ReadFile(filepath.Join(cache, "b", "@scope", "greet", "lib", "index.js"))
+	require.NoError(t, err)
+	assert.Equal(t, "export {};", string(content))
+	assert.EqualValues(t, 1, downloads.Load(), "the second tree must come from the cached archive")
+}
+
+func TestClient_Fetch_Integrity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	other, _ := npmtest.Package(t, "other", "1.0.0", map[string]string{"index.js": "tampered"})
+
+	tests := map[string]struct {
+		integrity string
+	}{
+		"hash of other content": {integrity: other.Dist.Integrity},
+		"weaker algorithm":      {integrity: "sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk="},
+		"empty":                 {integrity: ""},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{"index.js": "export {};"})
+			p.Dist.Integrity = tt.integrity
+			cache := t.TempDir()
+
+			err := npmtest.Client(t, "").Fetch(ctx, cache, filepath.Join(cache, "tree"), []npm.Package{p})
+
+			assert.Error(t, err)
+			assert.NoDirExists(t, filepath.Join(cache, "tree"))
+			entries, err := os.ReadDir(filepath.Join(cache, "tarballs"))
+			require.NoError(t, err)
+			assert.Empty(t, entries, "a rejected archive must not be cached")
+		})
+	}
+}
+
+func TestClient_Fetch_UnsafePaths(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	tests := map[string]struct {
+		name string
+		file string
+	}{
+		"file climbs out":  {name: "greet", file: "../../escaped.js"},
+		"name climbs out":  {name: "../escaped", file: "index.js"},
+		"name is absolute": {name: "/escaped", file: "index.js"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, tt.name, "1.0.0", map[string]string{tt.file: "x"})
+			cache := t.TempDir()
+
+			err := npmtest.Client(t, "").Fetch(ctx, cache, filepath.Join(cache, "tree"), []npm.Package{p})
+
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestFiles(t *testing.T) {
+	tree := fstest.MapFS{"greet/index.js": {Data: []byte("export {};")}}
+	handler := npm.Files(tree, []npm.Package{{Name: "greet", Version: "1.0.0"}})
+
+	tests := map[string]struct {
+		path string
+		want int
+	}{
+		"locked version": {path: "greet@1.0.0/index.js", want: http.StatusOK},
+		"other version":  {path: "greet@2.0.0/index.js", want: http.StatusNotFound},
+		"no version":     {path: "greet/index.js", want: http.StatusNotFound},
+		"missing file":   {path: "greet@1.0.0/nope.js", want: http.StatusNotFound},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "http://silk.test/", nil)
+			r.URL.Path = tt.path // as left by http.StripPrefix
+			w := httptest.NewRecorder()
+
+			handler.ServeHTTP(w, r)
+
+			assert.Equal(t, tt.want, w.Code)
+		})
+	}
+}
+
+// The resolver's rules are tested in Rust; these check the way in and out.
+func TestClient_Resolve(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	registry := npmtest.Registry(t, map[string][]string{"greet": {"1.0.0", "1.2.0"}}, nil)
+	client := npmtest.Client(t, registry)
+
+	packages, lock, err := client.Resolve(ctx, []string{"greet@^1.0.0"}, nil, false)
+	require.NoError(t, err)
+	require.Len(t, packages, 1)
+	assert.Equal(t, "greet@1.2.0", packages[0].ID)
+
+	again, sameLock, err := client.Resolve(ctx, []string{"greet@^1.0.0"}, lock, true)
+	require.NoError(t, err)
+	require.Len(t, again, 1)
+	// The lock keeps no tarball URL: it names the default registry's.
+	assert.Equal(t, packages[0].ID, again[0].ID, "a frozen resolve must reproduce the lock")
+	assert.Equal(t, packages[0].Dist.Integrity, again[0].Dist.Integrity)
+	assert.Equal(t, string(lock), string(sameLock))
+}
+
+func TestClient_Resolve_FrozenWithoutLock(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	_, _, err := npmtest.Client(t, npm.Registry).Resolve(ctx, nil, nil, true)
+
+	assert.ErrorContains(t, err, "js.lock is missing")
+}
+
+func TestClient_Resolve_UnknownPackage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	registry := npmtest.Registry(t, nil, nil)
+
+	_, _, err := npmtest.Client(t, registry).Resolve(ctx, []string{"nope@1"}, nil, false)
+
+	assert.ErrorContains(t, err, "404", "a client error must fail at once")
+}
+
+const testManifest = `{"dependencies":{"b":"^1"},"devDependencies":{"a":"~2"}}`
+
+func TestManifest_Reqs(t *testing.T) {
+	tests := map[string]struct {
+		content string
+		want    []string
+	}{
+		"both kinds, sorted": {content: testManifest, want: []string{"a@~2", "b@^1"}},
+		"no dependencies":    {content: `{}`, want: nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, err := npm.ParseManifest([]byte(tt.content))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, m.Reqs())
+		})
+	}
+}
+
+func TestManifest_Declares(t *testing.T) {
+	m, err := npm.ParseManifest([]byte(testManifest))
+	require.NoError(t, err)
+
+	tests := map[string]struct {
+		name string
+		want bool
+	}{
+		"dependency":    {name: "b", want: true},
+		"devDependency": {name: "a", want: true},
+		"not declared":  {name: "c", want: false},
+		"empty name":    {name: "", want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, m.Declares(tt.name))
+		})
+	}
+}
+
+func TestParseManifest_Invalid(t *testing.T) {
+	_, err := npm.ParseManifest([]byte(`{"dependencies":`))
+
+	assert.ErrorContains(t, err, "package.json")
+}

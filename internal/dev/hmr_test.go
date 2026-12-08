@@ -1,0 +1,60 @@
+package dev
+
+import (
+	"context"
+	"log/slog"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestServer_Change(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	h := wasmtest.Helper(t)
+
+	tests := map[string]struct {
+		file    string
+		content string
+		want    string
+	}{
+		"component is swapped":              {file: "src/A.tsx", content: `export default function A() { return <p>a</p>; }`, want: "update"},
+		"module without components reloads": {file: "src/a.tsx", content: `export const a = 1;`, want: "reload"},
+		"syntax error is shown":             {file: "src/A.tsx", content: `export default function A() { return <p></q>; }`, want: "error"},
+		"style sheet is swapped":            {file: "src/a.css", content: `p { color: red }`, want: "css"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s := &server{c: h, app: fstest.MapFS{tt.file: {Data: []byte(tt.content)}}, log: slog.New(slog.DiscardHandler)}
+
+			got := s.change(ctx, tt.file)
+
+			assert.Equal(t, tt.want, got.Type, got.Message)
+		})
+	}
+}
+
+func TestWithHotContext(t *testing.T) {
+	tests := map[string]struct {
+		code string
+		want string
+	}{
+		"no HMR code is left alone": {
+			code: `export const a = 1;`,
+			want: `export const a = 1;`,
+		},
+		"HMR code gets a context": {
+			code: `import.meta.hot.accept();`,
+			want: `import { createHotContext as __silkHot } from "/@silk/client";` +
+				`import.meta.hot = __silkHot("/src/a.tsx");import.meta.hot.accept();`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, withHotContext("/src/a.tsx", tt.code))
+		})
+	}
+}
