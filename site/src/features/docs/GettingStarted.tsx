@@ -8,7 +8,7 @@ cargo +1.95 build --release --target wasm32-wasip1`;
 
 const run = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm dev`;
 
-const app = `testdata/app/
+const app = `examples/solid/
 ├── index.html          <!-- importmap --> marks where the import map goes
 ├── package.json        dependencies
 ├── js.lock             locked versions
@@ -54,9 +54,22 @@ export default function GettingStarted() {
       <h2>Run the sample app</h2>
       <CodeBlock code={run} label="Shell command" />
       <p>
-        Open <code>http://127.0.0.1:5199/</code>. Edits under <code>testdata/app/src</code>{" "}
+        Open <code>http://127.0.0.1:5199/</code>. Edits under <code>examples/solid/src</code>{" "}
         apply as you save. With no cache, the browser loads Solid from jsDelivr and checks each
         file against its hash.
+      </p>
+
+      <h2>React and Preact</h2>
+      <p>
+        The framework is the one <code>package.json</code> declares: <code>solid-js</code>,{" "}
+        <code>react</code> or <code>preact</code>. Solid TSX goes through the Solid compiler;
+        React and Preact TSX through esbuild's automatic JSX transform. Try them with{" "}
+        <code>-app examples/react</code> or <code>-app examples/preact</code>.
+      </p>
+      <p>
+        React is published as CommonJS only, so udone converts it to ES modules on your machine
+        and serves those itself, not from the CDN. For React and Preact an edit reloads the
+        page: there is no Fast Refresh yet.
       </p>
 
       <h2>What an app looks like</h2>

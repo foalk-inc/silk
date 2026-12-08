@@ -2,6 +2,8 @@ package dev
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 )
@@ -27,6 +30,7 @@ type mapping struct {
 	lockID   string
 	packages []npm.Package
 	declared npm.Manifest
+	esmRoot  string // holds the CommonJS packages converted to ES modules
 	log      *slog.Logger
 
 	mu   sync.Mutex
@@ -57,15 +61,29 @@ func (m *mapping) size() (imports, hashed int) {
 	return len(m.made.Imports), len(m.made.Integrity)
 }
 
-func (m *mapping) browserMap(prefix string) ([]byte, error) {
+func (m *mapping) browserMap(prefix, converted string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.BrowserMap(prefix)
+	return m.made.BrowserMap(prefix, converted)
+}
+
+// converted is the directory of the ES modules made from the CommonJS
+// packages of the record: one per lock and set of specifiers.
+func (m *mapping) converted() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.convertedLocked()
+}
+
+func (m *mapping) convertedLocked() string {
+	sum := sha256.Sum256([]byte(strings.Join(m.made.CommonJS, "\n")))
+	return filepath.Join(m.esmRoot, m.lockID+"-"+hex.EncodeToString(sum[:8]))
 }
 
 // refresh remakes the record when the app imports something it does not cover,
 // and reports whether it did. Without a cache the packages are unpacked into a
-// temporary directory that is removed again.
+// temporary directory that is removed again. The CommonJS packages the record
+// lists are converted whenever their modules are missing.
 func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -84,31 +102,78 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 		}
 	}
 	if len(missing) == 0 {
-		return false, nil
+		if !m.convertible() {
+			return false, nil
+		}
+		return false, m.withPackages(ctx, m.convert)
 	}
 
 	start := time.Now()
+	err = m.withPackages(ctx, func(pkgDir string) error {
+		made, err := importmap.Make(ctx, m.c, m.appDir, pkgDir, m.packages)
+		if err != nil {
+			return err
+		}
+		made.Lock = m.lockID
+		if _, err := importmap.Write(m.path(), made); err != nil {
+			return err
+		}
+		m.made = *made
+		if !m.convertible() {
+			return nil
+		}
+		return m.convert(pkgDir)
+	})
+	if err != nil {
+		return false, err
+	}
+	m.log.Info("import map updated", "for", strings.Join(missing, ", "), "took", time.Since(start).Round(time.Millisecond))
+	return true, nil
+}
+
+// withPackages calls f with a directory holding the locked packages. Without a
+// cache they are unpacked into a temporary directory that is removed again.
+func (m *mapping) withPackages(ctx context.Context, f func(pkgDir string) error) (err error) {
 	cacheDir, pkgDir := m.cacheDir, m.pkgDir
 	if cacheDir == "" {
 		temp, err := os.MkdirTemp("", "udone-*")
 		if err != nil {
-			return false, err
+			return err
 		}
 		defer func() { err = errors.Join(err, os.RemoveAll(temp)) }()
 		cacheDir, pkgDir = temp, filepath.Join(temp, "tree")
 	}
 	if err := m.fetcher.Fetch(ctx, cacheDir, pkgDir, m.packages); err != nil {
-		return false, err
+		return err
 	}
-	made, err := importmap.Make(ctx, m.c, m.appDir, pkgDir, m.packages)
-	if err != nil {
-		return false, err
+	return f(pkgDir)
+}
+
+// convertible reports whether the record lists CommonJS packages whose
+// modules have not been made yet.
+func (m *mapping) convertible() bool {
+	if len(m.made.CommonJS) == 0 {
+		return false
 	}
-	made.Lock = m.lockID
-	if _, err := importmap.Write(m.path(), made); err != nil {
-		return false, err
+	_, err := os.Stat(m.convertedLocked())
+	return err != nil
+}
+
+// convert makes the modules of the record's CommonJS packages, found in
+// pkgDir. They appear in their directory all at once.
+func (m *mapping) convert(pkgDir string) error {
+	start := time.Now()
+	dir := m.convertedLocked()
+	temp := dir + ".tmp"
+	if err := os.RemoveAll(temp); err != nil {
+		return err
 	}
-	m.made = *made
-	m.log.Info("import map updated", "for", strings.Join(missing, ", "), "took", time.Since(start).Round(time.Millisecond))
-	return true, nil
+	if err := cjs.Convert(pkgDir, temp, m.made.CommonJS); err != nil {
+		return err
+	}
+	if err := os.Rename(temp, dir); err != nil {
+		return err
+	}
+	m.log.Info("converted CommonJS", "packages", strings.Join(m.made.CommonJS, ", "), "took", time.Since(start).Round(time.Millisecond))
+	return nil
 }

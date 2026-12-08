@@ -29,7 +29,7 @@ const commands = [
 
 const flags = [
   { name: "-wasm", value: "path", body: "The compiled udone-solid.wasm. Required." },
-  { name: "-app", value: "dir", body: "The app directory. Default: testdata/app." },
+  { name: "-app", value: "dir", body: "The app directory. Default: examples/solid." },
   {
     name: "-cache",
     value: "dir",

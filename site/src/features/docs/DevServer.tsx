@@ -39,7 +39,8 @@ export default function DevServer() {
       <p>
         Solid's refresh transform from the official compiler keeps the state of components you
         did not edit. The component you edited runs again, so its own signals start from their
-        initial values.
+        initial values. React and Preact have no refresh transform yet, so an edit to their
+        components reloads the page.
       </p>
       <ul>
         <li>A changed module that accepts updates is imported again in place.</li>

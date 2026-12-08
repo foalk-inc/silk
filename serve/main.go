@@ -12,8 +12,14 @@
 // records js.importmap.json so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
+// The framework is the one package.json declares: Solid (solid-js) is
+// compiled by the Solid compiler, React (react) and Preact (preact) by esbuild's
+// automatic JSX transform. CommonJS packages, such as React, are converted to
+// ES modules on this machine and never load from -cdn.
+//
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
+// Only Solid has HMR; for React and Preact, an edit reloads the page.
 package main
 
 import (
@@ -28,6 +34,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -35,6 +42,7 @@ import (
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tidy"
 	"github.com/foalk-inc/udone/internal/wasm"
@@ -48,7 +56,7 @@ type config struct {
 func main() {
 	var cfg config
 	flag.StringVar(&cfg.wasm, "wasm", "", "path to udone-solid.wasm")
-	flag.StringVar(&cfg.app, "app", "testdata/app", "application directory")
+	flag.StringVar(&cfg.app, "app", "examples/solid", "application directory")
 	flag.StringVar(&cfg.cache, "cache", "", "cache directory (global, outside the app); optional for dev")
 	flag.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
@@ -120,12 +128,20 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	} else if err != nil {
 		return err
 	}
+	m, err := npm.ParseManifest(content)
+	if err != nil {
+		return err
+	}
+	c, err := compilerFor(m, h)
+	if err != nil {
+		return err
+	}
 	locked := oldLock
 	if cfg.command == "update" {
 		locked = nil
 	}
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, h, client, appDir, content, locked)
+		result, err := tidy.Tidy(ctx, c, client, appDir, content, locked)
 		if err != nil {
 			return err
 		}
@@ -158,7 +174,25 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := build.Build(ctx, h, appDir, outDir, cfg.cdn, lockID); err != nil {
+		var temp string
+		defer func() {
+			if temp != "" {
+				err = errors.Join(err, os.RemoveAll(temp))
+			}
+		}()
+		unpacked := func(ctx context.Context) (string, error) {
+			fetchDir := cacheDir
+			if fetchDir == "" {
+				dir, err := os.MkdirTemp("", "udone-*")
+				if err != nil {
+					return "", err
+				}
+				temp, fetchDir = dir, dir
+			}
+			pkgDir := treeDir(fetchDir, lockID)
+			return pkgDir, client.Fetch(ctx, fetchDir, pkgDir, packages)
+		}
+		if err := build.Build(ctx, c, appDir, outDir, cfg.cdn, lockID, unpacked); err != nil {
 			return err
 		}
 		fmt.Printf("built %s\n", outDir)
@@ -173,7 +207,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: h, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: c, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 		})
 	}
@@ -182,7 +216,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
-	made, err := importmap.Make(ctx, h, appDir, pkgDir, packages)
+	made, err := importmap.Make(ctx, c, appDir, pkgDir, packages)
 	if err != nil {
 		return err
 	}
@@ -203,6 +237,34 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	return nil
+}
+
+type compiler interface {
+	Compile(ctx context.Context, name string, source []byte) (string, error)
+}
+
+// compilerFor picks the TSX compiler for the framework that m declares. With
+// none, TSX is only stripped of its types.
+func compilerFor(m npm.Manifest, h *wasm.Helper) (compiler, error) {
+	compilers := map[string]compiler{
+		"solid-js": h,
+		"react":    jsx.Compiler{ImportSource: "react"},
+		"preact":   jsx.Compiler{ImportSource: "preact"},
+	}
+	var found []string
+	for name := range compilers {
+		if m.Declares(name) {
+			found = append(found, name)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return jsx.Compiler{}, nil
+	case 1:
+		return compilers[found[0]], nil
+	}
+	slices.Sort(found)
+	return nil, fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

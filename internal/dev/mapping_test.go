@@ -147,3 +147,32 @@ func TestMapping_Load(t *testing.T) {
 		})
 	}
 }
+
+func TestMapping_Refresh_CommonJS(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	old, downloads := npmtest.Package(t, "old", "1.0.0", map[string]string{
+		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.hello = () => "hi";`,
+	})
+	m := &mapping{
+		c: wasmtest.Helper(t), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
+		appDir:   apptest.App(t, map[string]string{"src/main.tsx": `import { hello } from "old"; document.title = hello();`}),
+		lockID:   "lock-1",
+		packages: []npm.Package{old}, declared: npm.Manifest{Dependencies: map[string]string{"old": "^1.0.0"}},
+		esmRoot: t.TempDir(),
+	}
+	_, err := m.refresh(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"old"}, m.made.CommonJS)
+	assert.FileExists(t, filepath.Join(m.converted(), "old.js"))
+
+	// Another server starts with the record but without the converted modules.
+	require.NoError(t, os.RemoveAll(m.converted()))
+	updated, err := m.refresh(ctx)
+
+	require.NoError(t, err)
+	assert.False(t, updated, "the record already covers the app")
+	assert.FileExists(t, filepath.Join(m.converted(), "old.js"), "missing modules must be made again")
+	assert.EqualValues(t, 2, downloads.Load())
+}

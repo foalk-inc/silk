@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -52,9 +53,20 @@ type server struct {
 
 // Serve serves the app on ln until ctx is done.
 func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
+	// CommonJS packages converted to ES modules are kept with the cache, or
+	// for as long as the server runs.
+	esmRoot := filepath.Join(o.CacheDir, "esm")
+	if o.CacheDir == "" {
+		if esmRoot, err = os.MkdirTemp("", "udone-esm-*"); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, os.RemoveAll(esmRoot)) }()
+	} else if err := os.MkdirAll(esmRoot, 0o755); err != nil {
+		return err
+	}
 	imports := &mapping{
 		c: o.Compiler, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
-		lockID: o.LockID, packages: o.Packages, declared: o.Declared, log: o.Log,
+		lockID: o.LockID, packages: o.Packages, declared: o.Declared, esmRoot: esmRoot, log: o.Log,
 	}
 	if err := imports.load(); err != nil {
 		return err
@@ -94,6 +106,9 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		defer func() { err = errors.Join(err, pkgRoot.Close()) }()
 		mux.Handle("GET /@udone/npm/", http.StripPrefix("/@udone/npm/", javascript(npm.Files(pkgRoot.FS(), o.Packages))))
 	}
+	mux.Handle("GET /@udone/esm/", http.StripPrefix("/@udone/esm/", javascript(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFileFS(w, r, os.DirFS(imports.converted()), r.URL.Path)
+	}))))
 	mux.HandleFunc("GET /{$}", s.page(prefix))
 	mux.HandleFunc("GET /src/", s.source)
 
@@ -134,7 +149,7 @@ func (s *server) page(prefix string) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		mapJSON, err := s.imports.browserMap(prefix)
+		mapJSON, err := s.imports.browserMap(prefix, "/@udone/esm/")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
