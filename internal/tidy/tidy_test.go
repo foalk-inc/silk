@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/apptest"
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/npm/npmtest"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm/npmtest"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

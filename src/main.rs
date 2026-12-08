@@ -1,8 +1,8 @@
 //! The official Solid compiler behind a stdin/stdout CLI.
 //!
-//!   silk-solid once <filename>   source on stdin, JavaScript on stdout
-//!   silk-solid serve             many files over one process
-//!   silk-solid resolve           npm dependency resolution (see resolve.rs)
+//!   udone-solid once <filename>   source on stdin, JavaScript on stdout
+//!   udone-solid serve             many files over one process
+//!   udone-solid resolve           npm dependency resolution (see resolve.rs)
 //!
 //! serve framing: request  "<filename>\t<len>\n<source>"
 //!                response "<ok|err>\t<len>\n<body>"
@@ -79,7 +79,7 @@ fn main() -> io::Result<()> {
             }
         }
         _ => {
-            eprintln!("usage: silk-solid once <filename> | serve | resolve");
+            eprintln!("usage: udone-solid once <filename> | serve | resolve");
             std::process::exit(2);
         }
     }

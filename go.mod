@@ -1,4 +1,4 @@
-module github.com/foalk-inc/silk
+module github.com/foalk-inc/udone
 
 go 1.26.1
 

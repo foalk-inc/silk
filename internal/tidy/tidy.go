@@ -15,8 +15,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/foalk-inc/silk/internal/importmap"
-	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/npm"
 )
 
 type compiler interface {

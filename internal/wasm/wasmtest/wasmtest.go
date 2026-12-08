@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/foalk-inc/silk/internal/wasm"
+	"github.com/foalk-inc/udone/internal/wasm"
 	"github.com/stretchr/testify/require"
 )
 
@@ -27,11 +27,11 @@ var shared = sync.OnceValues(func() (*wasm.Helper, error) {
 func Helper(tb testing.TB) *wasm.Helper {
 	tb.Helper()
 	h, err := shared()
-	require.NoError(tb, err, "build the WASM first (see README), or set SILK_WASM")
+	require.NoError(tb, err, "build the WASM first (see README), or set UDONE_WASM")
 	return h
 }
 
-// Paths are silk-solid.wasm and the cache of its machine code, for a test
+// Paths are udone-solid.wasm and the cache of its machine code, for a test
 // that needs a Helper of its own.
 func Paths(tb testing.TB) (wasm, cache string) {
 	tb.Helper()
@@ -41,10 +41,10 @@ func Paths(tb testing.TB) (wasm, cache string) {
 }
 
 func wasmPath(root string) string {
-	if path := os.Getenv("SILK_WASM"); path != "" {
+	if path := os.Getenv("UDONE_WASM"); path != "" {
 		return path
 	}
-	return filepath.Join(root, "target", "wasm32-wasip1", "release", "silk-solid.wasm")
+	return filepath.Join(root, "target", "wasm32-wasip1", "release", "udone-solid.wasm")
 }
 
 // Every package's tests are a process of their own; the cache spares each of

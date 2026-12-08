@@ -3,7 +3,7 @@ export default function SiteHeader(props: { path: string }) {
     <header class="site-header">
       <nav class="site-nav" aria-label="Site">
         <a class="site-logo" href="#/" aria-current={props.path === "/" ? "page" : undefined}>
-          silk
+          udone
         </a>
         <ul class="site-nav-links">
           <li>
@@ -12,7 +12,7 @@ export default function SiteHeader(props: { path: string }) {
             </a>
           </li>
           <li>
-            <a href="https://github.com/foalk-inc/silk">GitHub</a>
+            <a href="https://github.com/foalk-inc/udone">GitHub</a>
           </li>
         </ul>
       </nav>

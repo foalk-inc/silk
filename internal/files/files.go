@@ -1,4 +1,4 @@
-// Package files writes the files that silk keeps in an app.
+// Package files writes the files that udone keeps in an app.
 package files
 
 import (

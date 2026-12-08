@@ -1,12 +1,12 @@
 import { For } from "solid-js";
 
-const discussions = "https://github.com/foalk-inc/silk/discussions";
+const discussions = "https://github.com/foalk-inc/udone/discussions";
 
 const records = [
   {
     number: 1,
     title: "Solid 2.0 and the official compiler as WASM",
-    body: "The official Solid 2.0 compiler, written in Rust, is built for wasm32-wasip1 and runs inside silk. esbuild strips types. The aim is that users need only the silk binary, and Rust only for developing silk.",
+    body: "The official Solid 2.0 compiler, written in Rust, is built for wasm32-wasip1 and runs inside udone. esbuild strips types. The aim is that users need only the udone binary, and Rust only for developing udone.",
   },
   {
     number: 2,

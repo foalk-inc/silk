@@ -13,7 +13,7 @@ const goals = [
 const steps = [
   {
     title: "Compile with the official compiler",
-    body: "TSX is compiled by the official Solid 2.0 compiler, which silk runs itself. No Babel, no JavaScript runtime.",
+    body: "TSX is compiled by the official Solid 2.0 compiler, which udone runs itself. No Babel, no JavaScript runtime.",
   },
   {
     title: "Resolve once, lock it",
@@ -55,14 +55,14 @@ export default function Home() {
         <p class="hero-eyebrow">A browser-native frontend toolchain.</p>
         <h1 class="hero-title">No Node.js. Just Web.</h1>
         <p class="hero-lead">
-          silk develops frontend apps without Node.js or node_modules, using what browsers
+          udone develops frontend apps without Node.js or node_modules, using what browsers
           already provide: native ES modules and import maps. Solid 2.0 is the first target.
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#/docs/getting-started">
             Get started
           </a>
-          <a class="btn btn-secondary" href="https://github.com/foalk-inc/silk">
+          <a class="btn btn-secondary" href="https://github.com/foalk-inc/udone">
             View on GitHub
           </a>
         </div>
@@ -70,7 +70,7 @@ export default function Home() {
 
       <section class="section">
         <StatusNote>
-          There is no <code>silk</code> command to install yet. The repository holds a working
+          There is no <code>udone</code> command to install yet. The repository holds a working
           prototype that you build and run from source.
         </StatusNote>
       </section>
@@ -101,9 +101,9 @@ export default function Home() {
         <p>
           Your own modules are compiled on request by the dev server. Packages are loaded as the
           plain files of the npm package, from the local cache or from the CDN, through an import
-          map that silk inserts into <code>index.html</code>.
+          map that udone inserts into <code>index.html</code>.
         </p>
-        <CodeBlock code={importMap} label="Import map that silk inserts into index.html" />
+        <CodeBlock code={importMap} label="Import map that udone inserts into index.html" />
       </section>
     </>
   );

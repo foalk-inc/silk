@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/wasm"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/wasm"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

@@ -34,8 +34,8 @@ jobs:
         run: cargo +1.95 build --locked --release --target wasm32-wasip1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: silk-solid.wasm
-          path: target/wasm32-wasip1/release/silk-solid.wasm
+          name: udone-solid.wasm
+          path: target/wasm32-wasip1/release/udone-solid.wasm
           if-no-files-found: error
 
   lint:
@@ -59,7 +59,7 @@ jobs:
           go-version-file: go.mod
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: silk-solid.wasm
+          name: udone-solid.wasm
           path: target/wasm32-wasip1/release
       - name: Format
         run: test -z "$(gofmt -l .)"
@@ -68,7 +68,7 @@ jobs:
       - name: dev serves the sample app and writes nothing
         run: |
           go build -o "$RUNNER_TEMP/serve" ./serve
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm dev &
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm dev &
           page=$(curl --fail --silent --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/)
           grep -q importmap <<<"$page"
           curl --fail --silent --output /dev/null http://127.0.0.1:5199/src/main.tsx
@@ -77,10 +77,10 @@ jobs:
           test -z "$(git status --porcelain -- testdata)"
       - name: build the sample app and the site
         run: |
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -out "$RUNNER_TEMP/app" build
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -app site -out "$RUNNER_TEMP/site" build
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -out "$RUNNER_TEMP/app" build
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app site -out "$RUNNER_TEMP/site" build
           test -z "$(git status --porcelain)"
       - name: install keeps the committed lock
         run: |
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -cache "$RUNNER_TEMP/cache" install
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -cache "$RUNNER_TEMP/cache" install
           git diff --exit-code -- testdata

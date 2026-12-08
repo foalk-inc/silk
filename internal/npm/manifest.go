@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Manifest is the part of package.json that silk reads.
+// Manifest is the part of package.json that udone reads.
 type Manifest struct {
 	Dependencies    map[string]string `json:"dependencies"`
 	DevDependencies map[string]string `json:"devDependencies"`

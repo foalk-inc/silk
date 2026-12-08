@@ -1,7 +1,7 @@
 import CodeBlock from "../../components/CodeBlock";
 import StatusNote from "../../components/StatusNote";
 
-const urls = `cached:     /@silk/npm/solid-js@2.0.5/dist/solid.dev.js
+const urls = `cached:     /@udone/npm/solid-js@2.0.5/dist/solid.dev.js
 not cached: https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js`;
 
 const hot = `if (import.meta.hot) {

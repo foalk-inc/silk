@@ -1,12 +1,12 @@
 import CodeBlock from "../../components/CodeBlock";
 import StatusNote from "../../components/StatusNote";
 
-const build = `git clone https://github.com/foalk-inc/silk.git
-cd silk
+const build = `git clone https://github.com/foalk-inc/udone.git
+cd udone
 rustup toolchain install 1.95 --target wasm32-wasip1
 cargo +1.95 build --release --target wasm32-wasip1`;
 
-const run = `go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm dev`;
+const run = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm dev`;
 
 const app = `testdata/app/
 ├── index.html          <!-- importmap --> marks where the import map goes
@@ -19,14 +19,14 @@ const app = `testdata/app/
     ├── Label.tsx
     └── style.css`;
 
-const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -app ../my-app -cache ../silk-cache tidy
-go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -app ../my-app -cache ../silk-cache dev`;
+const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app ../my-app -cache ../udone-cache tidy
+go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app ../my-app -cache ../udone-cache dev`;
 
 export default function GettingStarted() {
   return (
     <>
       <StatusNote>
-        There is no <code>silk</code> command yet. You run the prototype from a checkout of the
+        There is no <code>udone</code> command yet. You run the prototype from a checkout of the
         repository.
       </StatusNote>
 

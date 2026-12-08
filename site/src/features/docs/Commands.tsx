@@ -2,7 +2,7 @@ import { For } from "solid-js";
 import CodeBlock from "../../components/CodeBlock";
 import StatusNote from "../../components/StatusNote";
 
-const usage = `go run ./serve -wasm <silk-solid.wasm> [flags] dev|install|update|tidy|build`;
+const usage = `go run ./serve -wasm <udone-solid.wasm> [flags] dev|install|update|tidy|build`;
 
 const commands = [
   {
@@ -28,7 +28,7 @@ const commands = [
 ] as const;
 
 const flags = [
-  { name: "-wasm", value: "path", body: "The compiled silk-solid.wasm. Required." },
+  { name: "-wasm", value: "path", body: "The compiled udone-solid.wasm. Required." },
   { name: "-app", value: "dir", body: "The app directory. Default: testdata/app." },
   {
     name: "-cache",
@@ -54,7 +54,7 @@ export default function Commands() {
     <>
       <StatusNote>
         Commands run through <code>go run ./serve</code> from a checkout until a{" "}
-        <code>silk</code> binary exists. Flags go before the command.
+        <code>udone</code> binary exists. Flags go before the command.
       </StatusNote>
       <CodeBlock code={usage} label="Usage" />
 
@@ -97,7 +97,7 @@ export default function Commands() {
           Production output: <code>build</code> loads Solid's development builds and compiles
           modules in development mode
         </li>
-        <li>A single silk binary</li>
+        <li>A single udone binary</li>
       </ul>
     </>
   );

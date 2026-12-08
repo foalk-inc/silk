@@ -10,8 +10,8 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/npm/npmtest"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm/npmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -99,7 +99,7 @@ func TestFiles(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "http://silk.test/", nil)
+			r := httptest.NewRequest(http.MethodGet, "http://udone.test/", nil)
 			r.URL.Path = tt.path // as left by http.StripPrefix
 			w := httptest.NewRecorder()
 

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/importmap"
-	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/npm"
 )
 
 // mapping keeps js.importmap.json covering what the app imports while dev runs.
@@ -90,7 +90,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	start := time.Now()
 	cacheDir, pkgDir := m.cacheDir, m.pkgDir
 	if cacheDir == "" {
-		temp, err := os.MkdirTemp("", "silk-*")
+		temp, err := os.MkdirTemp("", "udone-*")
 		if err != nil {
 			return false, err
 		}
