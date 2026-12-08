@@ -75,6 +75,12 @@ jobs:
           kill $!
           git status --porcelain -- testdata
           test -z "$(git status --porcelain -- testdata)"
+      - name: build the sample app and the site
+        if: runner.os == 'Linux'
+        run: |
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -out "$RUNNER_TEMP/app" build
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -app site -out "$RUNNER_TEMP/site" build
+          test -z "$(git status --porcelain)"
       - name: install keeps the committed lock
         if: runner.os == 'Linux' # needs the npm registry; one platform is enough
         run: |

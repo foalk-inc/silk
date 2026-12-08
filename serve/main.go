@@ -529,6 +529,7 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr, out string, 
 	if err != nil {
 		return err
 	}
+	lockID := lockIDOf(newLock)
 	if command == "build" {
 		if out == "" {
 			out = filepath.Join(appDir, "dist")
@@ -537,12 +538,10 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr, out string, 
 		if err != nil {
 			return err
 		}
-		return build(h, appDir, outDir, cdn, newLock)
+		return build(h, appDir, outDir, cdn, lockID)
 	}
 
 	// One tree per lock content, so that a version change never collides.
-	lockSum := sha256.Sum256(newLock)
-	lockID := hex.EncodeToString(lockSum[:8])
 	var pkgDir string
 	if cacheDir != "" {
 		pkgDir = filepath.Join(cacheDir, "trees", lockID)
@@ -650,6 +649,13 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr, out string, 
 		log.Printf("%s %s", r.Method, r.URL.Path)
 		mux.ServeHTTP(w, r)
 	}))
+}
+
+// lockIDOf names a js.lock content: the package tree in the cache and
+// js.importmap.json both refer to it.
+func lockIDOf(lock []byte) string {
+	sum := sha256.Sum256(lock)
+	return hex.EncodeToString(sum[:8])
 }
 
 // javascript forces the module MIME type, which the OS registry may get wrong.

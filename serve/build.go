@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,8 +19,8 @@ import (
 //
 // The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
 // without the dev client a browser's import.meta has no hot, so it never runs.
-func build(h *helper, appDir, outDir, cdn string, lock []byte) error {
-	made, err := builtRecord(h, appDir, lock)
+func build(h *helper, appDir, outDir, cdn, lockID string) error {
+	made, err := builtRecord(h, appDir, lockID)
 	if err != nil {
 		return err
 	}
@@ -79,9 +77,9 @@ func build(h *helper, appDir, outDir, cdn string, lock []byte) error {
 	return nil
 }
 
-// builtRecord reads js.importmap.json and checks that it was made from lock and
-// covers every package the app imports.
-func builtRecord(h *helper, appDir string, lock []byte) (*record, error) {
+// builtRecord reads js.importmap.json and checks that it was made from the
+// current js.lock and covers every package the app imports.
+func builtRecord(h *helper, appDir, lockID string) (*record, error) {
 	content, err := os.ReadFile(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("js.importmap.json is missing; run install")
@@ -92,8 +90,7 @@ func builtRecord(h *helper, appDir string, lock []byte) (*record, error) {
 	if err := json.Unmarshal(content, &made); err != nil {
 		return nil, fmt.Errorf("js.importmap.json: %w", err)
 	}
-	sum := sha256.Sum256(lock)
-	if made.Lock != hex.EncodeToString(sum[:8]) {
+	if made.Lock != lockID {
 		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
 	}
 	wanted, err := appImports(h, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
@@ -122,7 +119,9 @@ func skipped(rel string) bool {
 	return strings.HasPrefix(filepath.Base(rel), ".")
 }
 
-// clearOut empties outDir, refusing a directory that holds the app itself.
+// clearOut empties outDir when it is inside the app. One outside the app may
+// hold files that are not a previous build, so it is only written over. A
+// directory that holds the app is refused.
 func clearOut(appDir, outDir string) error {
 	rel, err := filepath.Rel(outDir, appDir)
 	if err != nil {
@@ -134,8 +133,10 @@ func clearOut(appDir, outDir string) error {
 	if inSrc, err := filepath.Rel(filepath.Join(appDir, "src"), outDir); err == nil && (inSrc == "." || filepath.IsLocal(inSrc)) {
 		return fmt.Errorf("-out %s is inside src", outDir)
 	}
-	if err := os.RemoveAll(outDir); err != nil {
-		return err
+	if inApp, err := filepath.Rel(appDir, outDir); err == nil && filepath.IsLocal(inApp) {
+		if err := os.RemoveAll(outDir); err != nil {
+			return err
+		}
 	}
 	return os.MkdirAll(outDir, 0o755)
 }

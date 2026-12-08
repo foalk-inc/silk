@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,9 +15,8 @@ const testLock = `{"version":"5"}`
 // "greet"; files are relative to the app.
 func testBuildApp(tb testing.TB, files map[string]string) string {
 	tb.Helper()
-	sum := sha256.Sum256([]byte(testLock))
 	made := &record{
-		Lock: hex.EncodeToString(sum[:8]),
+		Lock: lockIDOf([]byte(testLock)),
 		Imports: map[string]string{
 			"greet":            "greet@1.0.0/index.js",
 			"@solidjs/web":     "@solidjs/web@2.0.5/dist/web.dev.js", // the compiler's imports
@@ -51,7 +48,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(testHelper(t), app, out, "https://cdn.test/npm/", []byte(testLock)))
+	require.NoError(t, build(testHelper(t), app, out, "https://cdn.test/npm/", lockIDOf([]byte(testLock))))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -94,7 +91,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := build(testHelper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", []byte(tt.lock))
+			err := build(testHelper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", lockIDOf([]byte(tt.lock)))
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")
@@ -103,31 +100,40 @@ func TestBuild_Record(t *testing.T) {
 }
 
 func TestClearOut(t *testing.T) {
-	app := filepath.Join(t.TempDir(), "app")
-
 	tests := map[string]struct {
-		out     string
-		wantErr bool
+		out      string // relative to a directory holding "app"
+		existing string // a file already in out
+		kept     bool   // whether existing survives
+		wantErr  bool
 	}{
-		"own directory":  {out: filepath.Join(app, "dist")},
-		"outside":        {out: filepath.Join(filepath.Dir(app), "site")},
-		"the app":        {out: app, wantErr: true},
-		"above the app":  {out: filepath.Dir(app), wantErr: true},
-		"inside sources": {out: filepath.Join(app, "src", "dist"), wantErr: true},
+		"own directory, with files": {out: "app/dist", existing: "old.js"},
+		"outside, new":              {out: "site"},
+		"outside, with files":       {out: "site", existing: "notes.txt", kept: true},
+		"the app":                   {out: "app", existing: "src/main.tsx", kept: true, wantErr: true},
+		"above the app":             {out: ".", existing: "app/src/main.tsx", kept: true, wantErr: true},
+		"inside sources":            {out: "app/src/dist", wantErr: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			app, out := filepath.Join(root, "app"), filepath.Join(root, filepath.FromSlash(tt.out))
 			testWrite(t, filepath.Join(app, "src", "main.tsx"), "")
+			if tt.existing != "" {
+				testWrite(t, filepath.Join(out, filepath.FromSlash(tt.existing)), "x")
+			}
 
-			err := clearOut(app, tt.out)
+			err := clearOut(app, out)
 
 			if tt.wantErr {
 				assert.Error(t, err)
-				assert.FileExists(t, filepath.Join(app, "src", "main.tsx"))
-				return
+			} else {
+				assert.NoError(t, err)
+				assert.DirExists(t, out)
 			}
-			assert.NoError(t, err)
-			assert.DirExists(t, tt.out)
+			if tt.existing != "" {
+				_, statErr := os.Stat(filepath.Join(out, filepath.FromSlash(tt.existing)))
+				assert.Equal(t, tt.kept, statErr == nil)
+			}
 		})
 	}
 }
