@@ -193,7 +193,12 @@ pub fn resolve(input: &str) -> Result<String, String> {
     let reqs = request
         .reqs
         .iter()
-        .map(|r| PackageReq::from_str(r).map_err(|e| e.to_string()))
+        // js.lock stores normalized requirements ("^4" becomes "4"), so compare
+        // and look up in that form.
+        .map(|r| {
+            let req = PackageReq::from_str(r).map_err(|e| e.to_string())?;
+            PackageReq::from_str(&req.to_string_normalized()).map_err(|e| e.to_string())
+        })
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut snapshot = match &request.lock {

@@ -40,12 +40,14 @@ Requirements, for developing silk itself:
 rustup toolchain install 1.95 --target wasm32-wasip1
 cargo +1.95 build --release --target wasm32-wasip1
 
-go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -cache <cache-dir> dev
+go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm dev
 ```
 
 Open `http://127.0.0.1:5199/` to see the sample app. Edits under `testdata/app/src` are applied as you save.
 
-Instead of `dev` you can run `install` (add what is missing to `js.lock`) or `update` (resolve everything again). Flags go before the command.
+The cache is only for speed. Without `-cache`, the browser loads packages from a CDN (jsDelivr by default, `-cdn` to change it), checking each file against the hashes in `js.importmap.json`. With `-cache <cache-dir>`, locked packages that are already there are served locally.
+
+Instead of `dev` you can run `install` (add what is missing to `js.lock`) or `update` (resolve everything again). Both need `-cache`. `dev` updates `js.importmap.json` by itself when you import something new from a declared package, but never touches `js.lock`; after changing `package.json`, run `install` and restart `dev`. Flags go before the command.
 
 On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
 

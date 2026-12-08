@@ -66,8 +66,9 @@ func withHotContext(id, code string) string {
 
 // watch polls src/ and reports what changed. Spike only: a real server
 // would use file system notifications.
-func watch(app fs.FS, h *helper, clients *hub) {
+func watch(app fs.FS, h *helper, clients *hub, refresh func() (bool, error)) {
 	modified := map[string]time.Time{}
+	broken := false // the last refresh failed, so the page may be stale
 	for first := true; ; first = false {
 		err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() {
@@ -85,9 +86,22 @@ func watch(app fs.FS, h *helper, clients *hub) {
 				return nil
 			}
 			modified[name] = info.ModTime()
-			if !first {
-				clients.send(change(app, h, name))
+			if first {
+				return nil
 			}
+			m := change(app, h, name)
+			if path.Ext(name) == ".tsx" && m.Type != "error" {
+				// A page cannot gain import map entries, so it is reloaded.
+				switch updated, err := refresh(); {
+				case err != nil:
+					log.Printf("hmr: %v", err)
+					m, broken = message{Type: "error", Message: err.Error()}, true
+				case updated || broken:
+					log.Printf("hmr: reload")
+					m, broken = message{Type: "reload"}, false
+				}
+			}
+			clients.send(m)
 			return nil
 		})
 		if err != nil {
