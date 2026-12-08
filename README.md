@@ -1,0 +1,54 @@
+# silk
+
+**No Node.js. Just Web.** — A browser-native frontend toolchain written in Go.
+
+silk is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target.
+
+> **Status: experimental.** There is no usable `silk` command yet. This repository holds experimental code that checks whether the approach works. It has no tests yet.
+
+## Goals
+
+- A single binary written in Go
+- No Node.js, and no other JavaScript runtime
+- No `node_modules`
+- Serve what the browser understands as it is, wherever possible
+- Versions change only when you update them explicitly
+
+Specifications are recorded as ADRs in GitHub Discussions.
+
+- [ADR 0001: Solid 2.0 and the official compiler (WASM)](https://github.com/foalk-inc/silk/discussions/1)
+- [ADR 0002: `package.json` and `js.lock`](https://github.com/foalk-inc/silk/discussions/2)
+- [ADR 0003: Unbundled delivery and import maps](https://github.com/foalk-inc/silk/discussions/3)
+- [ADR 0004: HMR](https://github.com/foalk-inc/silk/discussions/4)
+- [ADR 0005: Scope and acceptance criteria of the first release](https://github.com/foalk-inc/silk/discussions/5)
+
+## Running it
+
+| Path | Contents |
+|---|---|
+| `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
+| `serve/` | Development server: fetching, serving and HMR (Go) |
+| `bench/` | Transform timing (Go) |
+| `testdata/app/` | A small Solid app to try it with |
+
+Requirements, for developing silk itself:
+
+- Go 1.26.1 or later
+- Rust 1.95 or later with the `wasm32-wasip1` target
+
+```sh
+rustup toolchain install 1.95 --target wasm32-wasip1
+cargo +1.95 build --release --target wasm32-wasip1
+
+go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -cache <cache-dir> dev
+```
+
+Open `http://127.0.0.1:5199/` to see the sample app. Edits under `testdata/app/src` are applied as you save.
+
+Instead of `dev` you can run `install` (add what is missing to `js.lock`) or `update` (resolve everything again). Flags go before the command.
+
+On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
+
+## License
+
+[MIT](LICENSE)
