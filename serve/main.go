@@ -4,6 +4,7 @@
 //	serve [flags] dev       use js.lock exactly; never write it
 //	serve [flags] install   lock what is missing, keep locked versions
 //	serve [flags] update    resolve everything again
+//	serve [flags] tidy      match package.json to the imports, then install
 //
 // The cache only makes dev faster: when -cache holds the locked packages they
 // are served locally, otherwise the browser loads them from -cdn. install also
@@ -35,7 +36,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,6 +146,8 @@ type pkg struct {
 	} `json:"dist"`
 }
 
+const npmRegistry = "https://registry.npmjs.org/"
+
 var client = &http.Client{Timeout: 2 * time.Minute}
 
 func get(url, accept string) ([]byte, error) {
@@ -168,13 +170,19 @@ func get(url, accept string) ([]byte, error) {
 			return body, nil
 		}
 		last = fmt.Errorf("GET %s: %s %v", url, res.Status, err)
+		if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
+			return nil, last // asking again gives the same answer
+		}
 	}
 	return nil, last
 }
 
 // resolveAll returns the packages to install and the js.lock content for them.
 // The registry is only contacted when lock does not already satisfy reqs.
-func resolveAll(ctx context.Context, h *helper, reqs []string, lock []byte, frozen bool, minAge time.Duration) ([]pkg, []byte, error) {
+func resolveAll(ctx context.Context, h *helper, registry string, reqs []string, lock []byte, frozen bool, minAge time.Duration) ([]pkg, []byte, error) {
+	if reqs == nil {
+		reqs = []string{} // no dependencies: the resolver expects a list, not null
+	}
 	input := map[string]any{"reqs": reqs, "frozen": frozen}
 	if lock != nil {
 		input["lock"] = string(lock)
@@ -211,7 +219,7 @@ func resolveAll(ctx context.Context, h *helper, reqs []string, lock []byte, froz
 			if _, ok := packuments[name]; ok {
 				return nil, nil, fmt.Errorf("resolver asked for %s twice", name)
 			}
-			body, err := get("https://registry.npmjs.org/"+strings.Replace(name, "/", "%2f", 1), accept)
+			body, err := get(registry+strings.Replace(name, "/", "%2f", 1), accept)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -459,8 +467,8 @@ func main() {
 		log.Fatal("-wasm is required")
 	}
 	command := flag.Arg(0)
-	if command != "dev" && command != "install" && command != "update" {
-		log.Fatal("usage: serve [flags] dev|install|update")
+	if command != "dev" && command != "install" && command != "update" && command != "tidy" {
+		log.Fatal("usage: serve [flags] dev|install|update|tidy")
 	}
 	if command != "dev" && *cache == "" {
 		log.Fatal("-cache is required for " + command)
@@ -488,24 +496,11 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAg
 		return err
 	}
 
-	manifest, err := os.ReadFile(filepath.Join(appDir, "package.json"))
+	manifestPath := filepath.Join(appDir, "package.json")
+	content, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return err
 	}
-	var declared struct {
-		Dependencies    map[string]string `json:"dependencies"`
-		DevDependencies map[string]string `json:"devDependencies"`
-	}
-	if err := json.Unmarshal(manifest, &declared); err != nil {
-		return err
-	}
-	var reqs []string
-	for _, deps := range []map[string]string{declared.Dependencies, declared.DevDependencies} {
-		for name, version := range deps {
-			reqs = append(reqs, name+"@"+version)
-		}
-	}
-	slices.Sort(reqs)
 
 	lockPath := filepath.Join(appDir, "js.lock")
 	oldLock, err := os.ReadFile(lockPath)
@@ -518,7 +513,17 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAg
 	if command == "update" {
 		locked = nil
 	}
-	packages, newLock, err := resolveAll(ctx, h, reqs, locked, command == "dev", minAge)
+	if command == "tidy" {
+		content, locked, err = tidy(ctx, h, npmRegistry, appDir, content, locked, minAge)
+		if err != nil {
+			return err
+		}
+	}
+	declared, err := parseManifest(content)
+	if err != nil {
+		return err
+	}
+	packages, newLock, err := resolveAll(ctx, h, npmRegistry, declared.reqs(), locked, command == "dev", minAge)
 	if err != nil {
 		return err
 	}
@@ -541,19 +546,18 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAg
 		}
 		made.Lock = lockID
 		// Written only after every package passed its integrity check.
+		if command == "tidy" {
+			if err := writeFile(manifestPath, content); err != nil {
+				return err
+			}
+		}
 		if err := writeFile(lockPath, newLock); err != nil {
 			return err
 		}
 		return writeRecord(filepath.Join(appDir, "js.importmap.json"), made)
 	}
 
-	direct := map[string]bool{}
-	for _, deps := range []map[string]string{declared.Dependencies, declared.DevDependencies} {
-		for name := range deps {
-			direct[name] = true
-		}
-	}
-	imports := &mapping{h: h, appDir: appDir, cacheDir: cacheDir, pkgDir: pkgDir, lockID: lockID, packages: packages, declared: direct}
+	imports := &mapping{h: h, appDir: appDir, cacheDir: cacheDir, pkgDir: pkgDir, lockID: lockID, packages: packages, declared: declared}
 	if err := imports.load(); err != nil {
 		return err
 	}

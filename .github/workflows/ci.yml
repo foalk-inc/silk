@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The WASM is the same on every platform, so it is built once.
+  wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-1.95-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install 1.95 --profile minimal --target wasm32-wasip1
+      # Tests run as WASM, the way the code is used, with wazero as the runner.
+      - name: Test
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: go run github.com/tetratelabs/wazero/cmd/wazero run # the version in go.mod
+        run: cargo +1.95 test --locked --target wasm32-wasip1
+      - name: Build
+        run: cargo +1.95 build --locked --release --target wasm32-wasip1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: silk-solid.wasm
+          path: target/wasm32-wasip1/release/silk-solid.wasm
+          if-no-files-found: error
+
+  go:
+    needs: wasm
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: silk-solid.wasm
+          path: target/wasm32-wasip1/release
+      - name: Format
+        if: runner.os == 'Linux' # other checkouts may convert line endings
+        run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: Race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+      - name: dev serves the sample app and writes nothing
+        run: |
+          go build -o "$RUNNER_TEMP/serve$(go env GOEXE)" ./serve
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm dev &
+          page=$(curl --fail --silent --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/)
+          grep -q importmap <<<"$page"
+          curl --fail --silent --output /dev/null http://127.0.0.1:5199/src/main.tsx
+          kill $!
+          git status --porcelain -- testdata
+          test -z "$(git status --porcelain -- testdata)"
+      - name: install keeps the committed lock
+        if: runner.os == 'Linux' # needs the npm registry; one platform is enough
+        run: |
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/silk-solid.wasm -cache "$RUNNER_TEMP/cache" install
+          git diff --exit-code -- testdata
