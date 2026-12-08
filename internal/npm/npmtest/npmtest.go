@@ -27,8 +27,8 @@ func Client(tb testing.TB, registry string) *npm.Client {
 	return npm.NewClient(registry, wasmtest.Helper(tb), 0, slog.New(slog.DiscardHandler))
 }
 
-// Archive is an npm style tarball: every file below "package/".
-func Archive(tb testing.TB, files map[string]string) []byte {
+// archive is an npm style tarball: every file below "package/".
+func archive(tb testing.TB, files map[string]string) []byte {
 	tb.Helper()
 	var out bytes.Buffer
 	zw := gzip.NewWriter(&out)
@@ -48,7 +48,7 @@ func Archive(tb testing.TB, files map[string]string) []byte {
 // Package serves files as a package and reports how often it was downloaded.
 func Package(tb testing.TB, name, version string, files map[string]string) (npm.Package, *atomic.Int32) {
 	tb.Helper()
-	body := Archive(tb, files)
+	body := archive(tb, files)
 	var downloads atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		downloads.Add(1)
