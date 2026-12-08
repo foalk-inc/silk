@@ -22,7 +22,6 @@ export const docsPages: readonly DocsPage[] = [
 
 // docsPage finds the page for a route; "/docs" opens the first one.
 export function docsPage(path: string): DocsPage | undefined {
-  if (path === "/docs" || path === "/docs/") return docsPages[0];
-  const slug = path.match(/^\/docs\/([a-z-]+)$/)?.[1];
-  return docsPages.find((page) => page.slug === slug);
+  if (path === "/docs") return docsPages[0];
+  return docsPages.find((page) => path === `/docs/${page.slug}`);
 }

@@ -23,7 +23,7 @@ const commands = [
   },
   {
     name: "build",
-    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js, and packages load from the CDN through the recorded import map. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. Packages load from the CDN through the recorded import map. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
 ] as const;
 
@@ -38,7 +38,7 @@ const flags = [
   {
     name: "-cdn",
     value: "url",
-    body: "Where the browser loads packages that are not cached. Default: https://cdn.jsdelivr.net/npm/.",
+    body: "Where the browser loads packages that are not cached, and every package after build. Default: https://cdn.jsdelivr.net/npm/.",
   },
   { name: "-addr", value: "host:port", body: "Where dev listens. Default: 127.0.0.1:5199." },
   { name: "-out", value: "dir", body: "Where build writes. Default: <app>/dist." },
@@ -93,7 +93,11 @@ export default function Commands() {
         <li>
           <code>add &lt;package&gt;</code>, and <code>update</code> for a single package
         </li>
-        <li>A single silk binary with the WASM embedded</li>
+        <li>
+          Production output: <code>build</code> loads Solid's development builds and compiles
+          modules in development mode
+        </li>
+        <li>A single silk binary</li>
       </ul>
     </>
   );

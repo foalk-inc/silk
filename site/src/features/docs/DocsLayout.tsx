@@ -4,8 +4,7 @@ import { docsPages } from "./pages";
 import type { DocsPage } from "./pages";
 
 export default function DocsLayout(props: { page: DocsPage }) {
-  const index = createMemo(() => docsPages.indexOf(props.page));
-  const next = createMemo(() => docsPages[index() + 1]);
+  const next = createMemo(() => docsPages[docsPages.indexOf(props.page) + 1]);
 
   return (
     <div class="docs">

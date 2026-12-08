@@ -77,8 +77,9 @@ export default function PackageManagement() {
 
       <h2>tidy</h2>
       <p>
-        <code>tidy</code> reads every module and style sheet under <code>src</code> and makes{" "}
-        <code>dependencies</code> match what they import. A
+        <code>tidy</code> reads every module under <code>src</code>, not only those{" "}
+        <code>main.tsx</code> reaches, and makes <code>dependencies</code> match what they
+        import. A
         package that <code>js.lock</code> already holds as an indirect dependency is declared at
         its locked version, so nothing moves. Only a package that is nowhere yet gets a new
         version. Packages no longer imported are removed; a package named only in a type import
@@ -112,7 +113,8 @@ export default function PackageManagement() {
           <li>One version per package name.</li>
           <li>The default npm registry only, without authentication.</li>
           <li>
-            A change to <code>package.json</code> needs a restart of <code>dev</code>.
+            After a change to <code>package.json</code>, run <code>install</code> and restart{" "}
+            <code>dev</code>.
           </li>
         </ul>
       </StatusNote>

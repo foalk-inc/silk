@@ -1,8 +1,8 @@
-// CodeBlock shows commands or file contents as written. label names the block
-// for screen readers.
-export default function CodeBlock(props: { code: string; label?: string }) {
+// tabindex lets keyboard users scroll a wide block; the group role lets the
+// label name it.
+export default function CodeBlock(props: { code: string; label: string }) {
   return (
-    <pre class="code-block" aria-label={props.label} tabindex="0">
+    <pre class="code-block" role="group" aria-label={props.label} tabindex="0">
       <code>{props.code}</code>
     </pre>
   );

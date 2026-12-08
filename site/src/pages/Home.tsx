@@ -13,11 +13,11 @@ const goals = [
 const steps = [
   {
     title: "Compile with the official compiler",
-    body: "TSX is transformed by the official Solid 2.0 compiler, built into silk. No Babel, no JavaScript runtime.",
+    body: "TSX is compiled by the official Solid 2.0 compiler, which silk runs itself. No Babel, no JavaScript runtime.",
   },
   {
     title: "Resolve once, lock it",
-    body: "Dependencies are declared in package.json and locked in js.lock. dev never changes a version; only install, update and tidy do.",
+    body: "Dependencies are declared in package.json and locked in js.lock. dev and build never change a version; only install, update and tidy do.",
   },
   {
     title: "Let the browser load packages",
@@ -29,7 +29,11 @@ const steps = [
   },
   {
     title: "Edit without losing state",
-    body: "Changes are pushed over WebSocket. Components you did not edit keep their state, CSS swaps without a reload, and syntax errors show in the page.",
+    body: "Components you did not edit keep their state, CSS swaps without a reload, and compile errors show in the page.",
+  },
+  {
+    title: "Ship static files",
+    body: "build writes the app as static files that work on any host and under any path, loading packages from the CDN.",
   },
 ] as const;
 
@@ -67,7 +71,7 @@ export default function Home() {
       <section class="section">
         <StatusNote>
           There is no <code>silk</code> command to install yet. The repository holds a working
-          prototype that you run from source with Go and Rust, to check that the approach holds.
+          prototype that you build and run from source.
         </StatusNote>
       </section>
 
@@ -95,9 +99,9 @@ export default function Home() {
       <section class="section" aria-labelledby="map">
         <h2 id="map">The browser is the runtime</h2>
         <p>
-          Your own modules are compiled on request by the dev server. Packages are plain files
-          of the npm package, so the same URL layout works below the local cache and below the
-          CDN, and silk only changes the prefix.
+          Your own modules are compiled on request by the dev server. Packages are loaded as the
+          plain files of the npm package, from the local cache or from the CDN, through an import
+          map that silk inserts into <code>index.html</code>.
         </p>
         <CodeBlock code={importMap} label="Import map that silk inserts into index.html" />
       </section>

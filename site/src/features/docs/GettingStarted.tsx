@@ -19,12 +19,15 @@ const app = `testdata/app/
     ├── Label.tsx
     └── style.css`;
 
+const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -app ../my-app -cache ../silk-cache tidy
+go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -app ../my-app -cache ../silk-cache dev`;
+
 export default function GettingStarted() {
   return (
     <>
       <StatusNote>
         There is no <code>silk</code> command yet. You run the prototype from a checkout of the
-        repository. It has been tried on Windows with Chrome.
+        repository.
       </StatusNote>
 
       <h2>Requirements</h2>
@@ -59,8 +62,19 @@ export default function GettingStarted() {
       <h2>What an app looks like</h2>
       <CodeBlock code={app} label="Directory layout" />
       <p>
-        Point <code>-app</code> at another directory with the same layout to use your own app.
+        <code>src/main.tsx</code> is the entry point. In <code>index.html</code>, refer to your
+        files from the app root, as in <code>/src/main.tsx</code>; <code>build</code> makes these
+        URLs relative.
       </p>
+
+      <h2>Start your own app</h2>
+      <p>
+        Make a directory with <code>index.html</code>, <code>src/main.tsx</code> and a{" "}
+        <code>package.json</code> holding <code>{"{}"}</code>. Then let <code>tidy</code> declare
+        what <code>src</code> imports and write <code>js.lock</code> and{" "}
+        <code>js.importmap.json</code>, and start <code>dev</code> on it:
+      </p>
+      <CodeBlock code={ownApp} label="Shell commands" />
     </>
   );
 }

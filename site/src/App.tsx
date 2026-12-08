@@ -1,4 +1,4 @@
-import { createMemo, Match, Switch } from "solid-js";
+import { createEffect, createMemo, Match, Switch } from "solid-js";
 import SiteHeader from "./components/SiteHeader";
 import SiteFooter from "./components/SiteFooter";
 import Home from "./pages/Home";
@@ -10,8 +10,16 @@ import { createHashPath } from "./router";
 const mainId = "main";
 
 export default function App() {
+  const homeTitle = document.title;
   const path = createHashPath(mainId);
   const doc = createMemo(() => docsPage(path()));
+  const title = createMemo(() => {
+    if (path() === "/") return homeTitle;
+    return `${doc()?.title ?? "Page not found"} - silk`;
+  });
+  createEffect(title, (value) => {
+    document.title = value;
+  });
 
   return (
     <>
