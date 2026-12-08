@@ -24,7 +24,7 @@ type mapping struct {
 	pkgDir   string // empty: no cache
 	lockID   string
 	packages []pkg
-	declared map[string]bool // direct dependencies in package.json
+	declared manifest
 
 	mu   sync.Mutex
 	made record
@@ -64,15 +64,15 @@ func (m *mapping) refresh() (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	wanted, err := appImports(m.h, m.appDir)
+	wanted, err := appImports(m.h, m.appDir, []string{filepath.Join(m.appDir, "src", "main.tsx")})
 	if err != nil {
 		return false, err
 	}
 	var missing []string
 	for specifier := range wanted {
 		if _, ok := m.made.Imports[specifier]; !ok {
-			if name := packageName(specifier); !m.declared[name] {
-				return false, fmt.Errorf("%q: %s is not in package.json; add it, run install and restart dev", specifier, name)
+			if name := packageName(specifier); !m.declared.declares(name) {
+				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, name)
 			}
 			missing = append(missing, specifier)
 		}
@@ -115,20 +115,28 @@ func writeRecord(name string, made *record) error {
 	return writeFile(name, append(content, '\n'))
 }
 
-// appImports lists the package specifiers the app's own modules import. It
-// needs no package files.
-func appImports(h *helper, appDir string) (map[string]bool, error) {
+// appImports lists the package specifiers the app's own modules import,
+// starting from entries. It needs no package files.
+func appImports(h *helper, appDir string, entries []string) (map[string]bool, error) {
 	var mu sync.Mutex
 	found := map[string]bool{}
 	result := api.Build(api.BuildOptions{
-		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
+		EntryPoints:   entries,
 		AbsWorkingDir: appDir,
 		Bundle:        true, Write: false, Outdir: "unused",
-		Platform: api.PlatformBrowser, Format: api.FormatESModule,
+		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
+		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
 		LogLevel: api.LogLevelSilent,
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-				if args.Kind == api.ResolveEntryPoint || strings.Contains(args.Path, "://") {
+				switch args.Kind {
+				case api.ResolveEntryPoint:
+					return api.OnResolveResult{}, nil
+				case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
+					// In CSS "a.png" is relative, and import maps do not apply.
+					return api.OnResolveResult{Path: args.Path, External: true}, nil
+				}
+				if strings.Contains(args.Path, "://") {
 					return api.OnResolveResult{}, nil
 				}
 				mu.Lock()

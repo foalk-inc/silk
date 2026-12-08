@@ -21,6 +21,7 @@ use deno_npm::resolution::{
 };
 use deno_npm::{NpmPackageId, NpmResolutionPackage};
 use deno_semver::jsr::JsrDepPackageReq;
+use deno_semver::VersionReq;
 use deno_semver::package::PackageReq;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -188,17 +189,31 @@ fn optional_peer_infos(package: &NpmResolutionPackage) -> Vec<NpmPackageDependen
         .collect()
 }
 
+/// Parses "name@range", the range written as package.json allows. js.lock stores
+/// requirements normalized ("^4" becomes "4"), so that form is returned, to
+/// compare and look up with.
+fn parse_req(text: &str) -> Result<PackageReq, String> {
+    // A name has "@" only first, as in "@scope/name"; a range may have more.
+    let at = text
+        .get(1..)
+        .and_then(|rest| rest.find('@'))
+        .map(|i| i + 1)
+        .ok_or_else(|| format!("{text}: expected name@range"))?;
+    let (name, range) = (&text[..at], &text[at + 1..]);
+    let req = PackageReq {
+        name: name.into(),
+        version_req: VersionReq::parse_from_npm(range).map_err(|e| format!("{text}: {e}"))?,
+    };
+    PackageReq::from_str_normalized(&req.to_string_normalized())
+        .map_err(|e| format!("{text}: {e}"))
+}
+
 pub fn resolve(input: &str) -> Result<String, String> {
     let request: Request = serde_json::from_str(input).map_err(|e| e.to_string())?;
     let reqs = request
         .reqs
         .iter()
-        // js.lock stores normalized requirements ("^4" becomes "4"), so compare
-        // and look up in that form.
-        .map(|r| {
-            let req = PackageReq::from_str(r).map_err(|e| e.to_string())?;
-            PackageReq::from_str(&req.to_string_normalized()).map_err(|e| e.to_string())
-        })
+        .map(|r| parse_req(r))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut snapshot = match &request.lock {
@@ -249,4 +264,166 @@ pub fn resolve(input: &str) -> Result<String, String> {
         })
         .collect();
     Ok(json!({ "packages": packages, "lock": lock }).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A registry document; every version was published in January 2020 unless
+    /// its date is given.
+    fn packument(name: &str, versions: &[(&str, &str)]) -> Value {
+        let mut all = serde_json::Map::new();
+        let mut time = serde_json::Map::new();
+        for (version, published) in versions {
+            all.insert(
+                version.to_string(),
+                json!({
+                    "version": version,
+                    "dist": {
+                        "tarball": format!("https://example.test/{name}-{version}.tgz"),
+                        "integrity": "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
+                    },
+                }),
+            );
+            time.insert(version.to_string(), json!(published));
+        }
+        let latest = versions.last().expect("at least one version").0;
+        json!({ "name": name, "dist-tags": { "latest": latest }, "versions": all, "time": time })
+    }
+
+    const OLD: &str = "2020-01-01T00:00:00Z";
+
+    fn run(input: Value) -> Result<Value, String> {
+        resolve(&input.to_string()).map(|out| serde_json::from_str(&out).unwrap())
+    }
+
+    fn versions(result: &Value) -> Vec<String> {
+        result["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The js.lock an install of `reqs` writes against `registry`.
+    fn installed(reqs: &[&str], registry: &Value) -> String {
+        let result = run(json!({ "reqs": reqs, "packuments": registry })).unwrap();
+        result["lock"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn asks_for_the_registry_documents_it_lacks() {
+        let result = run(json!({ "reqs": ["a@^1.0.0"], "packuments": {} })).unwrap();
+        assert_eq!(result["missing"], json!(["a"]));
+    }
+
+    #[test]
+    fn dev_needs_a_lock() {
+        let err = run(json!({ "reqs": [], "packuments": {}, "frozen": true })).unwrap_err();
+        assert!(err.contains("js.lock is missing"), "{err}");
+    }
+
+    #[test]
+    fn install_keeps_locked_versions_when_newer_ones_appear() {
+        let before = json!({ "a": packument("a", &[("1.0.0", OLD)]) });
+        let lock = installed(&["a@^1.0.0"], &before);
+
+        // No registry documents: a satisfied lock must not need any.
+        let result = run(json!({ "reqs": ["a@^1.0.0"], "packuments": {}, "lock": lock })).unwrap();
+
+        assert_eq!(versions(&result), ["a@1.0.0"]);
+        assert_eq!(result["lock"].as_str().unwrap(), lock);
+    }
+
+    #[test]
+    fn resolving_without_the_lock_takes_the_newest_version() {
+        let registry = json!({ "a": packument("a", &[("1.0.0", OLD), ("1.1.0", OLD)]) });
+        let result = run(json!({ "reqs": ["a@^1.0.0"], "packuments": registry })).unwrap();
+        assert_eq!(versions(&result), ["a@1.1.0"]);
+    }
+
+    #[test]
+    fn skips_versions_published_after_the_cutoff() {
+        let registry = json!({
+            "a": packument("a", &[("1.0.0", OLD), ("1.1.0", "2026-01-01T00:00:00Z")]),
+        });
+        let result = run(json!({
+            "reqs": ["a@^1.0.0"],
+            "packuments": registry,
+            "publishedBefore": "2025-01-01T00:00:00Z",
+        }))
+        .unwrap();
+        assert_eq!(versions(&result), ["a@1.0.0"]);
+    }
+
+    #[test]
+    fn dev_rejects_a_dependency_that_is_not_locked() {
+        let registry = json!({ "a": packument("a", &[("1.0.0", OLD)]) });
+        let lock = installed(&["a@^1.0.0"], &registry);
+
+        let err = run(json!({
+            "reqs": ["a@^1.0.0", "b@^1.0.0"],
+            "packuments": {},
+            "lock": lock,
+            "frozen": true,
+        }))
+        .unwrap_err();
+
+        assert!(err.contains("b@") && err.contains("run install"), "{err}");
+    }
+
+    // tidy relies on this to declare a package without moving its version.
+    #[test]
+    fn declaring_a_locked_indirect_dependency_keeps_its_version() {
+        let mut parent = packument("p", &[("1.0.0", OLD)]);
+        parent["versions"]["1.0.0"]["dependencies"] = json!({ "c": "^1.0.0" });
+        let before = json!({ "p": parent, "c": packument("c", &[("1.0.0", OLD)]) });
+        let lock = installed(&["p@^1.0.0"], &before);
+        let after = json!({
+            "p": before["p"],
+            "c": packument("c", &[("1.0.0", OLD), ("1.5.0", OLD)]),
+        });
+
+        let result = run(json!({
+            "reqs": ["p@^1.0.0", "c@^1.0.0"], "packuments": after, "lock": lock,
+        }))
+        .unwrap();
+
+        assert_eq!(versions(&result), ["c@1.0.0", "p@1.0.0"]);
+    }
+
+    #[test]
+    fn install_drops_a_removed_dependency() {
+        let registry = json!({
+            "a": packument("a", &[("1.0.0", OLD)]),
+            "b": packument("b", &[("1.0.0", OLD)]),
+        });
+        let only_a = installed(&["a@^1.0.0"], &registry);
+        let both = installed(&["a@^1.0.0", "b@^1.0.0"], &registry);
+
+        let result = run(json!({ "reqs": ["a@^1.0.0"], "packuments": {}, "lock": both })).unwrap();
+
+        assert_eq!(result["lock"].as_str().unwrap(), only_a);
+    }
+
+    // js.lock stores normalized requirements, which once made dev reject the
+    // lock that install had just written.
+    #[test]
+    fn dev_accepts_its_own_lock_for_every_way_of_writing_a_requirement() {
+        let registry = json!({ "a": packument("a", &[("4.0.0", OLD), ("4.2.1", OLD)]) });
+        for range in [
+            "^4", "~4.2", "4", "4.x", "^4.0.0", "4.2.1", "=4.2.1", "*", "", ">=4 <5",
+            ">= 4.0.0 < 5.0.0", "^3 || ^4", "4.0.0 - 4.2.1", "latest",
+        ] {
+            let req = format!("a@{range}");
+            let req = req.as_str();
+            let lock = installed(&[req], &registry);
+            let result = run(json!({
+                "reqs": [req], "packuments": {}, "lock": lock, "frozen": true,
+            }));
+            assert!(result.is_ok(), "{req}: {}", result.unwrap_err());
+        }
+    }
 }
