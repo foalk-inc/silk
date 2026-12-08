@@ -1,13 +1,19 @@
-package main
+package dev
 
 import (
+	"context"
 	"crypto/sha512"
 	"encoding/base64"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
 
+	"github.com/foalk-inc/silk/internal/apptest"
+	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/silk/internal/npm/npmtest"
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -16,7 +22,7 @@ import (
 // given and no cache.
 func testMapping(tb testing.TB, main string) (*mapping, *atomic.Int32) {
 	tb.Helper()
-	greet, downloads := testPackage(tb, "greet", "1.0.0", map[string]string{
+	greet, downloads := npmtest.Package(tb, "greet", "1.0.0", map[string]string{
 		"package.json": `{"name":"greet","version":"1.0.0","type":"module","exports":{
 			".":{"development":"./dev.js","default":"./index.js"},
 			"./extra":"./extra.js"}}`,
@@ -25,11 +31,12 @@ func testMapping(tb testing.TB, main string) (*mapping, *atomic.Int32) {
 		"util.js":  `export const hello = () => "development";`,
 		"extra.js": `export const extra = 1;`,
 	})
-	app := tb.TempDir()
-	testWrite(tb, filepath.Join(app, "src", "main.tsx"), main)
+	h := wasmtest.Helper(tb)
+	log := slog.New(slog.DiscardHandler)
 	return &mapping{
-		h: testHelper(tb), appDir: app, lockID: "lock-1",
-		packages: []pkg{greet}, declared: manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
+		c: h, fetcher: npm.NewClient("", h, 0, log), log: log,
+		appDir: apptest.App(tb, map[string]string{"src/main.tsx": main}), lockID: "lock-1",
+		packages: []npm.Package{greet}, declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
 	}, downloads
 }
 
@@ -43,7 +50,7 @@ func testHash(content string) string {
 func TestMapping_Refresh(t *testing.T) {
 	m, _ := testMapping(t, importsGreet)
 
-	updated, err := m.refresh()
+	updated, err := m.refresh(context.Background())
 
 	require.NoError(t, err)
 	assert.True(t, updated)
@@ -58,10 +65,10 @@ func TestMapping_Refresh(t *testing.T) {
 
 func TestMapping_Refresh_Covered(t *testing.T) {
 	m, downloads := testMapping(t, importsGreet)
-	_, err := m.refresh()
+	_, err := m.refresh(context.Background())
 	require.NoError(t, err)
 
-	updated, err := m.refresh()
+	updated, err := m.refresh(context.Background())
 
 	require.NoError(t, err)
 	assert.False(t, updated)
@@ -70,12 +77,12 @@ func TestMapping_Refresh_Covered(t *testing.T) {
 
 func TestMapping_Refresh_NewImport(t *testing.T) {
 	m, _ := testMapping(t, importsGreet)
-	_, err := m.refresh()
+	_, err := m.refresh(context.Background())
 	require.NoError(t, err)
-	testWrite(t, filepath.Join(m.appDir, "src", "main.tsx"),
+	apptest.Write(t, filepath.Join(m.appDir, "src", "main.tsx"),
 		importsGreet+`import { extra } from "greet/extra"; console.log(extra);`)
 
-	updated, err := m.refresh()
+	updated, err := m.refresh(context.Background())
 
 	require.NoError(t, err)
 	assert.True(t, updated)
@@ -85,7 +92,7 @@ func TestMapping_Refresh_NewImport(t *testing.T) {
 func TestMapping_Refresh_Undeclared(t *testing.T) {
 	m, downloads := testMapping(t, `import "nope";`)
 
-	updated, err := m.refresh()
+	updated, err := m.refresh(context.Background())
 
 	assert.ErrorContains(t, err, "nope is not in package.json")
 	assert.False(t, updated)
@@ -100,7 +107,7 @@ func TestMapping_Refresh_LeavesNoTemporaryFiles(t *testing.T) {
 		t.Setenv(name, temp)
 	}
 
-	_, err := m.refresh()
+	_, err := m.refresh(context.Background())
 
 	require.NoError(t, err)
 	left, err := os.ReadDir(temp)
@@ -119,46 +126,13 @@ func TestMapping_Load(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			m, _ := testMapping(t, importsGreet)
-			_, err := m.refresh()
+			_, err := m.refresh(context.Background())
 			require.NoError(t, err)
 			reopened := &mapping{appDir: m.appDir, lockID: tt.lockID}
 
 			require.NoError(t, reopened.load())
 
 			assert.Len(t, reopened.made.Imports, tt.want)
-		})
-	}
-}
-
-func TestImportMap_UnloadableRelativeImport(t *testing.T) {
-	p, _ := testPackage(t, "bare", "1.0.0", map[string]string{
-		"package.json": `{"name":"bare","version":"1.0.0","type":"module","main":"index.js"}`,
-		"index.js":     `export * from "./util";`, // no extension: a browser cannot load it
-		"util.js":      `export const x = 1;`,
-	})
-	cache, app := t.TempDir(), t.TempDir()
-	tree := filepath.Join(cache, "tree")
-	require.NoError(t, fetch(cache, tree, []pkg{p}))
-	testWrite(t, filepath.Join(app, "src", "main.tsx"), `import { x } from "bare"; console.log(x);`)
-
-	_, err := importMap(testHelper(t), app, tree, []pkg{p})
-
-	assert.ErrorContains(t, err, "cannot load as written")
-}
-
-func TestPackageName(t *testing.T) {
-	tests := map[string]struct {
-		specifier string
-		want      string
-	}{
-		"plain":           {specifier: "greet", want: "greet"},
-		"subpath":         {specifier: "greet/a/b", want: "greet"},
-		"scoped":          {specifier: "@scope/greet", want: "@scope/greet"},
-		"scoped, subpath": {specifier: "@scope/greet/a", want: "@scope/greet"},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, packageName(tt.specifier))
 		})
 	}
 }

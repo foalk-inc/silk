@@ -111,7 +111,9 @@ func main() {
 			output, err = c.transform(source)
 			return err
 		})
-		stdin.Close()
+		if err := stdin.Close(); err != nil {
+			fatal(err)
+		}
 		if err := cmd.Wait(); err != nil {
 			fatal(err)
 		}
@@ -123,8 +125,14 @@ func main() {
 			fatal(err)
 		}
 		runtime := wazero.NewRuntime(ctx)
-		defer runtime.Close(ctx)
-		wasi_snapshot_preview1.MustInstantiate(ctx, runtime)
+		defer func() {
+			if err := runtime.Close(ctx); err != nil {
+				fatal(err)
+			}
+		}()
+		if _, err := wasi_snapshot_preview1.Instantiate(ctx, runtime); err != nil {
+			fatal(err)
+		}
 
 		start := time.Now()
 		module, err := runtime.CompileModule(ctx, binary)
@@ -150,7 +158,9 @@ func main() {
 			wasmOutput, err = c.transform(source)
 			return err
 		})
-		stdinW.Close()
+		if err := stdinW.Close(); err != nil {
+			fatal(err)
+		}
 		if err := <-done; err != nil {
 			fatal(err)
 		}

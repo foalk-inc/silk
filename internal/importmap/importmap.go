@@ -1,0 +1,214 @@
+// Package importmap makes and keeps js.importmap.json, the record of which
+// package file each bare import of the app loads, and finds what the app
+// imports.
+package importmap
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/silk/internal/files"
+	"github.com/foalk-inc/silk/internal/npm"
+)
+
+type compiler interface {
+	Compile(ctx context.Context, name string, source []byte) (string, error)
+}
+
+// Record is js.importmap.json. Files are written as "name@version/path", which
+// is the same below the local prefix and below the CDN.
+type Record struct {
+	Lock      string            `json:"lock"` // LockID of the js.lock it was made from
+	Imports   map[string]string `json:"imports"`
+	Integrity map[string]string `json:"integrity"`
+}
+
+// LockID names a js.lock content: the package tree in the cache and the
+// record both refer to it.
+func LockID(lock []byte) string {
+	sum := sha256.Sum256(lock)
+	return hex.EncodeToString(sum[:8])
+}
+
+// Read reads the record at name. A missing file gives an error matching
+// fs.ErrNotExist.
+func Read(name string) (Record, error) {
+	var r Record
+	content, err := os.ReadFile(name)
+	if err != nil {
+		return r, err
+	}
+	if err := json.Unmarshal(content, &r); err != nil {
+		return r, fmt.Errorf("%s: %w", filepath.Base(name), err)
+	}
+	return r, nil
+}
+
+// Write writes r to name and reports whether the file changed.
+func Write(name string, r *Record) (bool, error) {
+	content, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	return files.Replace(name, append(content, '\n'))
+}
+
+// BrowserMap is the import map with every file below prefix.
+func (r *Record) BrowserMap(prefix string) ([]byte, error) {
+	imports, integrity := map[string]string{}, map[string]string{}
+	for specifier, file := range r.Imports {
+		imports[specifier] = prefix + file
+	}
+	for file, hash := range r.Integrity {
+		integrity[prefix+file] = hash
+	}
+	return json.Marshal(map[string]any{"imports": imports, "integrity": integrity})
+}
+
+// Make lets esbuild do the `exports` resolution: it walks the app from
+// src/main.tsx once, writes nothing, and reports which files were reached.
+// Every package file gets a hash, taken from the unpacked tree in pkgDir.
+// The result's Lock is left for the caller to set.
+func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package) (*Record, error) {
+	result := api.Build(api.BuildOptions{
+		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
+		AbsWorkingDir: pkgDir,
+		NodePaths:     []string{pkgDir},
+		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
+		Platform: api.PlatformBrowser, Format: api.FormatESModule,
+		Conditions: []string{"development"},
+		Plugins: []api.Plugin{{Name: "solid", Setup: func(b api.PluginBuild) {
+			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, solidLoader(ctx, c))
+		}}},
+	})
+	if len(result.Errors) > 0 {
+		return nil, errors.New(result.Errors[0].Text)
+	}
+	var meta struct {
+		Inputs map[string]struct {
+			Imports []struct {
+				Path     string `json:"path"`
+				Original string `json:"original"`
+			} `json:"imports"`
+		} `json:"inputs"`
+	}
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, err
+	}
+	versioned := func(file string) (string, error) {
+		for _, p := range packages {
+			if rest, ok := strings.CutPrefix(file, p.Name+"/"); ok {
+				return p.Name + "@" + p.Version + "/" + rest, nil
+			}
+		}
+		return "", fmt.Errorf("%s is not part of a locked package", file)
+	}
+	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}}
+	for file, input := range meta.Inputs {
+		inPackage := filepath.IsLocal(file) // app files are outside pkgDir
+		if inPackage {
+			name, err := versioned(file)
+			if err != nil {
+				return nil, err
+			}
+			body, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(file)))
+			if err != nil {
+				return nil, err
+			}
+			sum := sha512.Sum384(body)
+			made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
+		}
+		for _, imp := range input.Imports {
+			if imp.Original == "" {
+				continue
+			}
+			if strings.HasPrefix(imp.Original, ".") {
+				// A browser needs the exact file name inside packages.
+				if inPackage && path.Join(path.Dir(file), imp.Original) != imp.Path {
+					return nil, fmt.Errorf("%s imports %q, which a browser cannot load as written", file, imp.Original)
+				}
+				continue
+			}
+			target, err := versioned(imp.Path)
+			if err != nil {
+				return nil, err
+			}
+			if old, ok := made.Imports[imp.Original]; ok && old != target {
+				return nil, fmt.Errorf("%q resolves to both %s and %s", imp.Original, old, target)
+			}
+			made.Imports[imp.Original] = target
+		}
+	}
+	return made, nil
+}
+
+// AppImports lists the package specifiers the app's own modules import,
+// starting from entries. It needs no package files.
+func AppImports(ctx context.Context, c compiler, appDir string, entries []string) (map[string]bool, error) {
+	var mu sync.Mutex
+	found := map[string]bool{}
+	result := api.Build(api.BuildOptions{
+		EntryPoints:   entries,
+		AbsWorkingDir: appDir,
+		Bundle:        true, Write: false, Outdir: "unused",
+		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
+		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
+		LogLevel: api.LogLevelSilent,
+		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
+			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				switch args.Kind {
+				case api.ResolveEntryPoint:
+					return api.OnResolveResult{}, nil
+				case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
+					// In CSS "a.png" is relative, and import maps do not apply.
+					return api.OnResolveResult{Path: args.Path, External: true}, nil
+				}
+				if strings.Contains(args.Path, "://") {
+					return api.OnResolveResult{}, nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				found[args.Path] = true
+				return api.OnResolveResult{Path: args.Path, External: true}, nil
+			})
+			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, solidLoader(ctx, c))
+		}}},
+	})
+	if len(result.Errors) > 0 {
+		return nil, errors.New(result.Errors[0].Text)
+	}
+	return found, nil
+}
+
+// solidLoader lets esbuild read TSX as the Solid compiler emits it.
+func solidLoader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
+	return func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+		source, err := os.ReadFile(args.Path)
+		if err != nil {
+			return api.OnLoadResult{}, err
+		}
+		code, err := c.Compile(ctx, filepath.Base(args.Path), source)
+		return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, err
+	}
+}
+
+// PackageName is "name" or "@scope/name" of a specifier.
+func PackageName(specifier string) string {
+	parts := strings.SplitN(specifier, "/", 3)
+	if strings.HasPrefix(specifier, "@") && len(parts) > 1 {
+		return parts[0] + "/" + parts[1]
+	}
+	return parts[0]
+}

@@ -1,14 +1,17 @@
-package main
+package dev
 
 import (
+	"context"
+	"log/slog"
 	"testing"
 	"testing/fstest"
 
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestChange(t *testing.T) {
-	h := testHelper(t)
+	h := wasmtest.Helper(t)
 
 	tests := map[string]struct {
 		file    string
@@ -22,9 +25,9 @@ func TestChange(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			app := fstest.MapFS{tt.file: {Data: []byte(tt.content)}}
+			s := &server{c: h, app: fstest.MapFS{tt.file: {Data: []byte(tt.content)}}, log: slog.New(slog.DiscardHandler)}
 
-			got := change(app, h, tt.file)
+			got := s.change(context.Background(), tt.file)
 
 			assert.Equal(t, tt.want, got.Type, got.Message)
 		})

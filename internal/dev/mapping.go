@@ -1,0 +1,107 @@
+package dev
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/foalk-inc/silk/internal/importmap"
+	"github.com/foalk-inc/silk/internal/npm"
+)
+
+// mapping keeps js.importmap.json covering what the app imports while dev runs.
+// It never changes js.lock: only locked versions can appear in it.
+type mapping struct {
+	c        compiler
+	fetcher  fetcher
+	appDir   string
+	cacheDir string // empty: no cache
+	pkgDir   string // empty: no cache
+	lockID   string
+	packages []npm.Package
+	declared npm.Manifest
+	log      *slog.Logger
+
+	mu   sync.Mutex
+	made importmap.Record
+}
+
+func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
+
+// load reads the record. A missing or outdated one is left empty, so that the
+// next refresh makes it again.
+func (m *mapping) load() error {
+	made, err := importmap.Read(m.path())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if made.Lock == m.lockID {
+		m.made = made
+	}
+	return nil
+}
+
+func (m *mapping) browserMap(prefix string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.made.BrowserMap(prefix)
+}
+
+// refresh remakes the record when the app imports something it does not cover,
+// and reports whether it did. Without a cache the packages are unpacked into a
+// temporary directory that is removed again.
+func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	wanted, err := importmap.AppImports(ctx, m.c, m.appDir, []string{filepath.Join(m.appDir, "src", "main.tsx")})
+	if err != nil {
+		return false, err
+	}
+	var missing []string
+	for specifier := range wanted {
+		if _, ok := m.made.Imports[specifier]; !ok {
+			if name := importmap.PackageName(specifier); !m.declared.Declares(name) {
+				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, name)
+			}
+			missing = append(missing, specifier)
+		}
+	}
+	if len(missing) == 0 {
+		return false, nil
+	}
+
+	start := time.Now()
+	cacheDir, pkgDir := m.cacheDir, m.pkgDir
+	if cacheDir == "" {
+		temp, err := os.MkdirTemp("", "silk-*")
+		if err != nil {
+			return false, err
+		}
+		defer func() { err = errors.Join(err, os.RemoveAll(temp)) }()
+		cacheDir, pkgDir = temp, filepath.Join(temp, "tree")
+	}
+	if err := m.fetcher.Fetch(ctx, cacheDir, pkgDir, m.packages); err != nil {
+		return false, err
+	}
+	made, err := importmap.Make(ctx, m.c, m.appDir, pkgDir, m.packages)
+	if err != nil {
+		return false, err
+	}
+	made.Lock = m.lockID
+	if _, err := importmap.Write(m.path(), made); err != nil {
+		return false, err
+	}
+	m.made = *made
+	m.log.Info("import map updated", "for", strings.Join(missing, ", "), "took", time.Since(start).Round(time.Millisecond))
+	return true, nil
+}

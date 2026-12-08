@@ -1,0 +1,126 @@
+package npm
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha512"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Fetch unpacks the verified packages into pkgDir, once: an existing pkgDir is
+// taken to hold them. Archives are kept in cacheDir/tarballs.
+func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []Package) error {
+	seen := map[string]string{}
+	for _, p := range packages {
+		if other, ok := seen[p.Name]; ok {
+			return fmt.Errorf("only one version per name is supported: %s and %s", other, p.ID)
+		}
+		seen[p.Name] = p.ID
+	}
+	if _, err := os.Stat(pkgDir); err == nil {
+		return nil
+	}
+	tarballDir := filepath.Join(cacheDir, "tarballs")
+	for _, dir := range []string{tarballDir, pkgDir + ".tmp"} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	for _, p := range packages {
+		body, err := c.tarball(ctx, tarballDir, p)
+		if err != nil {
+			return err
+		}
+		if err := unpack(pkgDir+".tmp", p, body); err != nil {
+			return err
+		}
+		c.log.Debug("fetched", "package", p.ID)
+	}
+	return os.Rename(pkgDir+".tmp", pkgDir)
+}
+
+// tarball returns p's verified archive, from dir when possible.
+func (c *Client) tarball(ctx context.Context, dir string, p Package) ([]byte, error) {
+	encoded, ok := strings.CutPrefix(p.Dist.Integrity, "sha512-")
+	want, err := base64.StdEncoding.DecodeString(encoded)
+	if !ok || err != nil || len(want) != sha512.Size {
+		return nil, fmt.Errorf("%s: unsupported integrity %q", p.ID, p.Dist.Integrity)
+	}
+	file := filepath.Join(dir, hex.EncodeToString(want)+".tgz")
+	if body, err := os.ReadFile(file); err == nil && sha512.Sum512(body) == [sha512.Size]byte(want) {
+		return body, nil
+	}
+	body, err := c.get(ctx, p.Dist.Tarball, "application/octet-stream")
+	if err != nil {
+		return nil, err
+	}
+	if sum := sha512.Sum512(body); sum != [sha512.Size]byte(want) {
+		return nil, fmt.Errorf("%s: integrity mismatch: got sha512-%s, want %q",
+			p.ID, base64.StdEncoding.EncodeToString(sum[:]), p.Dist.Integrity)
+	}
+	return body, os.WriteFile(file, body, 0o644)
+}
+
+// unpack writes p's files into dir/<name>.
+func unpack(dir string, p Package, body []byte) error {
+	if !filepath.IsLocal(p.Name) {
+		return fmt.Errorf("unsafe package name %q", p.Name)
+	}
+	target := filepath.Join(dir, filepath.FromSlash(p.Name))
+	zr, err := gzip.NewReader(bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	tr := tar.NewReader(zr)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if header.Typeflag != tar.TypeReg {
+			continue // links and directories are never materialised from the archive
+		}
+		_, name, _ := strings.Cut(header.Name, "/") // drop the "package/" prefix
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("%s: unsafe path %q", p.ID, header.Name)
+		}
+		file := filepath.Join(target, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			return err
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, data, 0o644); err != nil {
+			return err
+		}
+	}
+}
+
+// Files serves "name@version/path" of packages from the unpacked tree.
+func Files(tree fs.FS, packages []Package) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range packages {
+			if rest, ok := strings.CutPrefix(r.URL.Path, p.Name+"@"+p.Version+"/"); ok {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				http.ServeFileFS(w, r, tree, p.Name+"/"+rest)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	})
+}

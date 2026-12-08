@@ -1,0 +1,41 @@
+package npm
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+)
+
+// Manifest is the part of package.json that silk reads.
+type Manifest struct {
+	Dependencies    map[string]string `json:"dependencies"`
+	DevDependencies map[string]string `json:"devDependencies"`
+}
+
+// ParseManifest reads package.json content.
+func ParseManifest(content []byte) (Manifest, error) {
+	var m Manifest
+	if err := json.Unmarshal(content, &m); err != nil {
+		return m, fmt.Errorf("package.json: %w", err)
+	}
+	return m, nil
+}
+
+// Reqs lists every dependency as "name@range", sorted.
+func (m Manifest) Reqs() []string {
+	var reqs []string
+	for _, deps := range []map[string]string{m.Dependencies, m.DevDependencies} {
+		for name, version := range deps {
+			reqs = append(reqs, name+"@"+version)
+		}
+	}
+	slices.Sort(reqs)
+	return reqs
+}
+
+// Declares reports whether name is a dependency of either kind.
+func (m Manifest) Declares(name string) bool {
+	_, dependency := m.Dependencies[name]
+	_, dev := m.DevDependencies[name]
+	return dependency || dev
+}
