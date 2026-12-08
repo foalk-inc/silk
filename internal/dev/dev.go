@@ -68,7 +68,8 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 			prefix, local = "/@silk/npm/", true
 		}
 	}
-	o.Log.Info("import map", "imports", len(imports.made.Imports), "hashed", len(imports.made.Integrity), "from", prefix)
+	specifiers, hashed := imports.size()
+	o.Log.Info("import map", "imports", specifiers, "hashed", hashed, "from", prefix)
 
 	appRoot, err := os.OpenRoot(o.AppDir)
 	if err != nil {

@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,9 +16,16 @@ import (
 	"testing"
 
 	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// Client resolves against registry with the shared helper and no age limit.
+func Client(tb testing.TB, registry string) *npm.Client {
+	tb.Helper()
+	return npm.NewClient(registry, wasmtest.Helper(tb), 0, slog.New(slog.DiscardHandler))
+}
 
 // Archive is an npm style tarball: every file below "package/".
 func Archive(tb testing.TB, files map[string]string) []byte {

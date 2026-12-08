@@ -2,33 +2,29 @@ package npm_test
 
 import (
 	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/npm"
 	"github.com/foalk-inc/silk/internal/npm/npmtest"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-func testClient(tb testing.TB, registry string) *npm.Client {
-	tb.Helper()
-	return npm.NewClient(registry, wasmtest.Helper(tb), 0, slog.New(slog.DiscardHandler))
-}
-
 func TestClient_Fetch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	p, downloads := npmtest.Package(t, "@scope/greet", "1.0.0", map[string]string{"lib/index.js": "export {};"})
-	client := testClient(t, "")
+	client := npmtest.Client(t, "")
 	cache := t.TempDir()
 
-	require.NoError(t, client.Fetch(context.Background(), cache, filepath.Join(cache, "a"), []npm.Package{p}))
-	require.NoError(t, client.Fetch(context.Background(), cache, filepath.Join(cache, "b"), []npm.Package{p}))
+	require.NoError(t, client.Fetch(ctx, cache, filepath.Join(cache, "a"), []npm.Package{p}))
+	require.NoError(t, client.Fetch(ctx, cache, filepath.Join(cache, "b"), []npm.Package{p}))
 
 	content, err := os.ReadFile(filepath.Join(cache, "b", "@scope", "greet", "lib", "index.js"))
 	require.NoError(t, err)
@@ -37,6 +33,8 @@ func TestClient_Fetch(t *testing.T) {
 }
 
 func TestClient_Fetch_Integrity(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	other, _ := npmtest.Package(t, "other", "1.0.0", map[string]string{"index.js": "tampered"})
 
 	tests := map[string]struct {
@@ -52,7 +50,7 @@ func TestClient_Fetch_Integrity(t *testing.T) {
 			p.Dist.Integrity = tt.integrity
 			cache := t.TempDir()
 
-			err := testClient(t, "").Fetch(context.Background(), cache, filepath.Join(cache, "tree"), []npm.Package{p})
+			err := npmtest.Client(t, "").Fetch(ctx, cache, filepath.Join(cache, "tree"), []npm.Package{p})
 
 			assert.Error(t, err)
 			assert.NoDirExists(t, filepath.Join(cache, "tree"))
@@ -64,6 +62,8 @@ func TestClient_Fetch_Integrity(t *testing.T) {
 }
 
 func TestClient_Fetch_UnsafePaths(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	tests := map[string]struct {
 		name string
 		file string
@@ -77,7 +77,7 @@ func TestClient_Fetch_UnsafePaths(t *testing.T) {
 			p, _ := npmtest.Package(t, tt.name, "1.0.0", map[string]string{tt.file: "x"})
 			cache := t.TempDir()
 
-			err := testClient(t, "").Fetch(context.Background(), cache, filepath.Join(cache, "tree"), []npm.Package{p})
+			err := npmtest.Client(t, "").Fetch(ctx, cache, filepath.Join(cache, "tree"), []npm.Package{p})
 
 			assert.Error(t, err)
 		})
@@ -112,15 +112,17 @@ func TestFiles(t *testing.T) {
 
 // The resolver's rules are tested in Rust; these check the way in and out.
 func TestClient_Resolve(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	registry := npmtest.Registry(t, map[string][]string{"greet": {"1.0.0", "1.2.0"}}, nil)
-	client := testClient(t, registry)
+	client := npmtest.Client(t, registry)
 
-	packages, lock, err := client.Resolve(context.Background(), []string{"greet@^1.0.0"}, nil, false)
+	packages, lock, err := client.Resolve(ctx, []string{"greet@^1.0.0"}, nil, false)
 	require.NoError(t, err)
 	require.Len(t, packages, 1)
 	assert.Equal(t, "greet@1.2.0", packages[0].ID)
 
-	again, sameLock, err := client.Resolve(context.Background(), []string{"greet@^1.0.0"}, lock, true)
+	again, sameLock, err := client.Resolve(ctx, []string{"greet@^1.0.0"}, lock, true)
 	require.NoError(t, err)
 	require.Len(t, again, 1)
 	// The lock keeps no tarball URL: it names the default registry's.
@@ -130,24 +132,65 @@ func TestClient_Resolve(t *testing.T) {
 }
 
 func TestClient_Resolve_FrozenWithoutLock(t *testing.T) {
-	_, _, err := testClient(t, npm.Registry).Resolve(context.Background(), nil, nil, true)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	_, _, err := npmtest.Client(t, npm.Registry).Resolve(ctx, nil, nil, true)
 
 	assert.ErrorContains(t, err, "js.lock is missing")
 }
 
 func TestClient_Resolve_UnknownPackage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	registry := npmtest.Registry(t, nil, nil)
 
-	_, _, err := testClient(t, registry).Resolve(context.Background(), []string{"nope@1"}, nil, false)
+	_, _, err := npmtest.Client(t, registry).Resolve(ctx, []string{"nope@1"}, nil, false)
 
 	assert.ErrorContains(t, err, "404", "a client error must fail at once")
 }
 
+const testManifest = `{"dependencies":{"b":"^1"},"devDependencies":{"a":"~2"}}`
+
 func TestManifest_Reqs(t *testing.T) {
-	m, err := npm.ParseManifest([]byte(`{"dependencies":{"b":"^1"},"devDependencies":{"a":"~2"}}`))
+	tests := map[string]struct {
+		content string
+		want    []string
+	}{
+		"both kinds, sorted": {content: testManifest, want: []string{"a@~2", "b@^1"}},
+		"no dependencies":    {content: `{}`, want: nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, err := npm.ParseManifest([]byte(tt.content))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, m.Reqs())
+		})
+	}
+}
+
+func TestManifest_Declares(t *testing.T) {
+	m, err := npm.ParseManifest([]byte(testManifest))
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"a@~2", "b@^1"}, m.Reqs())
-	assert.True(t, m.Declares("a"))
-	assert.False(t, m.Declares("c"))
+	tests := map[string]struct {
+		name string
+		want bool
+	}{
+		"dependency":    {name: "b", want: true},
+		"devDependency": {name: "a", want: true},
+		"not declared":  {name: "c", want: false},
+		"empty name":    {name: "", want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, m.Declares(tt.name))
+		})
+	}
+}
+
+func TestParseManifest_Invalid(t *testing.T) {
+	_, err := npm.ParseManifest([]byte(`{"dependencies":`))
+
+	assert.ErrorContains(t, err, "package.json")
 }

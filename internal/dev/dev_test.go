@@ -1,0 +1,126 @@
+package dev
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/foalk-inc/silk/internal/apptest"
+	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/silk/internal/npm/npmtest"
+	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// testServe runs Serve on a free port for an app that imports "greet", with
+// no cache. It returns the base URL, a way to stop it, and Serve's result.
+func testServe(tb testing.TB, ctx context.Context) (string, context.CancelFunc, <-chan error) {
+	tb.Helper()
+	greet, _ := npmtest.Package(tb, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const hello = () => "hi";`,
+	})
+	app := apptest.App(tb, map[string]string{
+		"index.html":   `<html><!-- importmap --><script type="module" src="/src/main.tsx"></script></html>`,
+		"src/main.tsx": importsGreet,
+		"src/a.css":    `p { color: red }`,
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(tb, err)
+	ctx, stop := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ln, Options{
+			Compiler: wasmtest.Helper(tb), Fetcher: npmtest.Client(tb, ""), AppDir: app, LockID: "lock-1",
+			Packages: []npm.Package{greet}, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
+			CDN: "https://cdn.test/npm/", Log: slog.New(slog.DiscardHandler),
+		})
+	}()
+	return "http://" + ln.Addr().String(), stop, done
+}
+
+func testGet(tb testing.TB, ctx context.Context, url string) (int, string, string) {
+	tb.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	require.NoError(tb, err)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(tb, err)
+	defer func() { assert.NoError(tb, res.Body.Close()) }()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(tb, err)
+	return res.StatusCode, res.Header.Get("Content-Type"), string(body)
+}
+
+func TestServe(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	base, stop, done := testServe(t, ctx)
+	defer stop()
+
+	tests := map[string]struct {
+		path       string
+		wantStatus int
+		wantType   string
+		wantBody   string
+	}{
+		"page has the import map and the client": {
+			path: "/", wantStatus: http.StatusOK, wantType: "text/html",
+			wantBody: `"greet":"https://cdn.test/npm/greet@1.0.0/index.js"`,
+		},
+		"module is compiled with its hot context": {
+			path: "/src/main.tsx", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `from "greet"`,
+		},
+		"extensionless module": {
+			path: "/src/main", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `from "greet"`,
+		},
+		"style sheet as it is": {
+			path: "/src/a.css", wantStatus: http.StatusOK, wantType: "text/css", wantBody: `color: red`,
+		},
+		"missing module": {path: "/src/nope.tsx", wantStatus: http.StatusNotFound},
+		"client":         {path: "/@silk/client", wantStatus: http.StatusOK, wantType: "text/javascript"},
+		"outside src":    {path: "/package.json", wantStatus: http.StatusNotFound},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			status, contentType, body := testGet(t, ctx, base+tt.path)
+
+			assert.Equal(t, tt.wantStatus, status)
+			assert.True(t, strings.HasPrefix(contentType, tt.wantType), contentType)
+			assert.Contains(t, body, tt.wantBody)
+		})
+	}
+
+	stop()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("Serve did not return")
+	}
+}
+
+func TestServe_StopsWithOpenHMRConnection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	base, stop, done := testServe(t, ctx)
+	defer stop()
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(base, "http")+"/@silk/ws", nil)
+	require.NoError(t, err)
+	defer func() { _ = conn.CloseNow() }() // not actionable: the server has closed it
+
+	stop()
+
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-ctx.Done():
+		t.Fatal("Serve waited for the HMR connection")
+	}
+}

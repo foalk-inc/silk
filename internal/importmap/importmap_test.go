@@ -2,9 +2,9 @@ package importmap_test
 
 import (
 	"context"
-	"log/slog"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/apptest"
 	"github.com/foalk-inc/silk/internal/importmap"
@@ -47,19 +47,19 @@ func TestWrite(t *testing.T) {
 }
 
 func TestMake_UnloadableRelativeImport(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	p, _ := npmtest.Package(t, "bare", "1.0.0", map[string]string{
 		"package.json": `{"name":"bare","version":"1.0.0","type":"module","main":"index.js"}`,
 		"index.js":     `export * from "./util";`, // no extension: a browser cannot load it
 		"util.js":      `export const x = 1;`,
 	})
-	h := wasmtest.Helper(t)
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
-	client := npm.NewClient("", h, 0, slog.New(slog.DiscardHandler))
-	require.NoError(t, client.Fetch(context.Background(), cache, tree, []npm.Package{p}))
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	app := apptest.App(t, map[string]string{"src/main.tsx": `import { x } from "bare"; console.log(x);`})
 
-	_, err := importmap.Make(context.Background(), h, app, tree, []npm.Package{p})
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, []npm.Package{p})
 
 	assert.ErrorContains(t, err, "cannot load as written")
 }

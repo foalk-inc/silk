@@ -4,7 +4,6 @@ package wasmtest
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,14 +19,7 @@ var shared = sync.OnceValues(func() (*wasm.Helper, error) {
 	if err != nil {
 		return nil, err
 	}
-	path := os.Getenv("SILK_WASM")
-	if path == "" {
-		path = filepath.Join(root, "target", "wasm32-wasip1", "release", "silk-solid.wasm")
-	}
-	// Every package's tests are a process of its own; the cache spares each
-	// of them compiling the module again.
-	cache := filepath.Join(root, "target", "wazero-test")
-	return wasm.New(context.Background(), path, cache, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return wasm.New(context.Background(), wasmPath(root), cacheDir(root), slog.New(slog.DiscardHandler))
 })
 
 // Helper is the compiled WASM, shared by the tests of one package. It is left
@@ -37,6 +29,28 @@ func Helper(tb testing.TB) *wasm.Helper {
 	h, err := shared()
 	require.NoError(tb, err, "build the WASM first (see README), or set SILK_WASM")
 	return h
+}
+
+// Paths are silk-solid.wasm and the cache of its machine code, for a test
+// that needs a Helper of its own.
+func Paths(tb testing.TB) (wasm, cache string) {
+	tb.Helper()
+	root, err := moduleRoot()
+	require.NoError(tb, err)
+	return wasmPath(root), cacheDir(root)
+}
+
+func wasmPath(root string) string {
+	if path := os.Getenv("SILK_WASM"); path != "" {
+		return path
+	}
+	return filepath.Join(root, "target", "wasm32-wasip1", "release", "silk-solid.wasm")
+}
+
+// Every package's tests are a process of their own; the cache spares each of
+// them compiling the module again.
+func cacheDir(root string) string {
+	return filepath.Join(root, "target", "wazero-test")
 }
 
 func moduleRoot() (string, error) {

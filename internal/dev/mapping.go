@@ -50,6 +50,13 @@ func (m *mapping) load() error {
 	return nil
 }
 
+// size counts the specifiers and the hashed files of the record.
+func (m *mapping) size() (imports, hashed int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.made.Imports), len(m.made.Integrity)
+}
+
 func (m *mapping) browserMap(prefix string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

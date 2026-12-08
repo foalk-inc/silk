@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/apptest"
 	"github.com/foalk-inc/silk/internal/importmap"
@@ -38,6 +39,8 @@ const testPage = `<link rel="stylesheet" href="/src/style.css" /><!-- importmap 
 	`<script type="module" src="/src/main.tsx"></script><a href="https://example.test/">x</a>`
 
 func TestBuild(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":            testPage,
 		"package.json":          `{}`,
@@ -50,7 +53,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(context.Background(), wasmtest.Helper(t), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock))))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock))))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -76,6 +79,8 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuild_Record(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	tests := map[string]struct {
 		main   string
 		lock   string
@@ -93,7 +98,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := Build(context.Background(), wasmtest.Helper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)))
+			err := Build(ctx, wasmtest.Helper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)))
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")

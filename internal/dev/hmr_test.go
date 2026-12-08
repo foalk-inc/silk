@@ -5,12 +5,15 @@ import (
 	"log/slog"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 )
 
-func TestChange(t *testing.T) {
+func TestServer_Change(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	h := wasmtest.Helper(t)
 
 	tests := map[string]struct {
@@ -27,7 +30,7 @@ func TestChange(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &server{c: h, app: fstest.MapFS{tt.file: {Data: []byte(tt.content)}}, log: slog.New(slog.DiscardHandler)}
 
-			got := s.change(context.Background(), tt.file)
+			got := s.change(ctx, tt.file)
 
 			assert.Equal(t, tt.want, got.Type, got.Message)
 		})
@@ -35,9 +38,23 @@ func TestChange(t *testing.T) {
 }
 
 func TestWithHotContext(t *testing.T) {
-	plain := `export const a = 1;`
-	assert.Equal(t, plain, withHotContext("/src/a.tsx", plain))
-
-	hot := withHotContext("/src/a.tsx", `import.meta.hot.accept();`)
-	assert.Contains(t, hot, `__silkHot("/src/a.tsx")`)
+	tests := map[string]struct {
+		code string
+		want string
+	}{
+		"no HMR code is left alone": {
+			code: `export const a = 1;`,
+			want: `export const a = 1;`,
+		},
+		"HMR code gets a context": {
+			code: `import.meta.hot.accept();`,
+			want: `import { createHotContext as __silkHot } from "/@silk/client";` +
+				`import.meta.hot = __silkHot("/src/a.tsx");import.meta.hot.accept();`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, withHotContext("/src/a.tsx", tt.code))
+		})
+	}
 }

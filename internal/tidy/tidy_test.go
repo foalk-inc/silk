@@ -2,8 +2,8 @@ package tidy
 
 import (
 	"context"
-	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/apptest"
 	"github.com/foalk-inc/silk/internal/npm"
@@ -12,11 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func testClient(tb testing.TB, registry string) *npm.Client {
-	tb.Helper()
-	return npm.NewClient(registry, wasmtest.Helper(tb), 0, slog.New(slog.DiscardHandler))
-}
 
 func testApp(tb testing.TB, files map[string]string) string {
 	tb.Helper()
@@ -28,9 +23,11 @@ func testApp(tb testing.TB, files map[string]string) string {
 }
 
 func TestTidy_Add(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	deps := map[string]map[string]string{"parent@1.0.0": {"held": "^1.0.0"}}
 	before := npmtest.Registry(t, map[string][]string{"parent": {"1.0.0"}, "held": {"1.0.0"}}, deps)
-	_, lock, err := testClient(t, before).Resolve(context.Background(), []string{"parent@^1.0.0"}, nil, false)
+	_, lock, err := npmtest.Client(t, before).Resolve(ctx, []string{"parent@^1.0.0"}, nil, false)
 	require.NoError(t, err)
 	// A newer "held" appears after the lock was written.
 	after := npmtest.Registry(t, map[string][]string{
@@ -41,8 +38,8 @@ func TestTidy_Add(t *testing.T) {
 	})
 	content := []byte(`{"name":"app","dependencies":{"parent":"^1.0.0"},"private":true}`)
 
-	client := testClient(t, after)
-	got, err := Tidy(context.Background(), wasmtest.Helper(t), client, app, content, lock)
+	client := npmtest.Client(t, after)
+	got, err := Tidy(ctx, wasmtest.Helper(t), client, app, content, lock)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"fresh@^2.3.0", "held@^1.0.0"}, got.Added)
@@ -51,13 +48,15 @@ func TestTidy_Add(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"parent": "^1.0.0", "held": "^1.0.0", "fresh": "^2.3.0"}, m.Dependencies,
 		"a locked package keeps its version; another one takes the newest")
-	packages, _, err := client.Resolve(context.Background(), m.Reqs(), got.Lock, false)
+	packages, _, err := client.Resolve(ctx, m.Reqs(), got.Lock, false)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"parent": "1.0.0", "held": "1.0.0", "fresh": "2.3.0"}, versionsByName(packages),
 		"installing the result must give the declared versions")
 }
 
 func TestTidy_Remove(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	app := testApp(t, map[string]string{
 		"main.tsx":  `import "used";`,
 		"other.ts":  `import "elsewhere"; export const a = 1;`, // not reached from main.tsx
@@ -67,7 +66,7 @@ func TestTidy_Remove(t *testing.T) {
 	content := []byte(`{"dependencies":{"used":"1","elsewhere":"1","typed-only":"1","styles":"1","unused":"1"},
 		"devDependencies":{"tool":"1"}}`)
 
-	got, err := Tidy(context.Background(), wasmtest.Helper(t), testClient(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"unused"}, got.Removed)
@@ -78,6 +77,8 @@ func TestTidy_Remove(t *testing.T) {
 }
 
 func TestTidy_NothingToDo(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	// URLs, node: and paths in CSS are not packages.
 	app := testApp(t, map[string]string{
 		"main.tsx": `import "used"; import "https://example.test/x.js"; import "node:fs"; import "./a.css";`,
@@ -87,17 +88,19 @@ func TestTidy_NothingToDo(t *testing.T) {
 	})
 	content := []byte(`{ "dependencies": { "used": "1" } }`)
 
-	got, err := Tidy(context.Background(), wasmtest.Helper(t), testClient(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, string(content), string(got.Manifest), "an unchanged file must not be reformatted")
 }
 
 func TestTidy_UnknownPackage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	app := testApp(t, map[string]string{"main.tsx": `import "nope";`})
-	client := testClient(t, npmtest.Registry(t, nil, nil))
+	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))
 
-	_, err := Tidy(context.Background(), wasmtest.Helper(t), client, app, []byte(`{}`), nil)
+	_, err := Tidy(ctx, wasmtest.Helper(t), client, app, []byte(`{}`), nil)
 
 	assert.ErrorContains(t, err, "nope")
 }

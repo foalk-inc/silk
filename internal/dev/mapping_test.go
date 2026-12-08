@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/silk/internal/apptest"
 	"github.com/foalk-inc/silk/internal/npm"
@@ -31,10 +32,8 @@ func testMapping(tb testing.TB, main string) (*mapping, *atomic.Int32) {
 		"util.js":  `export const hello = () => "development";`,
 		"extra.js": `export const extra = 1;`,
 	})
-	h := wasmtest.Helper(tb)
-	log := slog.New(slog.DiscardHandler)
 	return &mapping{
-		c: h, fetcher: npm.NewClient("", h, 0, log), log: log,
+		c: wasmtest.Helper(tb), fetcher: npmtest.Client(tb, ""), log: slog.New(slog.DiscardHandler),
 		appDir: apptest.App(tb, map[string]string{"src/main.tsx": main}), lockID: "lock-1",
 		packages: []npm.Package{greet}, declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
 	}, downloads
@@ -48,9 +47,11 @@ func testHash(content string) string {
 }
 
 func TestMapping_Refresh(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	m, _ := testMapping(t, importsGreet)
 
-	updated, err := m.refresh(context.Background())
+	updated, err := m.refresh(ctx)
 
 	require.NoError(t, err)
 	assert.True(t, updated)
@@ -64,11 +65,13 @@ func TestMapping_Refresh(t *testing.T) {
 }
 
 func TestMapping_Refresh_Covered(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	m, downloads := testMapping(t, importsGreet)
-	_, err := m.refresh(context.Background())
+	_, err := m.refresh(ctx)
 	require.NoError(t, err)
 
-	updated, err := m.refresh(context.Background())
+	updated, err := m.refresh(ctx)
 
 	require.NoError(t, err)
 	assert.False(t, updated)
@@ -76,13 +79,15 @@ func TestMapping_Refresh_Covered(t *testing.T) {
 }
 
 func TestMapping_Refresh_NewImport(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	m, _ := testMapping(t, importsGreet)
-	_, err := m.refresh(context.Background())
+	_, err := m.refresh(ctx)
 	require.NoError(t, err)
 	apptest.Write(t, filepath.Join(m.appDir, "src", "main.tsx"),
 		importsGreet+`import { extra } from "greet/extra"; console.log(extra);`)
 
-	updated, err := m.refresh(context.Background())
+	updated, err := m.refresh(ctx)
 
 	require.NoError(t, err)
 	assert.True(t, updated)
@@ -90,9 +95,11 @@ func TestMapping_Refresh_NewImport(t *testing.T) {
 }
 
 func TestMapping_Refresh_Undeclared(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	m, downloads := testMapping(t, `import "nope";`)
 
-	updated, err := m.refresh(context.Background())
+	updated, err := m.refresh(ctx)
 
 	assert.ErrorContains(t, err, "nope is not in package.json")
 	assert.False(t, updated)
@@ -101,13 +108,15 @@ func TestMapping_Refresh_Undeclared(t *testing.T) {
 }
 
 func TestMapping_Refresh_LeavesNoTemporaryFiles(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	m, _ := testMapping(t, importsGreet)
 	temp := t.TempDir()
 	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 		t.Setenv(name, temp)
 	}
 
-	_, err := m.refresh(context.Background())
+	_, err := m.refresh(ctx)
 
 	require.NoError(t, err)
 	left, err := os.ReadDir(temp)
@@ -116,6 +125,8 @@ func TestMapping_Refresh_LeavesNoTemporaryFiles(t *testing.T) {
 }
 
 func TestMapping_Load(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 	tests := map[string]struct {
 		lockID string
 		want   int
@@ -126,7 +137,7 @@ func TestMapping_Load(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			m, _ := testMapping(t, importsGreet)
-			_, err := m.refresh(context.Background())
+			_, err := m.refresh(ctx)
 			require.NoError(t, err)
 			reopened := &mapping{appDir: m.appDir, lockID: tt.lockID}
 

@@ -38,13 +38,21 @@ func (h *hub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return // Accept has answered the request
 	}
-	h.mu.Lock()
-	h.conns[conn] = true
-	h.mu.Unlock()
+	h.add(conn)
+	defer h.remove(conn)
 	<-conn.CloseRead(r.Context()).Done()
+}
+
+func (h *hub) add(conn *websocket.Conn) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.conns[conn] = true
+}
+
+func (h *hub) remove(conn *websocket.Conn) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	delete(h.conns, conn)
-	h.mu.Unlock()
 }
 
 func (h *hub) send(ctx context.Context, m message) {

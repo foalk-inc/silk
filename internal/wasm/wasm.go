@@ -38,13 +38,13 @@ type Helper struct {
 func New(ctx context.Context, wasmPath, cacheDir string, log *slog.Logger) (*Helper, error) {
 	binary, err := os.ReadFile(wasmPath)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read wasm: %w", err)
 	}
 	config := wazero.NewRuntimeConfig()
 	if cacheDir != "" {
 		cache, err := wazero.NewCompilationCacheWithDir(cacheDir)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("wasm cache: %w", err)
 		}
 		config = config.WithCompilationCache(cache)
 	}
@@ -52,7 +52,7 @@ func New(ctx context.Context, wasmPath, cacheDir string, log *slog.Logger) (*Hel
 	start := time.Now()
 	module, err := compile(ctx, runtime, binary)
 	if err != nil {
-		return nil, errors.Join(err, runtime.Close(ctx))
+		return nil, errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(ctx))
 	}
 	log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
 
@@ -64,7 +64,10 @@ func New(ctx context.Context, wasmPath, cacheDir string, log *slog.Logger) (*Hel
 		// The instance runs until its stdin closes, or the runtime does.
 		_, err := runtime.InstantiateModule(ctx, module, wazero.NewModuleConfig().WithName("").
 			WithArgs("silk-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
-		exited := fmt.Errorf("compiler exited: %v", err)
+		exited := errors.New("compiler exited")
+		if err != nil {
+			exited = fmt.Errorf("compiler exited: %w", err)
+		}
 		stdoutW.CloseWithError(exited)
 		stdinR.CloseWithError(exited)
 	}()
@@ -78,10 +81,16 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 	return runtime.CompileModule(ctx, binary)
 }
 
-// Close stops the compile instance and releases the runtime.
+// Close stops the compile instance and releases the runtime. The instance
+// ends at the end of its input; it is only stopped by force when ctx is done
+// first, since closing the runtime under a running instance races with it.
 func (h *Helper) Close(ctx context.Context) error {
 	err := h.stdin.Close()
-	err = errors.Join(err, h.runtime.Close(ctx))
+	select {
+	case <-h.done:
+	case <-ctx.Done():
+	}
+	err = errors.Join(err, h.runtime.Close(context.WithoutCancel(ctx)))
 	<-h.done
 	return err
 }
