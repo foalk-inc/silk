@@ -1,6 +1,6 @@
 # silk
 
-**No Node.js. Just Web.** — A browser-native frontend toolchain written in Go.
+**No Node.js. Just Web.** — A browser-native frontend toolchain.
 
 silk is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target.
 
@@ -8,7 +8,7 @@ silk is a tool for frontend development without Node.js or `node_modules`, built
 
 ## Goals
 
-- A single binary written in Go
+- A single binary, with nothing else to install
 - No Node.js, and no other JavaScript runtime
 - No `node_modules`
 - Serve what the browser understands as it is, wherever possible
