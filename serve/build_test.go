@@ -1,0 +1,153 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testLock = `{"version":"5"}`
+
+// testBuildApp is an app whose js.importmap.json was made from testLock and maps
+// "greet"; files are relative to the app.
+func testBuildApp(tb testing.TB, files map[string]string) string {
+	tb.Helper()
+	sum := sha256.Sum256([]byte(testLock))
+	made := &record{
+		Lock: hex.EncodeToString(sum[:8]),
+		Imports: map[string]string{
+			"greet":            "greet@1.0.0/index.js",
+			"@solidjs/web":     "@solidjs/web@2.0.5/dist/web.dev.js", // the compiler's imports
+			"solid-js/refresh": "solid-js@2.0.5/dist/refresh.dev.js",
+		},
+		Integrity: map[string]string{"greet@1.0.0/index.js": "sha384-x"},
+	}
+	app := tb.TempDir()
+	require.NoError(tb, writeRecord(filepath.Join(app, "js.importmap.json"), made))
+	for name, content := range files {
+		testWrite(tb, filepath.Join(app, filepath.FromSlash(name)), content)
+	}
+	return app
+}
+
+const testPage = `<link rel="stylesheet" href="/src/style.css" /><!-- importmap -->` +
+	`<script type="module" src="/src/main.tsx"></script><a href="https://example.test/">x</a>`
+
+func TestBuild(t *testing.T) {
+	app := testBuildApp(t, map[string]string{
+		"index.html":            testPage,
+		"package.json":          `{}`,
+		"js.lock":               testLock,
+		".gitignore":            "dist",
+		"favicon.svg":           "<svg/>",
+		"src/main.tsx":          `import { hello } from "greet"; import Counter from "./parts/Counter"; console.log(hello, Counter);`,
+		"src/parts/Counter.tsx": `export default function Counter() { return <p>1</p>; }`,
+		"src/style.css":         `p { color: red }`,
+	})
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, build(testHelper(t), app, out, "https://cdn.test/npm/", []byte(testLock)))
+
+	var built []string
+	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			rel, _ := filepath.Rel(out, name)
+			built = append(built, filepath.ToSlash(rel))
+		}
+		return err
+	}))
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/parts/Counter.js", "src/style.css"}, built)
+
+	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(main), `from "./parts/Counter.js"`)
+	assert.Contains(t, string(main), `from "greet"`, "package imports stay bare for the import map")
+
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	assert.Equal(t, `<link rel="stylesheet" href="./src/style.css" />`+
+		`<script type="importmap">{"imports":{"@solidjs/web":"https://cdn.test/npm/@solidjs/web@2.0.5/dist/web.dev.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js","solid-js/refresh":"https://cdn.test/npm/solid-js@2.0.5/dist/refresh.dev.js"},`+
+		`"integrity":{"https://cdn.test/npm/greet@1.0.0/index.js":"sha384-x"}}</script>`+
+		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
+}
+
+func TestBuild_Record(t *testing.T) {
+	tests := map[string]struct {
+		main   string
+		lock   string
+		remove bool
+		want   string
+	}{
+		"missing":         {main: `import "greet";`, lock: testLock, remove: true, want: "js.importmap.json is missing"},
+		"from other lock": {main: `import "greet";`, lock: `{"version":"5","x":1}`, want: "another js.lock"},
+		"not covering":    {main: `import "greet"; import "other";`, lock: testLock, want: "does not cover other"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := testBuildApp(t, map[string]string{"index.html": testPage, "src/main.tsx": tt.main, "dist/keep": "x"})
+			if tt.remove {
+				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
+			}
+
+			err := build(testHelper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", []byte(tt.lock))
+
+			assert.ErrorContains(t, err, tt.want)
+			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")
+		})
+	}
+}
+
+func TestClearOut(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "app")
+
+	tests := map[string]struct {
+		out     string
+		wantErr bool
+	}{
+		"own directory":  {out: filepath.Join(app, "dist")},
+		"outside":        {out: filepath.Join(filepath.Dir(app), "site")},
+		"the app":        {out: app, wantErr: true},
+		"above the app":  {out: filepath.Dir(app), wantErr: true},
+		"inside sources": {out: filepath.Join(app, "src", "dist"), wantErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			testWrite(t, filepath.Join(app, "src", "main.tsx"), "")
+
+			err := clearOut(app, tt.out)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				assert.FileExists(t, filepath.Join(app, "src", "main.tsx"))
+				return
+			}
+			assert.NoError(t, err)
+			assert.DirExists(t, tt.out)
+		})
+	}
+}
+
+func TestRelativeImports(t *testing.T) {
+	tests := map[string]struct {
+		code string
+		want string
+	}{
+		"extensionless":  {code: `import A from "./A";`, want: `import A from "./A.js";`},
+		"parent":         {code: `export { b } from "../b";`, want: `export { b } from "../b.js";`},
+		"tsx":            {code: `import "./c.tsx";`, want: `import "./c.js";`},
+		"dynamic":        {code: `import("./d")`, want: `import("./d.js")`},
+		"other file":     {code: `import "./e.css";`, want: `import "./e.css";`},
+		"package":        {code: `import "solid-js/web";`, want: `import "solid-js/web";`},
+		"string literal": {code: `const s = "./f";`, want: `const s = "./f";`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, relativeImports(tt.code))
+		})
+	}
+}
