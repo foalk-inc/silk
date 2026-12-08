@@ -1,0 +1,18 @@
+{
+  "lock": "8aba35ae4c6ccbb7",
+  "imports": {
+    "@solidjs/signals": "@solidjs/signals@2.0.5/dist/dev.js",
+    "@solidjs/web": "@solidjs/web@2.0.5/dist/web.dev.js",
+    "solid-js": "solid-js@2.0.5/dist/solid.dev.js",
+    "solid-js/internal": "solid-js@2.0.5/dist/internal.js",
+    "solid-js/refresh": "solid-js@2.0.5/dist/refresh.dev.js"
+  },
+  "integrity": {
+    "@solidjs/signals@2.0.5/dist/dev-shared.js": "sha384-7o2zFTW+adry5xT1XXUPE4ninqEAoTj1TGi8kqE/K3z/EFg0snieTlxkNSsDxL9k",
+    "@solidjs/signals@2.0.5/dist/dev.js": "sha384-qeNKrOeu0/OLI2jg0nEm5IZp5qdjuo30e7z4sXgTsvsmdD/hbgpEUJs/jyfuIbaj",
+    "@solidjs/web@2.0.5/dist/web.dev.js": "sha384-LgWSAqGwJXQHCOBzES5th7bJuj+pp8c6YLsCWbL4L991J862vl0fbWRX9YJFHHy6",
+    "solid-js@2.0.5/dist/internal.js": "sha384-FfXQwf5V+mfttOexqRz0I7I2ladZNpmmk3VYexfLanQkoPk+mALCykmXPqd65qfe",
+    "solid-js@2.0.5/dist/refresh.dev.js": "sha384-1l1rSFDD+w1QICUz5JOzGt14moHANbiwt0l1ypIUwY8b3rECt/3ISdAPEKeDSt3o",
+    "solid-js@2.0.5/dist/solid.dev.js": "sha384-i0FLOyi7KfNZ70q+XnFkNWEclj9FPHy79zLy212gzyB1pVGQO8DAmdJ4gEbN3lTh"
+  }
+}

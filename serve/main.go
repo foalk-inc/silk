@@ -1,17 +1,18 @@
-// Command serve is a spike dev server: resolve and fetch npm packages without
+// Command serve is silk's experimental dev server: resolve and fetch npm packages without
 // Node or node_modules, then serve every module unbundled with an import map.
 //
 //	serve [flags] dev       use js.lock exactly; never write it
 //	serve [flags] install   lock what is missing, keep locked versions
 //	serve [flags] update    resolve everything again
 //	serve [flags] tidy      match package.json to the imports, then install
+//	serve [flags] build     write static files to -out; never write the lock
 //
 // The cache only makes dev faster: when -cache holds the locked packages they
 // are served locally, otherwise the browser loads them from -cdn. install also
 // records js.importmap.json so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
-// Spike limits: one version per package name, polling file watcher, default
+// Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
 package main
 
@@ -296,7 +297,7 @@ func fetch(cacheDir, pkgDir string, packages []pkg) error {
 	seen := map[string]string{}
 	for _, p := range packages {
 		if other, ok := seen[p.Name]; ok {
-			return fmt.Errorf("spike supports one version per name: %s and %s", other, p.ID)
+			return fmt.Errorf("only one version per name is supported: %s and %s", other, p.ID)
 		}
 		seen[p.Name] = p.ID
 	}
@@ -461,24 +462,25 @@ func main() {
 	cache := flag.String("cache", "", "cache directory (global, outside the app); optional for dev")
 	cdn := flag.String("cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 	addr := flag.String("addr", "127.0.0.1:5199", "listen address")
+	out := flag.String("out", "", "build output directory (default <app>/dist)")
 	minAge := flag.Duration("min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
 	flag.Parse()
 	if *wasm == "" {
 		log.Fatal("-wasm is required")
 	}
 	command := flag.Arg(0)
-	if command != "dev" && command != "install" && command != "update" && command != "tidy" {
-		log.Fatal("usage: serve [flags] dev|install|update|tidy")
+	if command != "dev" && command != "install" && command != "update" && command != "tidy" && command != "build" {
+		log.Fatal("usage: serve [flags] dev|install|update|tidy|build")
 	}
-	if command != "dev" && *cache == "" {
+	if command != "dev" && command != "build" && *cache == "" {
 		log.Fatal("-cache is required for " + command)
 	}
-	if err := run(context.Background(), command, *wasm, *app, *cache, *cdn, *addr, *minAge); err != nil {
+	if err := run(context.Background(), command, *wasm, *app, *cache, *cdn, *addr, *out, *minAge); err != nil {
 		log.Fatal(err)
 	}
 }
 
-func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAge time.Duration) error {
+func run(ctx context.Context, command, wasm, app, cache, cdn, addr, out string, minAge time.Duration) error {
 	start := time.Now()
 	appDir, err := filepath.Abs(app)
 	if err != nil {
@@ -523,14 +525,23 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAg
 	if err != nil {
 		return err
 	}
-	packages, newLock, err := resolveAll(ctx, h, npmRegistry, declared.reqs(), locked, command == "dev", minAge)
+	packages, newLock, err := resolveAll(ctx, h, npmRegistry, declared.reqs(), locked, command == "dev" || command == "build", minAge)
 	if err != nil {
 		return err
 	}
+	lockID := lockIDOf(newLock)
+	if command == "build" {
+		if out == "" {
+			out = filepath.Join(appDir, "dist")
+		}
+		outDir, err := filepath.Abs(out)
+		if err != nil {
+			return err
+		}
+		return build(h, appDir, outDir, cdn, lockID)
+	}
 
 	// One tree per lock content, so that a version change never collides.
-	lockSum := sha256.Sum256(newLock)
-	lockID := hex.EncodeToString(lockSum[:8])
 	var pkgDir string
 	if cacheDir != "" {
 		pkgDir = filepath.Join(cacheDir, "trees", lockID)
@@ -638,6 +649,13 @@ func run(ctx context.Context, command, wasm, app, cache, cdn, addr string, minAg
 		log.Printf("%s %s", r.Method, r.URL.Path)
 		mux.ServeHTTP(w, r)
 	}))
+}
+
+// lockIDOf names a js.lock content: the package tree in the cache and
+// js.importmap.json both refer to it.
+func lockIDOf(lock []byte) string {
+	sum := sha256.Sum256(lock)
+	return hex.EncodeToString(sum[:8])
 }
 
 // javascript forces the module MIME type, which the OS registry may get wrong.

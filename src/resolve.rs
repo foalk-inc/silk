@@ -167,7 +167,7 @@ fn write_lock(
             optional_peers,
             os: package.system.os.clone(),
             cpu: package.system.cpu.clone(),
-            tarball: None, // spike: the default registry only
+            tarball: None, // the default registry only, for now
             deprecated: package.is_deprecated,
             scripts: package.has_scripts,
             bin: package.has_bin,

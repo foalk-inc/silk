@@ -1,4 +1,4 @@
-//! Spike: the official Solid compiler behind a stdin/stdout CLI.
+//! The official Solid compiler behind a stdin/stdout CLI.
 //!
 //!   silk-solid once <filename>   source on stdin, JavaScript on stdout
 //!   silk-solid serve             many files over one process

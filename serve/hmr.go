@@ -64,8 +64,8 @@ func withHotContext(id, code string) string {
 		`import.meta.hot = __silkHot(` + quote(id) + `);` + code
 }
 
-// watch polls src/ and reports what changed. Spike only: a real server
-// would use file system notifications.
+// watch polls src/ and reports what changed. File system notifications
+// would be quicker and cheaper.
 func watch(app fs.FS, h *helper, clients *hub, refresh func() (bool, error)) {
 	modified := map[string]time.Time{}
 	broken := false // the last refresh failed, so the page may be stale

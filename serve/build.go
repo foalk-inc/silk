@@ -1,0 +1,179 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// build writes the app as static files into outDir, for any static host and
+// any base path: every URL it writes is relative. Packages load from cdn
+// through the import map recorded in js.importmap.json, which build only reads.
+//
+// The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
+// without the dev client a browser's import.meta has no hot, so it never runs.
+func build(h *helper, appDir, outDir, cdn, lockID string) error {
+	made, err := builtRecord(h, appDir, lockID)
+	if err != nil {
+		return err
+	}
+	if err := clearOut(appDir, outDir); err != nil {
+		return err
+	}
+
+	err = filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(appDir, name)
+		if err != nil || rel == "." {
+			return err
+		}
+		if skipped(rel) || name == outDir {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() || !entry.Type().IsRegular() {
+			return nil
+		}
+		content, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(outDir, rel)
+		switch {
+		case rel == "index.html":
+			mapJSON, err := made.browserMap(cdn)
+			if err != nil {
+				return err
+			}
+			content = []byte(builtPage(string(content), string(mapJSON)))
+		case filepath.Ext(rel) == ".tsx" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+			code, err := h.compile(filepath.Base(rel), content)
+			if err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
+			content = []byte(relativeImports(code))
+			target = strings.TrimSuffix(target, ".tsx") + ".js"
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, content, 0o644)
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("built %s\n", outDir)
+	return nil
+}
+
+// builtRecord reads js.importmap.json and checks that it was made from the
+// current js.lock and covers every package the app imports.
+func builtRecord(h *helper, appDir, lockID string) (*record, error) {
+	content, err := os.ReadFile(filepath.Join(appDir, "js.importmap.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.New("js.importmap.json is missing; run install")
+	} else if err != nil {
+		return nil, err
+	}
+	var made record
+	if err := json.Unmarshal(content, &made); err != nil {
+		return nil, fmt.Errorf("js.importmap.json: %w", err)
+	}
+	if made.Lock != lockID {
+		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
+	}
+	wanted, err := appImports(h, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
+	for specifier := range wanted {
+		if _, ok := made.Imports[specifier]; !ok {
+			missing = append(missing, specifier)
+		}
+	}
+	if len(missing) > 0 {
+		slices.Sort(missing)
+		return nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))
+	}
+	return &made, nil
+}
+
+// skipped reports whether rel, relative to the app, stays out of the output.
+func skipped(rel string) bool {
+	switch filepath.ToSlash(rel) {
+	case "package.json", "js.lock", "js.importmap.json", "dist":
+		return true
+	}
+	return strings.HasPrefix(filepath.Base(rel), ".")
+}
+
+// clearOut empties outDir when it is inside the app. One outside the app may
+// hold files that are not a previous build, so it is only written over. A
+// directory that holds the app is refused.
+func clearOut(appDir, outDir string) error {
+	rel, err := filepath.Rel(outDir, appDir)
+	if err != nil {
+		return err
+	}
+	if rel == "." || filepath.IsLocal(rel) {
+		return fmt.Errorf("-out %s contains the app; choose a directory of its own", outDir)
+	}
+	if inSrc, err := filepath.Rel(filepath.Join(appDir, "src"), outDir); err == nil && (inSrc == "." || filepath.IsLocal(inSrc)) {
+		return fmt.Errorf("-out %s is inside src", outDir)
+	}
+	if inApp, err := filepath.Rel(appDir, outDir); err == nil && filepath.IsLocal(inApp) {
+		if err := os.RemoveAll(outDir); err != nil {
+			return err
+		}
+	}
+	return os.MkdirAll(outDir, 0o755)
+}
+
+// Root-relative URLs in src and href attributes.
+var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
+
+// builtPage inserts the import map and makes the page's own URLs relative.
+func builtPage(page, mapJSON string) string {
+	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
+		m := rootURL.FindStringSubmatch(attr)
+		target := m[2]
+		if strings.HasPrefix(target, "src/") && path.Ext(target) == ".tsx" {
+			target = strings.TrimSuffix(target, ".tsx") + ".js"
+		}
+		return m[1] + `="./` + target + `"`
+	})
+	tag := `<script type="importmap">` + mapJSON + `</script>`
+	return strings.Replace(page, "<!-- importmap -->", tag, 1)
+}
+
+// Relative specifiers in the static, side-effect and dynamic imports that the
+// compiler prints, always in double quotes.
+var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
+
+// relativeImports points relative imports at the built files: dev serves
+// "./Counter" as Counter.tsx, a static host only has Counter.js.
+func relativeImports(code string) string {
+	return relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
+		m := relativeSpecifier.FindStringSubmatch(found)
+		specifier := m[2]
+		switch path.Ext(specifier) {
+		case "":
+			specifier += ".js"
+		case ".tsx":
+			specifier = strings.TrimSuffix(specifier, ".tsx") + ".js"
+		}
+		return m[1] + `"` + specifier + `"`
+	})
+}
