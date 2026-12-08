@@ -1,0 +1,66 @@
+import CodeBlock from "../../components/CodeBlock";
+import StatusNote from "../../components/StatusNote";
+
+const build = `git clone https://github.com/foalk-inc/silk.git
+cd silk
+rustup toolchain install 1.95 --target wasm32-wasip1
+cargo +1.95 build --release --target wasm32-wasip1`;
+
+const run = `go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm dev`;
+
+const app = `testdata/app/
+├── index.html          <!-- importmap --> marks where the import map goes
+├── package.json        dependencies
+├── js.lock             locked versions
+├── js.importmap.json   where each import points, and a hash per file
+└── src/
+    ├── main.tsx        entry point
+    ├── Counter.tsx
+    ├── Label.tsx
+    └── style.css`;
+
+export default function GettingStarted() {
+  return (
+    <>
+      <StatusNote>
+        There is no <code>silk</code> command yet. You run the prototype from a checkout of the
+        repository. It has been tried on Windows with Chrome.
+      </StatusNote>
+
+      <h2>Requirements</h2>
+      <p>To run the prototype you build it from source, which needs:</p>
+      <ul>
+        <li>Go 1.26.1 or later</li>
+        <li>
+          Rust 1.95 or later with the <code>wasm32-wasip1</code> target, to build the compiler
+          and resolver as WASM
+        </li>
+      </ul>
+      <p>
+        Apps you build need neither: no Node.js, no Deno, no Bun, and no{" "}
+        <code>node_modules</code>.
+      </p>
+
+      <h2>Build the WASM</h2>
+      <CodeBlock code={build} label="Shell commands" />
+      <p>
+        On Windows without the MSVC Build Tools, you can build with MinGW <code>gcc</code> and
+        the GNU toolchain (<code>1.95-x86_64-pc-windows-gnu</code>).
+      </p>
+
+      <h2>Run the sample app</h2>
+      <CodeBlock code={run} label="Shell command" />
+      <p>
+        Open <code>http://127.0.0.1:5199/</code>. Edits under <code>testdata/app/src</code>{" "}
+        apply as you save. With no cache, the browser loads Solid from jsDelivr and checks each
+        file against its hash.
+      </p>
+
+      <h2>What an app looks like</h2>
+      <CodeBlock code={app} label="Directory layout" />
+      <p>
+        Point <code>-app</code> at another directory with the same layout to use your own app.
+      </p>
+    </>
+  );
+}

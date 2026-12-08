@@ -1,0 +1,100 @@
+import { For } from "solid-js";
+import CodeBlock from "../../components/CodeBlock";
+import StatusNote from "../../components/StatusNote";
+
+const usage = `go run ./serve -wasm <silk-solid.wasm> [flags] dev|install|update|tidy|build`;
+
+const commands = [
+  {
+    name: "dev",
+    body: "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
+  },
+  {
+    name: "install",
+    body: "Adds what is missing to js.lock and removes what package.json no longer declares. Locked versions are kept. Fetches and verifies the packages, then writes js.lock and js.importmap.json.",
+  },
+  {
+    name: "update",
+    body: "Resolves every dependency again, ignoring js.lock. The only command that raises versions you already have.",
+  },
+  {
+    name: "tidy",
+    body: "Makes dependencies in package.json match what src imports, then installs. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone.",
+  },
+  {
+    name: "build",
+    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js, and packages load from the CDN through the recorded import map. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+  },
+] as const;
+
+const flags = [
+  { name: "-wasm", value: "path", body: "The compiled silk-solid.wasm. Required." },
+  { name: "-app", value: "dir", body: "The app directory. Default: testdata/app." },
+  {
+    name: "-cache",
+    value: "dir",
+    body: "A cache directory, global and outside the app. Optional for dev and build, required for install, update and tidy. When it holds the locked packages, dev serves them locally.",
+  },
+  {
+    name: "-cdn",
+    value: "url",
+    body: "Where the browser loads packages that are not cached. Default: https://cdn.jsdelivr.net/npm/.",
+  },
+  { name: "-addr", value: "host:port", body: "Where dev listens. Default: 127.0.0.1:5199." },
+  { name: "-out", value: "dir", body: "Where build writes. Default: <app>/dist." },
+  {
+    name: "-min-age",
+    value: "duration",
+    body: "Skip versions published more recently than this when choosing versions. Default: 24h. 0 turns it off.",
+  },
+] as const;
+
+export default function Commands() {
+  return (
+    <>
+      <StatusNote>
+        Commands run through <code>go run ./serve</code> from a checkout until a{" "}
+        <code>silk</code> binary exists. Flags go before the command.
+      </StatusNote>
+      <CodeBlock code={usage} label="Usage" />
+
+      <h2>Commands</h2>
+      <dl class="def-list">
+        <For each={commands}>
+          {(command) => (
+            <>
+              <dt>
+                <code>{command.name}</code>
+              </dt>
+              <dd>{command.body}</dd>
+            </>
+          )}
+        </For>
+      </dl>
+
+      <h2>Flags</h2>
+      <dl class="def-list">
+        <For each={flags}>
+          {(flag) => (
+            <>
+              <dt>
+                <code>
+                  {flag.name} {flag.value}
+                </code>
+              </dt>
+              <dd>{flag.body}</dd>
+            </>
+          )}
+        </For>
+      </dl>
+
+      <h2>Not implemented yet</h2>
+      <ul>
+        <li>
+          <code>add &lt;package&gt;</code>, and <code>update</code> for a single package
+        </li>
+        <li>A single silk binary with the WASM embedded</li>
+      </ul>
+    </>
+  );
+}

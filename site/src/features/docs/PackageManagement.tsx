@@ -1,0 +1,121 @@
+import { For } from "solid-js";
+import CodeBlock from "../../components/CodeBlock";
+import StatusNote from "../../components/StatusNote";
+
+const files = [
+  {
+    name: "package.json",
+    body: "Declares dependencies and devDependencies, with npm version ranges such as ^2.0.5. You edit it, or tidy does.",
+  },
+  {
+    name: "js.lock",
+    body: "The resolved versions and their sha512 integrity. Commit it.",
+  },
+  {
+    name: "js.importmap.json",
+    body: "Where each import points, as name@version/path, a sha384 hash for every package file the app reaches, and a hash of the js.lock it was made from. With it, dev needs no package files.",
+  },
+] as const;
+
+const record = `{
+  "lock": "1553546a8d59c98c",
+  "imports": {
+    "solid-js": "solid-js@2.0.5/dist/solid.dev.js"
+  },
+  "integrity": {
+    "solid-js@2.0.5/dist/solid.dev.js": "sha384-i0FLOyi7…"
+  }
+}`;
+
+const tidyExample = `// src/main.tsx gains two imports
+import { serialize } from "seroval"; // already in js.lock, through Solid
+import { nanoid } from "nanoid";     // not in js.lock
+
+// tidy writes to package.json
+"seroval": "^1.8.6"  // the locked version, unchanged
+"nanoid": "^6.0.2"   // the newest version old enough`;
+
+export default function PackageManagement() {
+  return (
+    <>
+      <p>
+        Versions change only when you run a command that says so. Commit all three files below.
+      </p>
+
+      <h2>Files</h2>
+      <dl class="def-list">
+        <For each={files}>
+          {(file) => (
+            <>
+              <dt>
+                <code>{file.name}</code>
+              </dt>
+              <dd>{file.body}</dd>
+            </>
+          )}
+        </For>
+      </dl>
+      <CodeBlock code={record} label="Part of js.importmap.json" />
+
+      <h2>When versions change</h2>
+      <ul>
+        <li>
+          <code>dev</code> and <code>build</code> never rewrite <code>js.lock</code>.
+        </li>
+        <li>
+          <code>install</code> keeps locked versions, adds what is missing and drops what is no
+          longer declared.
+        </li>
+        <li>
+          <code>update</code> resolves everything again. It is the only way versions go up.
+        </li>
+        <li>
+          Versions published less than <code>-min-age</code> ago (24 hours by default) are
+          skipped when choosing.
+        </li>
+      </ul>
+
+      <h2>tidy</h2>
+      <p>
+        <code>tidy</code> reads every module and style sheet under <code>src</code> and makes{" "}
+        <code>dependencies</code> match what they import. A
+        package that <code>js.lock</code> already holds as an indirect dependency is declared at
+        its locked version, so nothing moves. Only a package that is nowhere yet gets a new
+        version. Packages no longer imported are removed; a package named only in a type import
+        counts as used.
+      </p>
+      <CodeBlock code={tidyExample} label="Example" />
+
+      <h2>Importing while dev runs</h2>
+      <p>
+        When the app imports something that <code>js.importmap.json</code> does not cover from a
+        declared package, <code>dev</code> fetches the locked packages (into the cache, or a
+        temporary directory it removes afterwards), verifies them, updates the file and reloads
+        the page. <code>js.lock</code> stays as it is.
+      </p>
+      <p>
+        Importing a package that <code>package.json</code> does not declare shows an error in the
+        page. Run <code>tidy</code> and restart <code>dev</code>.
+      </p>
+
+      <h2>Verification</h2>
+      <p>
+        Every fetched package is checked against its sha512 integrity before anything is
+        written. The per-file sha384 hashes come from those verified packages, and the browser
+        checks each file against them when it loads it, from the cache or from the CDN.
+      </p>
+
+      <StatusNote>
+        <p>Known limits of the prototype:</p>
+        <ul>
+          <li>ESM packages only. CommonJS packages fail in the browser.</li>
+          <li>One version per package name.</li>
+          <li>The default npm registry only, without authentication.</li>
+          <li>
+            A change to <code>package.json</code> needs a restart of <code>dev</code>.
+          </li>
+        </ul>
+      </StatusNote>
+    </>
+  );
+}
