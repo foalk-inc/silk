@@ -47,7 +47,7 @@ func TestWrite(t *testing.T) {
 }
 
 func TestMake_UnloadableRelativeImport(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	p, _ := npmtest.Package(t, "bare", "1.0.0", map[string]string{
 		"package.json": `{"name":"bare","version":"1.0.0","type":"module","main":"index.js"}`,

@@ -59,7 +59,7 @@ func testGet(tb testing.TB, ctx context.Context, url string) (int, string, strin
 }
 
 func TestServe(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	base, stop, done := testServe(t, ctx)
 	defer stop()
@@ -107,7 +107,7 @@ func TestServe(t *testing.T) {
 }
 
 func TestServe_StopsWithOpenHMRConnection(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	base, stop, done := testServe(t, ctx)
 	defer stop()

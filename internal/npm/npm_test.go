@@ -17,7 +17,7 @@ import (
 )
 
 func TestClient_Fetch(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	p, downloads := npmtest.Package(t, "@scope/greet", "1.0.0", map[string]string{"lib/index.js": "export {};"})
 	client := npmtest.Client(t, "")
@@ -33,7 +33,7 @@ func TestClient_Fetch(t *testing.T) {
 }
 
 func TestClient_Fetch_Integrity(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	other, _ := npmtest.Package(t, "other", "1.0.0", map[string]string{"index.js": "tampered"})
 
@@ -62,7 +62,7 @@ func TestClient_Fetch_Integrity(t *testing.T) {
 }
 
 func TestClient_Fetch_UnsafePaths(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	tests := map[string]struct {
 		name string
@@ -112,7 +112,7 @@ func TestFiles(t *testing.T) {
 
 // The resolver's rules are tested in Rust; these check the way in and out.
 func TestClient_Resolve(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	registry := npmtest.Registry(t, map[string][]string{"greet": {"1.0.0", "1.2.0"}}, nil)
 	client := npmtest.Client(t, registry)
@@ -132,7 +132,7 @@ func TestClient_Resolve(t *testing.T) {
 }
 
 func TestClient_Resolve_FrozenWithoutLock(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	_, _, err := npmtest.Client(t, npm.Registry).Resolve(ctx, nil, nil, true)
 
@@ -140,7 +140,7 @@ func TestClient_Resolve_FrozenWithoutLock(t *testing.T) {
 }
 
 func TestClient_Resolve_UnknownPackage(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	registry := npmtest.Registry(t, nil, nil)
 

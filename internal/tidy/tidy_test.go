@@ -23,7 +23,7 @@ func testApp(tb testing.TB, files map[string]string) string {
 }
 
 func TestTidy_Add(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	deps := map[string]map[string]string{"parent@1.0.0": {"held": "^1.0.0"}}
 	before := npmtest.Registry(t, map[string][]string{"parent": {"1.0.0"}, "held": {"1.0.0"}}, deps)
@@ -55,7 +55,7 @@ func TestTidy_Add(t *testing.T) {
 }
 
 func TestTidy_Remove(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	app := testApp(t, map[string]string{
 		"main.tsx":  `import "used";`,
@@ -77,7 +77,7 @@ func TestTidy_Remove(t *testing.T) {
 }
 
 func TestTidy_NothingToDo(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	// URLs, node: and paths in CSS are not packages.
 	app := testApp(t, map[string]string{
@@ -95,7 +95,7 @@ func TestTidy_NothingToDo(t *testing.T) {
 }
 
 func TestTidy_UnknownPackage(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	app := testApp(t, map[string]string{"main.tsx": `import "nope";`})
 	client := npmtest.Client(t, npmtest.Registry(t, nil, nil))

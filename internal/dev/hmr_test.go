@@ -12,7 +12,7 @@ import (
 )
 
 func TestServer_Change(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := wasmtest.Helper(t)
 

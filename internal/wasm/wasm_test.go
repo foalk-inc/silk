@@ -14,7 +14,7 @@ import (
 )
 
 func TestHelper_Compile(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := wasmtest.Helper(t)
 
@@ -43,7 +43,7 @@ func TestHelper_Compile(t *testing.T) {
 }
 
 func TestHelper_Compile_Cancelled(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := wasmtest.Helper(t)
 	cancelled, stop := context.WithCancel(ctx)
@@ -57,7 +57,7 @@ func TestHelper_Compile_Cancelled(t *testing.T) {
 }
 
 func TestHelper_Close(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	path, cache := wasmtest.Paths(t)
 	h, err := wasm.New(ctx, path, cache, slog.New(slog.DiscardHandler))
