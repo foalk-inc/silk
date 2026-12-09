@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/foalk-inc/silk/internal/importmap"
+	"github.com/foalk-inc/udone/internal/importmap"
 )
 
 type compiler interface {

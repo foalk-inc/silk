@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/apptest"
-	"github.com/foalk-inc/silk/internal/importmap"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -39,7 +39,7 @@ const testPage = `<link rel="stylesheet" href="/src/style.css" /><!-- importmap 
 	`<script type="module" src="/src/main.tsx"></script><a href="https://example.test/">x</a>`
 
 func TestBuild(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":            testPage,
@@ -79,7 +79,7 @@ func TestBuild(t *testing.T) {
 }
 
 func TestBuild_Record(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	tests := map[string]struct {
 		main   string

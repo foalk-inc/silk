@@ -1,4 +1,4 @@
-// Package wasm runs silk-solid.wasm, the Rust helper that resolves npm
+// Package wasm runs udone-solid.wasm, the Rust helper that resolves npm
 // packages and compiles Solid TSX, inside wazero.
 package wasm
 
@@ -63,7 +63,7 @@ func New(ctx context.Context, wasmPath, cacheDir string, log *slog.Logger) (*Hel
 		defer close(h.done)
 		// The instance runs until its stdin closes, or the runtime does.
 		_, err := runtime.InstantiateModule(ctx, module, wazero.NewModuleConfig().WithName("").
-			WithArgs("silk-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
+			WithArgs("udone-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
 		exited := errors.New("compiler exited")
 		if err != nil {
 			exited = fmt.Errorf("compiler exited: %w", err)
@@ -99,7 +99,7 @@ func (h *Helper) Close(ctx context.Context) error {
 func (h *Helper) Resolve(ctx context.Context, request []byte) ([]byte, error) {
 	var out, errOut bytes.Buffer
 	_, err := h.runtime.InstantiateModule(ctx, h.module, wazero.NewModuleConfig().WithName("").
-		WithArgs("silk-solid", "resolve").WithStdin(bytes.NewReader(request)).
+		WithArgs("udone-solid", "resolve").WithStdin(bytes.NewReader(request)).
 		WithStdout(&out).WithStderr(&errOut))
 	if err != nil {
 		return nil, fmt.Errorf("resolve: %w: %s", err, errOut.String())

@@ -2,7 +2,7 @@ import { createSignal, onCleanup } from "solid-js";
 import type { Accessor } from "solid-js";
 
 // Routes live in the hash ("#/docs/commands"), so the site works from any
-// static host and subpath, such as GitHub Pages under /silk/, with no rewrites.
+// static host and subpath, such as GitHub Pages under /udone/, with no rewrites.
 function readPath(): string {
   return location.hash.replace(/^#/, "") || "/";
 }

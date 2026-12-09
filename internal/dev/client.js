@@ -25,11 +25,11 @@ export function createHotContext(id) {
 }
 
 function showError(message) {
-  let box = document.getElementById("silk-error");
+  let box = document.getElementById("udone-error");
   if (!message) return box?.remove();
   if (!box) {
     box = document.createElement("pre");
-    box.id = "silk-error";
+    box.id = "udone-error";
     box.style.cssText =
       "position:fixed;inset:auto 0 0 0;margin:0;padding:12px;background:#300;color:#fdd;white-space:pre-wrap";
     document.body.append(box);
@@ -53,11 +53,11 @@ async function apply({ type, id, message }) {
   for (const dispose of mod.disposers) dispose(mod.data);
   const next = await import(`${id}?t=${Date.now()}`);
   for (const callback of callbacks) callback(next);
-  console.log(`[silk] updated ${id}`);
+  console.log(`[udone] updated ${id}`);
 }
 
 let queue = Promise.resolve();
-const socket = new WebSocket(`ws://${location.host}/@silk/ws`);
+const socket = new WebSocket(`ws://${location.host}/@udone/ws`);
 socket.onmessage = (event) => {
   queue = queue.then(() => apply(JSON.parse(event.data))).catch((e) => showError(String(e)));
 };

@@ -15,8 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

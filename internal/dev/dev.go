@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/foalk-inc/silk/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -65,7 +65,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	prefix, local := o.CDN, false
 	if o.PkgDir != "" {
 		if _, err := os.Stat(o.PkgDir); err == nil {
-			prefix, local = "/@silk/npm/", true
+			prefix, local = "/@udone/npm/", true
 		}
 	}
 	specifiers, hashed := imports.size()
@@ -81,8 +81,8 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /@silk/ws", s.clients)
-	mux.HandleFunc("GET /@silk/client", func(w http.ResponseWriter, _ *http.Request) {
+	mux.Handle("GET /@udone/ws", s.clients)
+	mux.HandleFunc("GET /@udone/client", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(clientJS) // not actionable: the page has gone
 	})
@@ -92,7 +92,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 			return err
 		}
 		defer func() { err = errors.Join(err, pkgRoot.Close()) }()
-		mux.Handle("GET /@silk/npm/", http.StripPrefix("/@silk/npm/", javascript(npm.Files(pkgRoot.FS(), o.Packages))))
+		mux.Handle("GET /@udone/npm/", http.StripPrefix("/@udone/npm/", javascript(npm.Files(pkgRoot.FS(), o.Packages))))
 	}
 	mux.HandleFunc("GET /{$}", s.page(prefix))
 	mux.HandleFunc("GET /src/", s.source)
@@ -142,7 +142,7 @@ func (s *server) page(prefix string) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		tag := `<script type="importmap">` + string(mapJSON) + `</script>` +
-			`<script type="module" src="/@silk/client"></script>`
+			`<script type="module" src="/@udone/client"></script>`
 		_, _ = io.WriteString(w, strings.Replace(string(page), "<!-- importmap -->", tag, 1)) // not actionable: the page has gone
 	}
 }

@@ -15,7 +15,7 @@ export default function App() {
   const doc = createMemo(() => docsPage(path()));
   const title = createMemo(() => {
     if (path() === "/") return homeTitle;
-    return `${doc()?.title ?? "Page not found"} - silk`;
+    return `${doc()?.title ?? "Page not found"} - udone`;
   });
   createEffect(title, (value) => {
     document.title = value;

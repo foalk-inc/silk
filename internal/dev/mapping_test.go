@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/apptest"
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/npm/npmtest"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm/npmtest"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -47,7 +47,7 @@ func testHash(content string) string {
 }
 
 func TestMapping_Refresh(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	m, _ := testMapping(t, importsGreet)
 
@@ -65,7 +65,7 @@ func TestMapping_Refresh(t *testing.T) {
 }
 
 func TestMapping_Refresh_Covered(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	m, downloads := testMapping(t, importsGreet)
 	_, err := m.refresh(ctx)
@@ -79,7 +79,7 @@ func TestMapping_Refresh_Covered(t *testing.T) {
 }
 
 func TestMapping_Refresh_NewImport(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	m, _ := testMapping(t, importsGreet)
 	_, err := m.refresh(ctx)
@@ -95,7 +95,7 @@ func TestMapping_Refresh_NewImport(t *testing.T) {
 }
 
 func TestMapping_Refresh_Undeclared(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	m, downloads := testMapping(t, `import "nope";`)
 
@@ -108,7 +108,7 @@ func TestMapping_Refresh_Undeclared(t *testing.T) {
 }
 
 func TestMapping_Refresh_LeavesNoTemporaryFiles(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	m, _ := testMapping(t, importsGreet)
 	temp := t.TempDir()
@@ -125,7 +125,7 @@ func TestMapping_Refresh_LeavesNoTemporaryFiles(t *testing.T) {
 }
 
 func TestMapping_Load(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	tests := map[string]struct {
 		lockID string

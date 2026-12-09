@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/foalk-inc/silk/internal/apptest"
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/npm/npmtest"
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/npm/npmtest"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -59,7 +59,7 @@ func testGet(tb testing.TB, ctx context.Context, url string) (int, string, strin
 }
 
 func TestServe(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	base, stop, done := testServe(t, ctx)
 	defer stop()
@@ -84,7 +84,7 @@ func TestServe(t *testing.T) {
 			path: "/src/a.css", wantStatus: http.StatusOK, wantType: "text/css", wantBody: `color: red`,
 		},
 		"missing module": {path: "/src/nope.tsx", wantStatus: http.StatusNotFound},
-		"client":         {path: "/@silk/client", wantStatus: http.StatusOK, wantType: "text/javascript"},
+		"client":         {path: "/@udone/client", wantStatus: http.StatusOK, wantType: "text/javascript"},
 		"outside src":    {path: "/package.json", wantStatus: http.StatusNotFound},
 	}
 	for name, tt := range tests {
@@ -107,11 +107,11 @@ func TestServe(t *testing.T) {
 }
 
 func TestServe_StopsWithOpenHMRConnection(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	base, stop, done := testServe(t, ctx)
 	defer stop()
-	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(base, "http")+"/@silk/ws", nil)
+	conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(base, "http")+"/@udone/ws", nil)
 	require.NoError(t, err)
 	defer func() { _ = conn.CloseNow() }() // not actionable: the server has closed it
 

@@ -41,10 +41,10 @@ jobs:
       - run: rustup toolchain install 1.95 --profile minimal --target wasm32-wasip1
       - name: Build the WASM
         run: cargo +1.95 build --locked --release --target wasm32-wasip1
-      # The site is a silk app: build reads its js.lock and js.importmap.json,
+      # The site is a udone app: build reads its js.lock and js.importmap.json,
       # and the pages load packages from the CDN.
       - name: Build the site
-        run: go run ./serve -wasm target/wasm32-wasip1/release/silk-solid.wasm -app site -out site/dist build
+        run: go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app site -out site/dist build
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/dist

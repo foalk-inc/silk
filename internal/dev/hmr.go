@@ -72,8 +72,8 @@ func withHotContext(id, code string) string {
 	if !strings.Contains(code, "import.meta.hot") {
 		return code
 	}
-	return `import { createHotContext as __silkHot } from "/@silk/client";` +
-		`import.meta.hot = __silkHot(` + quote(id) + `);` + code
+	return `import { createHotContext as __udoneHot } from "/@udone/client";` +
+		`import.meta.hot = __udoneHot(` + quote(id) + `);` + code
 }
 
 // quote renders s as a JavaScript string literal.

@@ -1,4 +1,4 @@
-// Command serve is silk's experimental dev server: resolve and fetch npm packages without
+// Command serve is udone's experimental dev server: resolve and fetch npm packages without
 // Node or node_modules, then serve every module unbundled with an import map.
 //
 //	serve [flags] dev       use js.lock exactly; never write it
@@ -31,13 +31,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/build"
-	"github.com/foalk-inc/silk/internal/dev"
-	"github.com/foalk-inc/silk/internal/files"
-	"github.com/foalk-inc/silk/internal/importmap"
-	"github.com/foalk-inc/silk/internal/npm"
-	"github.com/foalk-inc/silk/internal/tidy"
-	"github.com/foalk-inc/silk/internal/wasm"
+	"github.com/foalk-inc/udone/internal/build"
+	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/files"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tidy"
+	"github.com/foalk-inc/udone/internal/wasm"
 )
 
 type config struct {
@@ -47,7 +47,7 @@ type config struct {
 
 func main() {
 	var cfg config
-	flag.StringVar(&cfg.wasm, "wasm", "", "path to silk-solid.wasm")
+	flag.StringVar(&cfg.wasm, "wasm", "", "path to udone-solid.wasm")
 	flag.StringVar(&cfg.app, "app", "testdata/app", "application directory")
 	flag.StringVar(&cfg.cache, "cache", "", "cache directory (global, outside the app); optional for dev")
 	flag.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")

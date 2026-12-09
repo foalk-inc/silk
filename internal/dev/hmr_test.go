@@ -7,12 +7,12 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/foalk-inc/silk/internal/wasm/wasmtest"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestServer_Change(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	h := wasmtest.Helper(t)
 
@@ -48,8 +48,8 @@ func TestWithHotContext(t *testing.T) {
 		},
 		"HMR code gets a context": {
 			code: `import.meta.hot.accept();`,
-			want: `import { createHotContext as __silkHot } from "/@silk/client";` +
-				`import.meta.hot = __silkHot("/src/a.tsx");import.meta.hot.accept();`,
+			want: `import { createHotContext as __udoneHot } from "/@udone/client";` +
+				`import.meta.hot = __udoneHot("/src/a.tsx");import.meta.hot.accept();`,
 		},
 	}
 	for name, tt := range tests {
