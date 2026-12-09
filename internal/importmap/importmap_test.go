@@ -75,6 +75,25 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot load as written")
 }
 
+func TestMake_Unresolved(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	p, _ := npmtest.Package(t, "kit", "1.0.0", map[string]string{
+		"package.json": `{"name":"kit","version":"1.0.0","type":"module","exports":{"./button":"./button.js"}}`,
+		"button.js":    `export const Button = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+	// The root of kit is not exported. esbuild only warns about an import()
+	// that handles its own failure, but the browser would fail all the same.
+	app := apptest.App(t, map[string]string{"src/main.tsx": `import("kit").then(console.log, console.error);`})
+
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, []npm.Package{p})
+
+	assert.ErrorContains(t, err, `"kit"`)
+}
+
 func TestMake_CommonJS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

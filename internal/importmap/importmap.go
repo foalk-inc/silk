@@ -115,6 +115,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 			Imports []struct {
 				Path     string `json:"path"`
 				Original string `json:"original"`
+				External bool   `json:"external"`
 			} `json:"imports"`
 			Format string `json:"format"`
 		} `json:"inputs"`
@@ -154,6 +155,11 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 			made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
 		}
 		for _, imp := range input.Imports {
+			// esbuild leaves an import() that handles its own failure
+			// unresolved instead of failing, but the browser would fail too.
+			if imp.External {
+				return nil, fmt.Errorf("%s imports %q, which no locked package provides", file, imp.Path)
+			}
 			if imp.Original == "" {
 				continue
 			}
