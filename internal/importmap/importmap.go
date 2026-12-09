@@ -156,9 +156,18 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		}
 		for _, imp := range input.Imports {
 			// esbuild leaves an import() that handles its own failure
-			// unresolved instead of failing, but the browser would fail too.
+			// unresolved. In a package that is an optional dependency, and
+			// the browser fails the same way the package expects. The app's
+			// own imports must all be covered, or the record never is.
 			if imp.External {
-				return nil, fmt.Errorf("%s imports %q, which no locked package provides", file, imp.Path)
+				if inPackage {
+					continue
+				}
+				name := file // relative to pkgDir, as esbuild writes it
+				if rel, err := filepath.Rel(appDir, filepath.Join(pkgDir, filepath.FromSlash(file))); err == nil {
+					name = filepath.ToSlash(rel)
+				}
+				return nil, fmt.Errorf("%s imports %q, which no locked package provides", name, imp.Path)
 			}
 			if imp.Original == "" {
 				continue

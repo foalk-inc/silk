@@ -91,7 +91,25 @@ func TestMake_Unresolved(t *testing.T) {
 
 	_, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, []npm.Package{p})
 
-	assert.ErrorContains(t, err, `"kit"`)
+	assert.EqualError(t, err, `src/main.tsx imports "kit", which no locked package provides`)
+}
+
+func TestMake_OptionalImportInPackage(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	p, _ := npmtest.Package(t, "lib", "1.0.0", map[string]string{
+		"package.json": `{"name":"lib","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const load = () => import("optional-peer").catch(() => null);`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+	app := apptest.App(t, map[string]string{"src/main.tsx": `import { load } from "lib"; load();`})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, []npm.Package{p})
+
+	require.NoError(t, err, "the package handles the failure, and so does the browser")
+	assert.Equal(t, map[string]string{"lib": "lib@1.0.0/index.js"}, made.Imports)
 }
 
 func TestMake_CommonJS(t *testing.T) {
