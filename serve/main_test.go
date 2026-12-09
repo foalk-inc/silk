@@ -12,9 +12,10 @@ import (
 func TestCompilerFor(t *testing.T) {
 	h := &wasm.Helper{}
 	tests := map[string]struct {
-		deps    map[string]string
-		dev     map[string]string
-		want    compiler
+		deps       map[string]string
+		dev        map[string]string
+		production bool
+		want       compiler
 		wantErr string
 	}{
 		"solid":       {deps: map[string]string{"solid-js": "^2"}, want: h},
@@ -22,11 +23,17 @@ func TestCompilerFor(t *testing.T) {
 		"preact":      {deps: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
 		"dev only":    {dev: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
 		"none":        {want: jsx.Compiler{}},
+		"solid, production": {deps: map[string]string{"solid-js": "^2"}, production: true, want: h.Production()},
+		"react, production": {
+			deps: map[string]string{"react": "^19"}, production: true,
+			want: jsx.Compiler{ImportSource: "react", Production: true},
+		},
+		"none, production": {production: true, want: jsx.Compiler{Production: true}},
 		"two of them": {deps: map[string]string{"solid-js": "^2", "react": "^19"}, wantErr: "react, solid-js"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := compilerFor(npm.Manifest{Dependencies: tt.deps, DevDependencies: tt.dev}, h)
+			got, err := compilerFor(npm.Manifest{Dependencies: tt.deps, DevDependencies: tt.dev}, h, tt.production)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)

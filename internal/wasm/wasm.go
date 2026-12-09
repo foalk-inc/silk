@@ -107,16 +107,38 @@ func (h *Helper) Resolve(ctx context.Context, request []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// Compile turns Solid TSX into browser JavaScript. A file already sent to the
-// compiler is not abandoned on cancellation, since its answer must still be
-// read before the next file.
+// Compile turns Solid TSX into browser JavaScript for development: with dev
+// checks and the code that hot module replacement needs.
 func (h *Helper) Compile(ctx context.Context, name string, source []byte) (string, error) {
+	return h.compileSource(ctx, name, source, false)
+}
+
+// Production compiles for production: no dev checks and no hot module code,
+// and the output is minified.
+type Production struct{ helper *Helper }
+
+// Production returns the helper as a compiler for production.
+func (h *Helper) Production() Production { return Production{h} }
+
+// Compile turns Solid TSX into minified browser JavaScript.
+func (p Production) Compile(ctx context.Context, name string, source []byte) (string, error) {
+	return p.helper.compileSource(ctx, name, source, true)
+}
+
+// compileSource sends one file to the compiler. A file already sent is not
+// abandoned on cancellation, since its answer must still be read before the
+// next file.
+func (h *Helper) compileSource(ctx context.Context, name string, source []byte, production bool) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if _, err := fmt.Fprintf(h.stdin, "%s\t%d\n%s", name, len(source), source); err != nil {
+	mode := ""
+	if production {
+		mode = "\tproduction"
+	}
+	if _, err := fmt.Fprintf(h.stdin, "%s\t%d%s\n%s", name, len(source), mode, source); err != nil {
 		return "", err
 	}
 	header, err := h.stdout.ReadString('\n')
@@ -137,6 +159,7 @@ func (h *Helper) Compile(ctx context.Context, name string, source []byte) (strin
 	}
 	result := api.Transform(string(body), api.TransformOptions{
 		Loader: api.LoaderTS, Format: api.FormatDefault, Sourcefile: name,
+		MinifyWhitespace: production, MinifyIdentifiers: production, MinifySyntax: production,
 	})
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)

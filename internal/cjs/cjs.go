@@ -25,12 +25,13 @@ func File(specifier string) string {
 // packages in pkgDir, to outDir/File(specifier). The modules are made in one
 // go, so that code they share, such as React itself for "react" and
 // "react-dom/client", is loaded once, from a chunk of its own. Everything a
-// module requires is included in it.
+// module requires is included in it. production selects the production
+// files of packages, and minifies.
 //
 // The names a module exports are found the way Node's cjs-module-lexer finds
 // them, without running the code: from assignments to exports.name and from
 // module.exports = require(...), followed.
-func Convert(pkgDir, outDir string, specifiers []string) error {
+func Convert(pkgDir, outDir string, specifiers []string, production bool) error {
 	entries := make([]api.EntryPoint, 0, len(specifiers))
 	for _, s := range specifiers {
 		entries = append(entries, api.EntryPoint{InputPath: "udone-cjs:" + s, OutputPath: s})
@@ -42,9 +43,10 @@ func Convert(pkgDir, outDir string, specifiers []string) error {
 		Bundle:              true, Splitting: true, Write: true,
 		Outdir: outDir, ChunkNames: "chunks/[name]-[hash]",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
-		Conditions: []string{"development"},
-		Define:     map[string]string{"process.env.NODE_ENV": `"development"`},
-		LogLevel:   api.LogLevelSilent,
+		Conditions:       conditions(production),
+		Define:           map[string]string{"process.env.NODE_ENV": strconv.Quote(environment(production))},
+		LogLevel:         api.LogLevelSilent,
+		MinifyWhitespace: production, MinifyIdentifiers: production, MinifySyntax: production,
 		Plugins: []api.Plugin{{Name: "cjs", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `^udone-cjs:`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				return api.OnResolveResult{Path: strings.TrimPrefix(args.Path, "udone-cjs:"), Namespace: "udone-cjs"}, nil
@@ -63,6 +65,22 @@ func Convert(pkgDir, outDir string, specifiers []string) error {
 		return errors.New(result.Errors[0].Text)
 	}
 	return nil
+}
+
+// Conditions are the `exports` conditions that select a package's
+// development or production files; the browser condition is implied.
+func conditions(production bool) []string {
+	if production {
+		return nil
+	}
+	return []string{"development"}
+}
+
+func environment(production bool) string {
+	if production {
+		return "production"
+	}
+	return "development"
 }
 
 // entry re-exports specifier: its module.exports as the default export, and

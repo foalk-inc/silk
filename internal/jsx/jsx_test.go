@@ -30,6 +30,16 @@ func TestCompiler_Compile(t *testing.T) {
 	}
 }
 
+func TestCompiler_Compile_Production(t *testing.T) {
+	c := jsx.Compiler{ImportSource: "react", Production: true}
+
+	got, err := c.Compile(t.Context(), "App.tsx", []byte(`export const App = (props: { label: string }) => <p>{props.label}</p>;`))
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `from"react/jsx-runtime"`, "the production runtime, minified")
+	assert.NotContains(t, got, "props", "the output must be minified")
+}
+
 func TestCompiler_Compile_Error(t *testing.T) {
 	_, err := jsx.Compiler{ImportSource: "react"}.Compile(t.Context(), "App.tsx", []byte(`<p>`))
 

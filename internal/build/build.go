@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
@@ -27,15 +28,15 @@ type compiler interface {
 
 // Build writes the app as static files into outDir, for any static host and
 // any base path: every URL it writes is relative. Packages load from cdn
-// through the import map recorded in js.importmap.json, which Build only
-// reads; it must have been made from the js.lock named lockID.
+// through the production import map recorded in js.importmap.json, which
+// Build only reads; it must have been made from the js.lock named lockID.
 //
-// CommonJS packages cannot load from the CDN as they are, so they are
-// converted into ES modules in the converted directory of outDir. Only then
-// is packages called, for a directory holding the locked packages unpacked.
-//
-// The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
-// without the dev client a browser's import.meta has no hot, so it never runs.
+// c must compile for production, and the app's own CSS is minified here.
+// Packages are served as published, so their files are not minified, except
+// the CommonJS packages: they cannot load from the CDN as they are, so they
+// are converted into ES modules in the converted directory of outDir. Only
+// then is packages called, for a directory holding the locked packages
+// unpacked.
 func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, packages func(context.Context) (string, error)) error {
 	made, err := builtRecord(ctx, c, appDir, lockID)
 	if err != nil {
@@ -47,14 +48,14 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, 
 	if err := copyApp(ctx, c, appDir, outDir, cdn, made); err != nil {
 		return err
 	}
-	if len(made.CommonJS) == 0 {
+	if len(made.Production.CommonJS) == 0 {
 		return nil
 	}
 	pkgDir, err := packages(ctx)
 	if err != nil {
 		return err
 	}
-	return cjs.Convert(pkgDir, filepath.Join(outDir, filepath.FromSlash(converted)), made.CommonJS)
+	return cjs.Convert(pkgDir, filepath.Join(outDir, filepath.FromSlash(converted)), made.Production.CommonJS, true)
 }
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
@@ -84,11 +85,20 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			mapJSON, err := made.BrowserMap(cdn, "./"+converted+"/")
+			mapJSON, err := made.Production.BrowserMap(cdn, "./"+converted+"/")
 			if err != nil {
 				return err
 			}
 			content = []byte(builtPage(string(content), string(mapJSON)))
+		case filepath.Ext(rel) == ".css":
+			minified := api.Transform(string(content), api.TransformOptions{
+				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
+				MinifyWhitespace: true, MinifySyntax: true,
+			})
+			if len(minified.Errors) > 0 {
+				return fmt.Errorf("%s: %s", filepath.ToSlash(rel), minified.Errors[0].Text)
+			}
+			content = minified.Code
 		case filepath.Ext(rel) == ".tsx" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			code, err := c.Compile(ctx, filepath.Base(rel), content)
 			if err != nil {
@@ -122,7 +132,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*impor
 	}
 	var missing []string
 	for specifier := range wanted {
-		if _, ok := made.Imports[specifier]; !ok {
+		if _, ok := made.Production.Imports[specifier]; !ok {
 			missing = append(missing, specifier)
 		}
 	}

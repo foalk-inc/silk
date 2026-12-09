@@ -22,16 +22,17 @@ import (
 // mapping keeps js.importmap.json covering what the app imports while dev runs.
 // It never changes js.lock: only locked versions can appear in it.
 type mapping struct {
-	c        compiler
-	fetcher  fetcher
-	appDir   string
-	cacheDir string // empty: no cache
-	pkgDir   string // empty: no cache
-	lockID   string
-	packages []npm.Package
-	declared npm.Manifest
-	esmRoot  string // holds the CommonJS packages converted to ES modules
-	log      *slog.Logger
+	c          compiler
+	production compiler // only for making the record
+	fetcher    fetcher
+	appDir     string
+	cacheDir   string // empty: no cache
+	pkgDir     string // empty: no cache
+	lockID     string
+	packages   []npm.Package
+	declared   npm.Manifest
+	esmRoot    string // holds the CommonJS packages converted to ES modules
+	log        *slog.Logger
 
 	mu   sync.Mutex
 	made importmap.Record
@@ -110,7 +111,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 
 	start := time.Now()
 	err = m.withPackages(ctx, func(pkgDir string) error {
-		made, err := importmap.Make(ctx, m.c, m.appDir, pkgDir, m.packages)
+		made, err := importmap.Make(ctx, m.c, m.production, m.appDir, pkgDir, m.packages)
 		if err != nil {
 			return err
 		}
@@ -168,7 +169,7 @@ func (m *mapping) convert(pkgDir string) error {
 	if err := os.RemoveAll(temp); err != nil {
 		return err
 	}
-	if err := cjs.Convert(pkgDir, temp, m.made.CommonJS); err != nil {
+	if err := cjs.Convert(pkgDir, temp, m.made.CommonJS, false); err != nil {
 		return err
 	}
 	if err := os.Rename(temp, dir); err != nil {

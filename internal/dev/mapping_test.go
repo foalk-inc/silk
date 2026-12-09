@@ -33,7 +33,7 @@ func testMapping(tb testing.TB, main string) (*mapping, *atomic.Int32) {
 		"extra.js": `export const extra = 1;`,
 	})
 	return &mapping{
-		c: wasmtest.Helper(tb), fetcher: npmtest.Client(tb, ""), log: slog.New(slog.DiscardHandler),
+		c: wasmtest.Helper(tb), production: wasmtest.Helper(tb).Production(), fetcher: npmtest.Client(tb, ""), log: slog.New(slog.DiscardHandler),
 		appDir: apptest.App(tb, map[string]string{"src/main.tsx": main}), lockID: "lock-1",
 		packages: []npm.Package{greet}, declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
 	}, downloads
@@ -156,7 +156,7 @@ func TestMapping_Refresh_CommonJS(t *testing.T) {
 		"index.js":     `exports.hello = () => "hi";`,
 	})
 	m := &mapping{
-		c: wasmtest.Helper(t), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
+		c: wasmtest.Helper(t), production: wasmtest.Helper(t).Production(), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
 		appDir:   apptest.App(t, map[string]string{"src/main.tsx": `import { hello } from "old"; document.title = hello();`}),
 		lockID:   "lock-1",
 		packages: []npm.Package{old}, declared: npm.Manifest{Dependencies: map[string]string{"old": "^1.0.0"}},

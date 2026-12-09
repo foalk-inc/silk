@@ -132,9 +132,17 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	c, err := compilerFor(m, h)
+	development, err := compilerFor(m, h, false)
 	if err != nil {
 		return err
+	}
+	production, err := compilerFor(m, h, true)
+	if err != nil {
+		return err
+	}
+	c := development
+	if cfg.command == "build" {
+		c = production
 	}
 	locked := oldLock
 	if cfg.command == "update" {
@@ -207,7 +215,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: c, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: development, Production: production, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 		})
 	}
@@ -216,7 +224,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
-	made, err := importmap.Make(ctx, c, appDir, pkgDir, packages)
+	made, err := importmap.Make(ctx, development, production, appDir, pkgDir, packages)
 	if err != nil {
 		return err
 	}
@@ -243,13 +251,17 @@ type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
 }
 
-// compilerFor picks the TSX compiler for the framework that m declares. With
-// none, TSX is only stripped of its types.
-func compilerFor(m npm.Manifest, h *wasm.Helper) (compiler, error) {
+// compilerFor picks the TSX compiler for the framework that m declares, for
+// production or development. With none, TSX is only stripped of its types.
+func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
+	var solid compiler = h
+	if production {
+		solid = h.Production()
+	}
 	compilers := map[string]compiler{
-		"solid-js": h,
-		"react":    jsx.Compiler{ImportSource: "react"},
-		"preact":   jsx.Compiler{ImportSource: "preact"},
+		"solid-js": solid,
+		"react":    jsx.Compiler{ImportSource: "react", Production: production},
+		"preact":   jsx.Compiler{ImportSource: "preact", Production: production},
 	}
 	var found []string
 	for name := range compilers {
@@ -259,7 +271,7 @@ func compilerFor(m npm.Manifest, h *wasm.Helper) (compiler, error) {
 	}
 	switch len(found) {
 	case 0:
-		return jsx.Compiler{}, nil
+		return jsx.Compiler{Production: production}, nil
 	case 1:
 		return compilers[found[0]], nil
 	}

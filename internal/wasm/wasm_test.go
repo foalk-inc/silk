@@ -42,6 +42,23 @@ func TestHelper_Compile(t *testing.T) {
 	}
 }
 
+func TestProduction_Compile(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	h := wasmtest.Helper(t)
+	source := []byte(`export default function Counter(props: { label: string }): JSX.Element { return <p>{props.label}</p>; }`)
+
+	development, err := h.Compile(ctx, "Counter.tsx", source)
+	require.NoError(t, err)
+	production, err := h.Production().Compile(ctx, "Counter.tsx", source)
+	require.NoError(t, err)
+
+	assert.Contains(t, development, "import.meta.hot")
+	assert.NotContains(t, production, "import.meta.hot", "production code has no hot module code")
+	assert.NotContains(t, production, "solid-js/refresh")
+	assert.NotContains(t, production, "Counter", "the output must be minified")
+}
+
 func TestHelper_Compile_Cancelled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

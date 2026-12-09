@@ -37,7 +37,7 @@ if (exports.useThing === undefined) {}`,
 func TestConvert(t *testing.T) {
 	pkgDir, out := testPackages(t), t.TempDir()
 
-	err := cjs.Convert(pkgDir, out, []string{"old", "old-dom/client"})
+	err := cjs.Convert(pkgDir, out, []string{"old", "old-dom/client"}, false)
 
 	require.NoError(t, err)
 	old := read(t, filepath.Join(out, cjs.File("old")))
@@ -63,8 +63,26 @@ func TestConvert(t *testing.T) {
 	assert.NotContains(t, client, `"development"`)
 }
 
+func TestConvert_Production(t *testing.T) {
+	pkgDir, out := testPackages(t), t.TempDir()
+
+	err := cjs.Convert(pkgDir, out, []string{"old", "old-dom/client"}, true)
+
+	require.NoError(t, err)
+	var all strings.Builder
+	all.WriteString(read(t, filepath.Join(out, cjs.File("old"))))
+	chunks, err := os.ReadDir(filepath.Join(out, "chunks"))
+	require.NoError(t, err)
+	for _, chunk := range chunks {
+		all.WriteString(read(t, filepath.Join(out, "chunks", chunk.Name())))
+	}
+	assert.Contains(t, all.String(), `"production"`, "the production build must be chosen")
+	assert.NotContains(t, all.String(), `"development"`)
+	assert.NotContains(t, all.String(), "useThing = ", "the output must be minified")
+}
+
 func TestConvert_Unresolved(t *testing.T) {
-	err := cjs.Convert(testPackages(t), t.TempDir(), []string{"missing"})
+	err := cjs.Convert(testPackages(t), t.TempDir(), []string{"missing"}, false)
 
 	assert.ErrorContains(t, err, "missing")
 }

@@ -30,9 +30,16 @@ type compiler interface {
 }
 
 // Record is js.importmap.json. Files are written as "name@version/path", which
-// is the same below the local prefix and below the CDN.
+// is the same below the local prefix and below the CDN. dev and the dev
+// server use the embedded Map; build uses Production.
 type Record struct {
-	Lock      string            `json:"lock"` // LockID of the js.lock it was made from
+	Lock       string `json:"lock"` // LockID of the js.lock it was made from
+	Map               // the development files
+	Production Map    `json:"production"` // the files of the production build
+}
+
+// Map is what the browser needs to load the packages of one build.
+type Map struct {
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
 	// CommonJS lists, sorted, the specifiers in Imports whose file is
@@ -73,7 +80,7 @@ func Write(name string, r *Record) (bool, error) {
 
 // BrowserMap is the import map with every package file below prefix and
 // every converted CommonJS module below converted.
-func (r *Record) BrowserMap(prefix, converted string) ([]byte, error) {
+func (r *Map) BrowserMap(prefix, converted string) ([]byte, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
@@ -88,21 +95,38 @@ func (r *Record) BrowserMap(prefix, converted string) ([]byte, error) {
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
-// src/main.tsx once, writes nothing, and reports which files were reached.
-// Every package file gets a hash, taken from the unpacked tree in pkgDir.
-// The result's Lock is left for the caller to set.
+// src/main.tsx once for the development files and once for the production
+// files, writes nothing, and reports which files were reached. Every package
+// file gets a hash, taken from the unpacked tree in pkgDir. The result's Lock
+// is left for the caller to set.
+//
+// Each walk compiles the app's TSX with the compiler of its build, since
+// what the compiled code imports, such as the JSX runtime, differs.
+func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package) (*Record, error) {
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, []string{"development"})
+	if err != nil {
+		return nil, err
+	}
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Record{Map: *developed, Production: *produced}, nil
+}
+
+// makeMap walks the app once, resolving `exports` with the given conditions.
 //
 // CommonJS files get no hash and their imports are not followed, since the
 // browser never loads them: the specifiers that reach them are listed in
 // CommonJS instead.
-func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package) (*Record, error) {
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, conditions []string) (*Map, error) {
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
-		Conditions: []string{"development"},
+		Conditions: conditions,
 		Plugins: []api.Plugin{{Name: "tsx", Setup: func(b api.PluginBuild) {
 			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
 		}}},
@@ -131,7 +155,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		}
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
-	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}}
+	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}}
 	// Only package files count: esbuild may call an app module CommonJS too.
 	isCommonJS := func(file string) bool {
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
