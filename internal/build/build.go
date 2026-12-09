@@ -13,8 +13,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
+
+// converted is where the output holds the CommonJS packages converted to ES
+// modules, relative to it.
+const converted = "@udone/esm"
 
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
@@ -25,9 +30,13 @@ type compiler interface {
 // through the import map recorded in js.importmap.json, which Build only
 // reads; it must have been made from the js.lock named lockID.
 //
+// CommonJS packages cannot load from the CDN as they are, so they are
+// converted into ES modules in the converted directory of outDir. Only then
+// is packages called, for a directory holding the locked packages unpacked.
+//
 // The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
 // without the dev client a browser's import.meta has no hot, so it never runs.
-func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string) error {
+func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, packages func(context.Context) (string, error)) error {
 	made, err := builtRecord(ctx, c, appDir, lockID)
 	if err != nil {
 		return err
@@ -35,7 +44,22 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string) 
 	if err := clearOut(appDir, outDir); err != nil {
 		return err
 	}
+	if err := copyApp(ctx, c, appDir, outDir, cdn, made); err != nil {
+		return err
+	}
+	if len(made.CommonJS) == 0 {
+		return nil
+	}
+	pkgDir, err := packages(ctx)
+	if err != nil {
+		return err
+	}
+	return cjs.Convert(pkgDir, filepath.Join(outDir, filepath.FromSlash(converted)), made.CommonJS)
+}
 
+// copyApp writes the app's files into outDir, compiling TSX and inserting the
+// import map into index.html.
+func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *importmap.Record) error {
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -60,7 +84,7 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string) 
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			mapJSON, err := made.BrowserMap(cdn)
+			mapJSON, err := made.BrowserMap(cdn, "./"+converted+"/")
 			if err != nil {
 				return err
 			}

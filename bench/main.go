@@ -71,7 +71,7 @@ func fatal(err error) {
 func main() {
 	native := flag.String("native", "", "path to the native udone-solid binary")
 	wasm := flag.String("wasm", "", "path to udone-solid.wasm")
-	input := flag.String("input", "testdata/app/src/Counter.tsx", "source file")
+	input := flag.String("input", "examples/solid/src/Counter.tsx", "source file")
 	n := flag.Int("n", 100, "iterations")
 	flag.Parse()
 

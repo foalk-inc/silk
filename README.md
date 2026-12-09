@@ -2,7 +2,7 @@
 
 **No Node.js. Just Web.** — A browser-native frontend toolchain.
 
-udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target.
+udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
 > **Status: experimental.** There is no usable `udone` command yet. This repository holds experimental code that checks whether the approach works.
 
@@ -28,9 +28,9 @@ Specifications are recorded as ADRs in GitHub Discussions.
 |---|---|
 | `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
 | `serve/` | The command: flags, and which step runs for each subcommand (Go) |
-| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper) |
+| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `cjs` (CommonJS packages to ES modules) |
 | `bench/` | Transform timing (Go) |
-| `testdata/app/` | A small Solid app to try it with |
+| `examples/` | Small apps to try it with: `solid` (the default), `react`, `preact` |
 
 Requirements, for developing udone itself:
 
@@ -44,13 +44,28 @@ cargo +1.95 build --release --target wasm32-wasip1
 go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm dev
 ```
 
-Open `http://127.0.0.1:5199/` to see the sample app. Edits under `testdata/app/src` are applied as you save.
+Open `http://127.0.0.1:5199/` to see the sample app. Edits under `examples/solid/src` are applied as you save. Add `-app examples/react` or `-app examples/preact` (before `dev`) for the others.
 
 The cache is only for speed. Without `-cache`, the browser loads packages from a CDN (jsDelivr by default, `-cdn` to change it), checking each file against the hashes in `js.importmap.json`. With `-cache <cache-dir>`, locked packages that are already there are served locally.
 
 Instead of `dev` you can run `install` (add what is missing to `js.lock`), `update` (resolve everything again) or `tidy` (make `dependencies` in `package.json` match what `src` imports, then install: a package `js.lock` already holds keeps its version, a new one gets the newest). These need `-cache`. Versions published less than `-min-age` ago (default `24h`, `0` turns it off) are skipped. `dev` updates `js.importmap.json` by itself when you import something new from a declared package, but never touches `js.lock`; after changing `package.json`, run `install` and restart `dev`. Flags go before the command; `-v` also logs every request and fetched package.
 
 On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
+
+## Frameworks
+
+The framework is the one `package.json` declares; declaring more than one is an error.
+
+| Declared | TSX compiled by | HMR |
+|---|---|---|
+| `solid-js` | the official Solid compiler (WASM) | yes, keeping component state |
+| `react` | esbuild, automatic JSX runtime | no: an edit reloads the page |
+| `preact` | esbuild, automatic JSX runtime | no: an edit reloads the page |
+| none | esbuild, types stripped only | no |
+
+React is published as CommonJS only, which a browser cannot load. udone lists such packages under `commonjs` in `js.importmap.json` and converts them to ES modules on your machine with esbuild (all in one go, so React is loaded once), much like Vite's dependency pre-bundling. Their exports are found statically, the way Node's cjs-module-lexer does, so no JavaScript runs. `dev` serves the converted modules locally, from `<cache-dir>/esm` or, without `-cache`, from a temporary directory; `build` writes them to `dist/@udone/esm`. They never load from the CDN, so these packages are downloaded even without `-cache`. ES module packages, Preact and Solid included, are still served as published, from the CDN or the cache.
+
+As with Solid, the development builds are used, by `build` too.
 
 ## Testing
 

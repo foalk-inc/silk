@@ -53,7 +53,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock))))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -78,6 +78,38 @@ func TestBuild(t *testing.T) {
 		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
 }
 
+func TestBuild_CommonJS(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	made := &importmap.Record{
+		Lock:      importmap.LockID([]byte(testLock)),
+		Imports:   map[string]string{"old": "old@1.0.0/index.js"},
+		Integrity: map[string]string{},
+		CommonJS:  []string{"old"},
+	}
+	app := apptest.App(t, map[string]string{
+		"index.html":   testPage,
+		"src/main.tsx": `import { hello } from "old"; console.log(hello);`,
+	})
+	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
+	require.NoError(t, err)
+	pkgDir := apptest.App(t, map[string]string{
+		"old/package.json": `{"name":"old","main":"index.js"}`,
+		"old/index.js":     `exports.hello = "hi";`,
+	})
+	out := filepath.Join(app, "dist")
+
+	err = Build(ctx, wasmtest.Helper(t), app, out, "https://cdn.test/npm/", made.Lock, func(context.Context) (string, error) {
+		return pkgDir, nil
+	})
+
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(out, "@udone", "esm", "old.js"))
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(page), `"old":"./@udone/esm/old.js"`)
+}
+
 func TestBuild_Record(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -98,7 +130,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := Build(ctx, wasmtest.Helper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)))
+			err := Build(ctx, wasmtest.Helper(t), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), nil)
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")

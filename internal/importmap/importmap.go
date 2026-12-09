@@ -15,10 +15,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
 )
@@ -33,6 +35,10 @@ type Record struct {
 	Lock      string            `json:"lock"` // LockID of the js.lock it was made from
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
+	// CommonJS lists, sorted, the specifiers in Imports whose file is
+	// CommonJS. A browser cannot load those files, so these specifiers load
+	// the ES modules that cjs.Convert makes from them instead.
+	CommonJS []string `json:"commonjs,omitempty"`
 }
 
 // LockID names a js.lock content: the package tree in the cache and the
@@ -65,11 +71,15 @@ func Write(name string, r *Record) (bool, error) {
 	return files.Replace(name, append(content, '\n'))
 }
 
-// BrowserMap is the import map with every file below prefix.
-func (r *Record) BrowserMap(prefix string) ([]byte, error) {
+// BrowserMap is the import map with every package file below prefix and
+// every converted CommonJS module below converted.
+func (r *Record) BrowserMap(prefix, converted string) ([]byte, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
+	}
+	for _, specifier := range r.CommonJS {
+		imports[specifier] = converted + cjs.File(specifier)
 	}
 	for file, hash := range r.Integrity {
 		integrity[prefix+file] = hash
@@ -81,6 +91,10 @@ func (r *Record) BrowserMap(prefix string) ([]byte, error) {
 // src/main.tsx once, writes nothing, and reports which files were reached.
 // Every package file gets a hash, taken from the unpacked tree in pkgDir.
 // The result's Lock is left for the caller to set.
+//
+// CommonJS files get no hash and their imports are not followed, since the
+// browser never loads them: the specifiers that reach them are listed in
+// CommonJS instead.
 func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package) (*Record, error) {
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
@@ -89,8 +103,8 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: []string{"development"},
-		Plugins: []api.Plugin{{Name: "solid", Setup: func(b api.PluginBuild) {
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, solidLoader(ctx, c))
+		Plugins: []api.Plugin{{Name: "tsx", Setup: func(b api.PluginBuild) {
+			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -102,6 +116,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 				Path     string `json:"path"`
 				Original string `json:"original"`
 			} `json:"imports"`
+			Format string `json:"format"`
 		} `json:"inputs"`
 	}
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
@@ -116,7 +131,15 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
 	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}}
+	// Only package files count: esbuild may call an app module CommonJS too.
+	isCommonJS := func(file string) bool {
+		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
+	}
+	commonJS := map[string]bool{}
 	for file, input := range meta.Inputs {
+		if isCommonJS(file) {
+			continue
+		}
 		inPackage := filepath.IsLocal(file) // app files are outside pkgDir
 		if inPackage {
 			name, err := versioned(file)
@@ -139,7 +162,13 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 				if inPackage && path.Join(path.Dir(file), imp.Original) != imp.Path {
 					return nil, fmt.Errorf("%s imports %q, which a browser cannot load as written", file, imp.Original)
 				}
+				if isCommonJS(imp.Path) {
+					return nil, fmt.Errorf("%s imports %q, which is CommonJS", file, imp.Original)
+				}
 				continue
+			}
+			if isCommonJS(imp.Path) {
+				commonJS[imp.Original] = true
 			}
 			target, err := versioned(imp.Path)
 			if err != nil {
@@ -151,6 +180,10 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 			made.Imports[imp.Original] = target
 		}
 	}
+	for specifier := range commonJS {
+		made.CommonJS = append(made.CommonJS, specifier)
+	}
+	slices.Sort(made.CommonJS)
 	return made, nil
 }
 
@@ -183,7 +216,7 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 				found[args.Path] = true
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			})
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, solidLoader(ctx, c))
+			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -192,8 +225,8 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 	return found, nil
 }
 
-// solidLoader lets esbuild read TSX as the Solid compiler emits it.
-func solidLoader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
+// loader lets esbuild read TSX as c compiles it.
+func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
 	return func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 		source, err := os.ReadFile(args.Path)
 		if err != nil {
