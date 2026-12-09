@@ -61,10 +61,10 @@ func (m *mapping) size() (imports, hashed int) {
 	return len(m.made.Imports), len(m.made.Integrity)
 }
 
-func (m *mapping) browserMap(prefix, converted string) ([]byte, error) {
+func (m *mapping) head(prefix, converted string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.BrowserMap(prefix, converted)
+	return m.made.Head(prefix, converted)
 }
 
 // converted is the directory of the ES modules made from the CommonJS

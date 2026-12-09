@@ -4,6 +4,7 @@
 package importmap
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -39,6 +40,9 @@ type Record struct {
 	// CommonJS. A browser cannot load those files, so these specifiers load
 	// the ES modules that cjs.Convert makes from them instead.
 	CommonJS []string `json:"commonjs,omitempty"`
+	// Process reports whether a package file the browser loads reads
+	// process.env, which bundlers replace and browsers do not have.
+	Process bool `json:"process,omitempty"`
 }
 
 // LockID names a js.lock content: the package tree in the cache and the
@@ -71,9 +75,15 @@ func Write(name string, r *Record) (bool, error) {
 	return files.Replace(name, append(content, '\n'))
 }
 
-// BrowserMap is the import map with every package file below prefix and
-// every converted CommonJS module below converted.
-func (r *Record) BrowserMap(prefix, converted string) ([]byte, error) {
+// processShim gives packages written for bundlers the process.env.NODE_ENV
+// a bundler would have put in its place. A classic script runs before any
+// module, so it is in place before the packages load.
+const processShim = `<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`
+
+// Head is what index.html gets in place of <!-- importmap -->: the import map
+// with every package file below prefix and every converted CommonJS module
+// below converted, and the process shim if a package needs it.
+func (r *Record) Head(prefix, converted string) (string, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
@@ -84,7 +94,15 @@ func (r *Record) BrowserMap(prefix, converted string) ([]byte, error) {
 	for file, hash := range r.Integrity {
 		integrity[prefix+file] = hash
 	}
-	return json.Marshal(map[string]any{"imports": imports, "integrity": integrity})
+	mapJSON, err := json.Marshal(map[string]any{"imports": imports, "integrity": integrity})
+	if err != nil {
+		return "", err
+	}
+	head := `<script type="importmap">` + string(mapJSON) + `</script>`
+	if r.Process {
+		head += processShim
+	}
+	return head, nil
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
@@ -153,6 +171,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 			}
 			sum := sha512.Sum384(body)
 			made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
+			made.Process = made.Process || bytes.Contains(body, []byte("process.env"))
 		}
 		for _, imp := range input.Imports {
 			// esbuild leaves an import() that handles its own failure

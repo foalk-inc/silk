@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestRecord_BrowserMap(t *testing.T) {
+func TestRecord_Head(t *testing.T) {
 	made := importmap.Record{
 		Imports: map[string]string{
 			"greet":      "greet@1.0.0/index.js",
@@ -28,9 +29,13 @@ func TestRecord_BrowserMap(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.BrowserMap("https://cdn.test/npm/", "/esm/")
+	got, err := made.Head("https://cdn.test/npm/", "/esm/")
 
 	require.NoError(t, err)
+	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
+	require.True(t, ok, got)
+	mapJSON, ok = strings.CutSuffix(mapJSON, `</script>`)
+	require.True(t, ok, got)
 	assert.JSONEq(t, `{
 		"imports": {
 			"greet": "https://cdn.test/npm/greet@1.0.0/index.js",
@@ -38,7 +43,18 @@ func TestRecord_BrowserMap(t *testing.T) {
 			"old/client": "/esm/old/client.js"
 		},
 		"integrity": {"https://cdn.test/npm/greet@1.0.0/index.js": "sha384-x"}
-	}`, string(got))
+	}`, mapJSON)
+	assert.NotContains(t, got, "process", "no package needs the shim")
+}
+
+func TestRecord_Head_Process(t *testing.T) {
+	made := importmap.Record{Imports: map[string]string{}, Process: true}
+
+	got, err := made.Head("https://cdn.test/npm/", "/esm/")
+
+	require.NoError(t, err)
+	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
+		`<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`, got)
 }
 
 func TestWrite(t *testing.T) {
@@ -110,6 +126,35 @@ func TestMake_OptionalImportInPackage(t *testing.T) {
 
 	require.NoError(t, err, "the package handles the failure, and so does the browser")
 	assert.Equal(t, map[string]string{"lib": "lib@1.0.0/index.js"}, made.Imports)
+}
+
+func TestMake_Process(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		index string
+		want  bool
+	}{
+		"reads process.env": {index: `export const dev = process.env.NODE_ENV !== "production";`, want: true},
+		"does not":          {index: `export const dev = true;`, want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, "lib", "1.0.0", map[string]string{
+				"package.json": `{"name":"lib","version":"1.0.0","type":"module","main":"index.js"}`,
+				"index.js":     tt.index,
+			})
+			cache := t.TempDir()
+			tree := filepath.Join(cache, "tree")
+			require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+			app := apptest.App(t, map[string]string{"src/main.tsx": `import { dev } from "lib"; console.log(dev);`})
+
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, []npm.Package{p})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, made.Process)
+		})
+	}
 }
 
 func TestMake_CommonJS(t *testing.T) {

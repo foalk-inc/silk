@@ -84,11 +84,11 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			mapJSON, err := made.BrowserMap(cdn, "./"+converted+"/")
+			head, err := made.Head(cdn, "./"+converted+"/")
 			if err != nil {
 				return err
 			}
-			content = []byte(builtPage(string(content), string(mapJSON)))
+			content = []byte(builtPage(string(content), head))
 		case filepath.Ext(rel) == ".tsx" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			code, err := c.Compile(ctx, filepath.Base(rel), content)
 			if err != nil {
@@ -167,8 +167,8 @@ func clearOut(appDir, outDir string) error {
 // Root-relative URLs in src and href attributes.
 var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 
-// builtPage inserts the import map and makes the page's own URLs relative.
-func builtPage(page, mapJSON string) string {
+// builtPage inserts head and makes the page's own URLs relative.
+func builtPage(page, head string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
 		target := m[2]
@@ -177,8 +177,7 @@ func builtPage(page, mapJSON string) string {
 		}
 		return m[1] + `="./` + target + `"`
 	})
-	tag := `<script type="importmap">` + mapJSON + `</script>`
-	return strings.Replace(page, "<!-- importmap -->", tag, 1)
+	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }
 
 // Relative specifiers in the static, side-effect and dynamic imports that the
