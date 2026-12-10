@@ -46,7 +46,7 @@ type styleCompiler interface {
 // the tailwind plugin.
 //
 // It returns what the user should know of the build that did not stop it.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) (warnings []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, cdn, lockID string, plugins []string) (warnings []string, err error) {
 	c = &cachedCompiler{c: c}
 	made, entries, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
@@ -64,15 +64,24 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, err
 	}
-	own, err := writeModules(outDir, cdn, &made.Production)
+	packages, prefix, loaderPrefix := &made.Production, cdn, cdn
+	if pkgDir != "" {
+		dir, hosted, err := hostPackages(outDir, pkgDir, &made.Production)
+		if err != nil {
+			return nil, err
+		}
+		// The loader resolves its prefix against its own URL, below udone's files.
+		packages, prefix, loaderPrefix = hosted, "./"+dir, "./"+strings.TrimPrefix(dir, udone+"/")
+	}
+	own, err := writeModules(outDir, loaderPrefix, packages)
 	if err != nil {
 		return nil, err
 	}
-	head, err := made.Production.Head(cdn, own.url, "production")
+	head, err := packages.Head(prefix, own.url, "production")
 	if err != nil {
 		return nil, err
 	}
-	head += preloads(cdn, scripts, &made.Production, own)
+	head += preloads(prefix, scripts, packages, own)
 	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
 		return nil, err
 	}

@@ -384,7 +384,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		warnings, err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins)
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cfg.cdn, lockID, declared.Udone.Plugins)
 		if err != nil {
 			return err
 		}

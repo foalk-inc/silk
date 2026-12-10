@@ -480,6 +480,6 @@ func TestClearOut_OtherVolume(t *testing.T) {
 
 // build is Build for a test that looks at the output and not the warnings.
 func build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) error {
-	_, err := Build(ctx, c, styles, appDir, outDir, cdn, lockID, plugins)
+	_, err := Build(ctx, c, styles, appDir, outDir, "", cdn, lockID, plugins)
 	return err
 }

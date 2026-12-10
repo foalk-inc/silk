@@ -91,7 +91,7 @@ func exportNames(pkgDir string, requires map[string]map[string]string, file stri
 	if _, ok := requires[file]; !ok {
 		return nil, nil // an ES module; its names are its own business
 	}
-	source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(unversioned(file))))
+	source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(TreePath(file))))
 	if err != nil {
 		return nil, err
 	}
@@ -133,9 +133,9 @@ func exportNames(pkgDir string, requires map[string]map[string]string, file stri
 	return names, nil
 }
 
-// unversioned is the path in the unpacked tree of a file written as
+// TreePath is the path in the unpacked tree of a file written as
 // "name@version/path".
-func unversioned(file string) string {
+func TreePath(file string) string {
 	at := strings.Index(file[1:], "@") + 1 // a scope starts with @ too
 	slash := strings.Index(file[at:], "/") + at
 	return file[:at] + file[slash:]
