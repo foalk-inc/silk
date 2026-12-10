@@ -93,12 +93,16 @@ export default function GettingStarted() {
 
       <h2>Types in your editor</h2>
       <p>
-        With <code>-cache</code>, udone keeps a <code>.udone</code> directory in the app: links to
-        the packages and their types in the cache, and a <code>tsconfig.json</code> that points
-        bare imports at them. Make your own <code>tsconfig.json</code> extend{" "}
-        <code>./.udone/tsconfig.json</code>, and an editor that ships TypeScript, such as VS Code,
-        finds every type with no <code>node_modules</code>. The directory stays out of git; after a
-        clone, running udone makes it again.
+        With <code>-cache</code>, udone keeps a <code>.udone</code> directory in the app, with
+        links to the packages and their types in the cache, and writes the app's{" "}
+        <code>tsconfig.json</code>, which points bare imports at them. An editor that ships
+        TypeScript, such as VS Code, then finds every type with no <code>node_modules</code>.
+      </p>
+      <p>
+        You never edit <code>tsconfig.json</code>: put TypeScript options in{" "}
+        <code>package.json</code>, under <code>"udone": {"{"} "compilerOptions": ... {"}"}</code>,
+        and udone writes them into it. <code>tsconfig.json</code> need not be committed; after a
+        clone, running udone writes it again.
       </p>
     </>
   );

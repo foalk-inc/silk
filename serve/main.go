@@ -21,10 +21,10 @@
 // With the preact-compat plugin, code written for React runs on Preact instead:
 // react and react-dom resolve to preact/compat, and no CommonJS is involved.
 //
-// With -cache, install, update, tidy, new and dev also keep .udone in the app
-// (see package editor): links to the unpacked packages and their types, and a
-// tsconfig.json for the app's own to extend, so that an editor's TypeScript
-// finds them without node_modules.
+// With -cache, install, update, tidy, new and dev also keep .udone in the app,
+// with links to the unpacked packages and their types, and write the app's
+// tsconfig.json from package.json (see package editor), so that an editor's
+// TypeScript finds them without node_modules.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
@@ -222,7 +222,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		var pkgDir string
 		if cacheDir != "" {
 			pkgDir = treeDir(cacheDir, lockID)
-			if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared); err != nil {
+			if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared, log); err != nil {
 				return err
 			}
 		}
@@ -237,7 +237,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 
 	pkgDir := treeDir(cacheDir, lockID)
-	if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared); err != nil {
+	if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared, log); err != nil {
 		return err
 	}
 	made, err := importmap.Make(ctx, development, production, appDir, pkgDir, packages, declared.Udone.Plugins)
@@ -319,7 +319,7 @@ func framework(m npm.Manifest) (string, error) {
 
 // forEditor unpacks the packages and their types into the cache, and lets the
 // editor of appDir find them (see package editor).
-func forEditor(ctx context.Context, client *npm.Client, cacheDir, appDir, lockID string, packages []npm.Package, declared npm.Manifest) error {
+func forEditor(ctx context.Context, client *npm.Client, cacheDir, appDir, lockID string, packages []npm.Package, declared npm.Manifest, log *slog.Logger) error {
 	name, err := framework(declared)
 	if err != nil {
 		return err
@@ -331,7 +331,14 @@ func forEditor(ctx context.Context, client *npm.Client, cacheDir, appDir, lockID
 	if err := client.FetchTypes(ctx, cacheDir, typesDir, packages); err != nil {
 		return err
 	}
-	return editor.Write(appDir, editor.Config{Packages: pkgDir, Types: typesDir, Framework: name})
+	err = editor.Write(appDir, editor.Config{
+		Packages: pkgDir, Types: typesDir, Framework: name, CompilerOptions: declared.Udone.CompilerOptions,
+	})
+	if errors.Is(err, editor.ErrNotWritten) {
+		log.Warn("editor: "+err.Error(), "hint", "remove it to let udone write it from package.json")
+		return nil
+	}
+	return err
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

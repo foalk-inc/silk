@@ -76,23 +76,26 @@ React is published as CommonJS only, which a browser cannot load as a module. Wi
 
 ## Editors
 
-TypeScript in your editor needs to find the packages and their types, which usually live in `node_modules`. With `-cache`, `install`, `update`, `tidy`, `new` and `dev` keep a `.udone` directory in the app instead:
+TypeScript in your editor needs to find the packages and their types, which usually live in `node_modules`. With `-cache`, `install`, `update`, `tidy`, `new` and `dev` instead keep a `.udone` directory in the app, and write the app's `tsconfig.json`:
 
-- `packages` and `types`: links to the packages and the packages of types (`@types/...`) unpacked in the cache, for the current `js.lock`. Nothing is copied.
-- `tsconfig.json`: maps bare imports onto those links, and sets JSX for the framework.
-- `.gitignore`: keeps the directory out of git. After a clone, running udone makes it again.
+- `.udone/packages` and `.udone/types`: links to the packages and the packages of types (`@types/...`) unpacked in the cache, for the current `js.lock`. Nothing is copied. `.udone` ignores itself in git.
+- `tsconfig.json`: maps bare imports onto those links, and sets JSX for the framework. udone writes it whole, every time, so the templates and examples keep it out of git; after a clone, running udone writes it again.
 
-The app's own `tsconfig.json` extends it; `new` writes one, and so do the examples:
+An editor that ships TypeScript, such as VS Code, then needs nothing else.
+
+TypeScript options go in `package.json`, not in `tsconfig.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
 
 ```json
 {
-  "extends": "./.udone/tsconfig.json",
-  "compilerOptions": { "strict": true },
-  "include": ["src"]
+  "udone": {
+    "compilerOptions": { "noUnusedLocals": true, "paths": { "@/*": ["./src/*"] } }
+  }
 }
 ```
 
-An editor that ships TypeScript, such as VS Code, then needs nothing else. Packages without types of their own need their `@types` package in `devDependencies`; the React template declares `@types/react` and `@types/react-dom`. Of two versions of one `@types` package in the lock, the editor sees the newest. On Windows, making the links needs Developer Mode.
+A `tsconfig.json` that udone did not write is left alone, with a warning; remove it to let udone write one. udone itself never reads `tsconfig.json`: imports resolve through `js.lock` and the import map.
+
+Packages without types of their own need their `@types` package in `devDependencies`; the React template declares `@types/react` and `@types/react-dom`. Of two versions of one `@types` package in the lock, the editor sees the newest. On Windows, making the links needs Developer Mode.
 
 ## Testing
 

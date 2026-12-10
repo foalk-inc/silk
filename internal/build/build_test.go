@@ -53,6 +53,7 @@ func TestBuild(t *testing.T) {
 		"package.json":          `{}`,
 		"js.lock":               testLock,
 		".gitignore":            "dist",
+		"tsconfig.json":         `{}`, // for the editor only
 		"favicon.svg":           "<svg/>",
 		"src/main.tsx":          `import { hello } from "greet"; import Counter from "./parts/Counter.tsx"; console.log(hello, Counter);`,
 		"src/parts/Counter.tsx": `export default function Counter() { return <p>1</p>; }`,

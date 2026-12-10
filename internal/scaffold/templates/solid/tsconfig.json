@@ -1,7 +1,0 @@
-{
-  "extends": "./.udone/tsconfig.json",
-  "compilerOptions": {
-    "strict": true
-  },
-  "include": ["src"]
-}
