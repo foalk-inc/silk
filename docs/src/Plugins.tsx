@@ -52,8 +52,8 @@ export default function Plugins() {
         <code>commonjs</code> beside it.
       </p>
 
-      <h2 data-since="0.3.0">react-refresh</h2>
-      <p data-since="0.3.0">
+      <h2 data-since="0.4.0">react-refresh</h2>
+      <p data-since="0.4.0">
         Keeps React state across edits in <code>dev</code>, as React Fast Refresh does. The
         development build of each module registers its components with the runtime of the{" "}
         <code>react-refresh</code> package, which <code>tidy</code> adds to{" "}
@@ -62,7 +62,7 @@ export default function Plugins() {
         machine, and <code>build</code> leaves it out. <code>react</code>{" "}
         must be declared, and the runtime is CommonJS, so <code>commonjs</code> is needed too.
       </p>
-      <p data-since="0.3.0">
+      <p data-since="0.4.0">
         udone finds components without Babel, so it knows less than Babel would. A component is a
         top-level function, or a <code>const</code> set to a function, <code>memo</code> or{" "}
         <code>forwardRef</code>, whose name starts with a capital letter. A module is updated in
