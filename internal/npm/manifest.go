@@ -10,6 +10,9 @@ import (
 type Manifest struct {
 	Dependencies    map[string]string `json:"dependencies"`
 	DevDependencies map[string]string `json:"devDependencies"`
+	Udone           struct {
+		Plugins []string `json:"plugins"` // sorted by ParseManifest
+	} `json:"udone"`
 }
 
 // ParseManifest reads package.json content.
@@ -18,6 +21,7 @@ func ParseManifest(content []byte) (Manifest, error) {
 	if err := json.Unmarshal(content, &m); err != nil {
 		return m, fmt.Errorf("package.json: %w", err)
 	}
+	slices.Sort(m.Udone.Plugins)
 	return m, nil
 }
 

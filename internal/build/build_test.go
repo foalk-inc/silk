@@ -98,11 +98,14 @@ func TestBuild_CommonJS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	made := &importmap.Record{
-		Lock: importmap.LockID([]byte(testLock)),
+		Lock:    importmap.LockID([]byte(testLock)),
+		Plugins: []string{importmap.CommonJSPlugin},
 		Production: importmap.Map{
 			Imports:   map[string]string{"old": "old@1.0.0/index.js"},
-			Integrity: map[string]string{},
+			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x"},
 			CommonJS:  []string{"old"},
+			Requires:  map[string]map[string]string{"old@1.0.0/index.js": {}},
+			Exports:   map[string][]string{"old@1.0.0/index.js": {"hello"}},
 		},
 	}
 	app := apptest.App(t, map[string]string{
@@ -111,23 +114,21 @@ func TestBuild_CommonJS(t *testing.T) {
 	})
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
-	pkgDir := apptest.App(t, map[string]string{
-		"old/package.json": `{"name":"old","main":"index.js"}`,
-		"old/index.js":     `exports.hello = process.env.NODE_ENV;`,
-	})
 	out := filepath.Join(app, "dist")
 
-	err = Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", made.Lock, func(context.Context) (string, error) {
-		return pkgDir, nil
-	})
+	err = Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", made.Lock, made.Plugins)
 
 	require.NoError(t, err)
-	converted, err := os.ReadFile(filepath.Join(out, "@udone", "esm", "old.js"))
+	loader, err := os.ReadFile(filepath.Join(out, "@udone", "cjs.js"))
 	require.NoError(t, err)
-	assert.Contains(t, string(converted), `"production"`, "packages must see the production environment")
+	assert.Contains(t, string(loader), `"prefix":"https://cdn.test/npm/"`, "the files load from the CDN as published")
+	assert.Contains(t, string(loader), `"nodeEnv":"production"`, "packages must see the production environment")
+	wrapper, err := os.ReadFile(filepath.Join(out, "@udone", "cjs", "old.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(wrapper), `export { _0 as hello };`)
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `"old":"./@udone/esm/old.js"`)
+	assert.Contains(t, string(page), `"old":"./@udone/cjs/old.js"`)
 }
 
 func TestBuild_DevelopmentOnlyRecord(t *testing.T) {
@@ -150,14 +151,16 @@ func TestBuild_Record(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	tests := map[string]struct {
-		main   string
-		lock   string
-		remove bool
-		want   string
+		main    string
+		lock    string
+		plugins []string
+		remove  bool
+		want    string
 	}{
 		"missing":         {main: `import "greet";`, lock: testLock, remove: true, want: "js.importmap.json is missing"},
 		"from other lock": {main: `import "greet";`, lock: `{"version":"5","x":1}`, want: "another js.lock"},
 		"not covering":    {main: `import "greet"; import "other";`, lock: testLock, want: "does not cover other"},
+		"other plugins":   {main: `import "greet";`, lock: testLock, plugins: []string{"commonjs"}, want: "with other plugins"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -166,7 +169,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), nil)
+			err := Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), tt.plugins)
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")
