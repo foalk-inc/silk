@@ -73,15 +73,14 @@ func TestBuild(t *testing.T) {
 		}
 		return err
 	}))
-	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/parts/Counter.js", "src/style.css", "vendor/vendor.css"}, built)
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/style.css", "vendor/vendor.css"}, built,
+		"the app's modules are bundled into the entry's file")
 
 	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
 	require.NoError(t, err)
-	assert.Contains(t, string(main), `from"./parts/Counter.js"`, "the output must be minified")
-	assert.Contains(t, string(main), `from"greet"`, "package imports stay bare for the import map")
-	counter, err := os.ReadFile(filepath.Join(out, "src", "parts", "Counter.js"))
-	require.NoError(t, err)
-	assert.NotContains(t, string(counter), "import.meta.hot", "production code has no hot module code")
+	assert.Contains(t, string(main), `from"greet"`, "package imports stay bare for the import map, and the output is minified")
+	assert.NotContains(t, string(main), "Counter.js", "the app's own modules are in the file")
+	assert.NotContains(t, string(main), "import.meta.hot", "production code has no hot module code")
 	style, err := os.ReadFile(filepath.Join(out, "src", "style.css"))
 	require.NoError(t, err)
 	assert.Equal(t, "p{color:red}\n", string(style))
@@ -94,7 +93,6 @@ func TestBuild(t *testing.T) {
 	assert.Equal(t, `<link rel="stylesheet" href="./src/style.css" />`+
 		`<script type="importmap">{"imports":{"@solidjs/web":"https://cdn.test/npm/@solidjs/web@2.0.5/dist/web.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},`+
 		`"integrity":{"https://cdn.test/npm/greet@1.0.0/index.js":"sha384-x"}}</script>`+
-		`<link rel="modulepreload" href="./src/parts/Counter.js">`+
 		`<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`+
 		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
 }
@@ -115,16 +113,13 @@ func TestBuild_Languages(t *testing.T) {
 
 	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
 	require.NoError(t, err)
-	assert.Contains(t, string(main), `from"./util.js"`)
-	assert.Contains(t, string(main), `from"./Card.js"`)
-	assert.Contains(t, string(main), `import"./plain.js"`)
 	assert.NotContains(t, string(main), "number", "types must be stripped")
-	card, err := os.ReadFile(filepath.Join(out, "src", "Card.js"))
-	require.NoError(t, err)
-	assert.Contains(t, string(card), `from"@solidjs/web"`, "JSX must be compiled by Solid")
+	assert.Contains(t, string(main), `from"@solidjs/web"`, "JSX must be compiled by Solid")
+	assert.Contains(t, string(main), `console.log("plain")`, "plain JavaScript is bundled too")
+	assert.NotRegexp(t, `["']\.\.?/`, string(main), "no module is left to import")
 	plain, err := os.ReadFile(filepath.Join(out, "src", "plain.js"))
 	require.NoError(t, err)
-	assert.Equal(t, `console.log("plain");`, string(plain), "plain JavaScript is copied as it is")
+	assert.Equal(t, `console.log("plain");`, string(plain), "plain JavaScript is copied as it is, for a URL may name it")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `src="./src/main.js"`)
@@ -134,12 +129,10 @@ func TestBuild_Preload(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
-		"index.html":     testPage,
-		"src/main.tsx":   `import "./a.ts"; import "./plain.js"; import "greet"; import("./Lazy.tsx");`,
-		"src/a.ts":       `import "./deep/b.jsx"; export const a = 1;`,
-		"src/deep/b.jsx": `export const b = 1;`,
-		"src/plain.js":   `export const plain = 1;`,
-		"src/Lazy.tsx":   `export const lazy = 1;`,
+		"index.html":   testPage,
+		"src/main.tsx": `import "./a.ts"; import "greet"; import("./Lazy.tsx");`,
+		"src/a.ts":     `export const a = 1;`,
+		"src/Lazy.tsx": `export const lazy = 1;`,
 	})
 	out := filepath.Join(app, "dist")
 
@@ -147,11 +140,162 @@ func TestBuild_Preload(t *testing.T) {
 
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	for _, want := range []string{"./src/a.js", "./src/deep/b.js", "./src/plain.js"} {
-		assert.Contains(t, string(page), `<link rel="modulepreload" href="`+want+`">`)
+	assert.Contains(t, string(page), `<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`)
+	assert.NotContains(t, string(page), `modulepreload" href="./`, "the entry's file, which holds the app, is the page's own script")
+}
+
+// The page's entries share modules, which must run once, so they are
+// bundled together, and each entry's file loads that.
+func TestBuild_Entries(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html": `<!-- importmap --><script type="module" src="/src/a.tsx"></script>` +
+			`<script type="module" src="/src/b/b.ts"></script>`,
+		"src/a.tsx":     `import { count } from "./shared.ts"; console.log("a", count()); await new Promise(() => {});`,
+		"src/b/b.ts":    `import { count } from "../shared.ts"; console.log("b", count());`,
+		"src/shared.ts": `let n = 0; export const count = () => ++n;`,
+	})
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+
+	joined, err := os.ReadFile(filepath.Join(out, "@udone", "app.js"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(joined), "++"), "the shared module is there once")
+	assert.Less(t, strings.Index(string(joined), `"a"`), strings.Index(string(joined), `"b"`), "the entries run in the page's order")
+	assert.Equal(t, 2, strings.Count(string(joined), ".catch(reportError)"),
+		"each entry starts as its script would, though the one before awaits forever")
+	a, err := os.ReadFile(filepath.Join(out, "src", "a.js"))
+	require.NoError(t, err)
+	assert.Equal(t, `import "../@udone/app.js";`, string(a))
+	b, err := os.ReadFile(filepath.Join(out, "src", "b", "b.js"))
+	require.NoError(t, err)
+	assert.Equal(t, `import "../../@udone/app.js";`, string(b))
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(page), `<link rel="modulepreload" href="./@udone/app.js">`)
+	assert.Contains(t, string(page), `<script type="module" src="./src/a.js"></script><script type="module" src="./src/b/b.js"></script>`)
+}
+
+func TestBuild_Modules(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		files   map[string]string // besides index.html, below src
+		want    []string          // in src/main.js
+		wantNot []string
+		wantErr string
+	}{
+		"circular imports": {
+			files: map[string]string{
+				"main.tsx": `import { even } from "./even.ts"; console.log(even(4));`,
+				"even.ts":  `import { odd } from "./odd.ts"; export function even(n: number): boolean { return n === 0 || odd(n - 1); }`,
+				"odd.ts":   `import { even } from "./even.ts"; export function odd(n: number): boolean { return n !== 0 && even(n - 1); }`,
+			},
+			want:    []string{"===0", "!==0"},
+			wantNot: []string{"even.", "odd."},
+		},
+		"import()": {
+			files: map[string]string{
+				"main.tsx": `const { lazy } = await import("./Lazy.tsx"); console.log(lazy);`,
+				"Lazy.tsx": `export const lazy = "lazy module";`,
+			},
+			want:    []string{`"lazy module"`},
+			wantNot: []string{"Lazy."},
+		},
+		"other files": {
+			files: map[string]string{
+				"main.tsx":       `import "./parts/Part.tsx"; import data from "./main.json" with { type: "json" }; console.log(data);`,
+				"main.json":      `{}`,
+				"parts/p.json":   `[]`,
+				"parts/Part.tsx": `import data from "./p.json" with { type: "json" }; console.log(data);`,
+			},
+			want: []string{`from"./main.json"with{type:"json"}`, `from"./parts/p.json"with{type:"json"}`},
+		},
+		"import.meta.url": {
+			files: map[string]string{
+				"main.tsx":      `import { logo } from "./parts/logo.ts"; console.log(logo, import.meta.url);`,
+				"parts/logo.ts": `export const logo = new URL("./logo.svg", import.meta.url).href;`,
+			},
+			want: []string{`new URL("./main.js",import.meta.url)`, `new URL("./parts/logo.js",import.meta.url)`},
+		},
+		"modules without import or export": {
+			files: map[string]string{
+				"main.tsx":      `import "./vendor/umd.js"; import("./side.js");`,
+				"vendor/umd.js": `(function (root, f) { if (typeof module === "object" && module.exports) module.exports = f(); else root.Lib = f(); })(globalThis, () => 1);`,
+				"side.js":       `console.log("side", this);`,
+			},
+			// Modules, as the browser runs them: module is a global, and this
+			// is undefined.
+			want:    []string{`typeof module=="object"`, `console.log("side",void 0)`},
+			wantNot: []string{"exports:{}"},
+		},
+		"import.meta.resolve": {
+			files: map[string]string{
+				"main.tsx":       `import { data, pkg } from "./parts/where.ts"; console.log(data, pkg);`,
+				"parts/where.ts": `export const data = import.meta.resolve("./x.json"); export const pkg = import.meta.resolve("greet");`,
+			},
+			// Against the module's own URL, but for a bare specifier, which
+			// the import map resolves.
+			want:    []string{`new URL("./parts/where.js",import.meta.url)`, `import.meta.resolve(`},
+			wantNot: []string{`import.meta.resolve("./x.json")`},
+		},
+		"file names that are not ASCII": {
+			files: map[string]string{
+				"main.tsx": `import "./部品/a.ts"; import data from "./データ.json" with { type: "json" }; console.log(data);`,
+				"部品/a.ts":  `console.log(import.meta.url);`,
+				"データ.json": `{}`,
+			},
+			want: []string{`new URL("./部品/a.js",import.meta.url)`, `from"./データ.json"with{type:"json"}`},
+		},
+		"import.meta.url in a string": {
+			files: map[string]string{"main.tsx": `console.log("import.meta.url", import.meta.url);`},
+			want:  []string{`"import.meta.url"`, `new URL("./main.js",import.meta.url)`},
+		},
+		"package": {
+			files: map[string]string{"main.tsx": `export { hello } from "greet";`},
+			want:  []string{`from"greet"`},
+		},
+		"without the extension": {
+			files:   map[string]string{"main.tsx": `import "./a";`, "a.ts": ``},
+			wantErr: `src/main.tsx imports "./a", which a browser cannot load; add "ts-resolve"`,
+		},
+		"missing file": {
+			files:   map[string]string{"main.tsx": `import "./gone.ts";`},
+			wantErr: `"./gone.ts"`,
+		},
+		"outside the app": {
+			files:   map[string]string{"main.tsx": `import "../../x.ts";`},
+			wantErr: `"../../x.ts"`,
+		},
 	}
-	assert.NotContains(t, string(page), "Lazy", "a module only an import() reaches loads when it is wanted")
-	assert.NotContains(t, string(page), `modulepreload" href="./src/main.js"`, "the entry is the page's own script")
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"index.html": testPage}
+			for name, content := range tt.files {
+				files["src/"+name] = content
+			}
+			app := testBuildApp(t, files)
+			out := filepath.Join(app, "dist")
+
+			err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
+			require.NoError(t, err)
+			for _, want := range tt.want {
+				assert.Contains(t, string(main), want)
+			}
+			for _, not := range tt.wantNot {
+				assert.NotContains(t, string(main), not)
+			}
+		})
+	}
 }
 
 func TestBuild_SameOutput(t *testing.T) {
@@ -159,14 +303,13 @@ func TestBuild_SameOutput(t *testing.T) {
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":   testPage,
-		"src/main.tsx": `import "./a.ts"; import "./a.jsx"; import "greet";`,
-		"src/a.ts":     `export const a = 1;`,
-		"src/a.jsx":    `export const a = 2;`,
+		"src/main.tsx": `import "greet";`,
+		"src/main.js":  `console.log("plain");`,
 	})
 
 	err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
 
-	assert.ErrorContains(t, err, "both build to src/a.js")
+	assert.ErrorContains(t, err, "both build to src/main.js")
 }
 
 func TestBuild_CommonJS(t *testing.T) {
@@ -316,37 +459,4 @@ func TestClearOut_OtherVolume(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.DirExists(t, out)
-}
-
-func TestRelativeImports(t *testing.T) {
-	tests := map[string]struct {
-		code    string
-		want    string
-		wantErr string
-	}{
-		"parent":         {code: `export { b } from "../b.tsx";`, want: `export { b } from "../b.js";`},
-		"tsx":            {code: `import "./c.tsx";`, want: `import "./c.js";`},
-		"ts":             {code: `import "./c.ts";`, want: `import "./c.js";`},
-		"jsx":            {code: `import "./c.jsx";`, want: `import "./c.js";`},
-		"js":             {code: `import "./c.js";`, want: `import "./c.js";`},
-		"dynamic":        {code: `import("./d.ts")`, want: `import("./d.js")`},
-		"minified":       {code: `import o from"./A.tsx";import"./c.ts";export{b}from"../b.js";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
-		"other file":     {code: `import "./e.css";`, want: `import "./e.css";`},
-		"package":        {code: `import "solid-js/web";`, want: `import "solid-js/web";`},
-		"string literal": {code: `const s = "./f";`, want: `const s = "./f";`},
-		"extensionless":  {code: `import A from "./A";`, wantErr: `imports "./A" without its file name`},
-		"directory":      {code: `import A from "./parts/";`, wantErr: `imports "./parts/" without its file name`},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			got, err := relativeImports(tt.code)
-
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, string(got))
-		})
-	}
 }

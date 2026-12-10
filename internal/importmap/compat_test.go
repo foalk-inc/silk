@@ -8,6 +8,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -36,30 +37,38 @@ func TestMake_Compat(t *testing.T) {
 	app, pkgDir := bundlerApp(t)
 	c := jsx.Compiler{ImportSource: "react"}
 
-	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, compat.TSPlugin})
+	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, tailwind.Plugin, compat.TSPlugin})
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"greet": "greet@1.0.0/index.js"}, made.Imports, "an alias is not a package, and what a style sheet imports is not either")
 }
 
-func TestMake_CompatMissing(t *testing.T) {
-	tests := map[string]struct {
-		plugins []string
-		want    string
-	}{
-		"no resolution": {plugins: []string{compat.CSSPlugin}, want: compat.TSPlugin},
-		"no CSS import": {plugins: []string{compat.TSPlugin}, want: compat.CSSPlugin},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			app, pkgDir := bundlerApp(t)
-			c := jsx.Compiler{ImportSource: "react"}
+// All the plugins an app needs are named at once, with the field that turns
+// them on.
+func TestMake_NeedPlugins(t *testing.T) {
+	app, pkgDir := bundlerApp(t)
+	c := jsx.Compiler{ImportSource: "react"}
 
-			_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, tt.plugins)
+	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{CommonJSPlugin})
 
-			assert.ErrorContains(t, err, tt.want)
-		})
-	}
+	require.Error(t, err)
+	assert.Equal(t, `the app needs plugins it does not have on:
+  css-import     src/main.ts imports "./style.css", to import a style sheet from a module: import "./index.css"
+  tailwind       src/style.css uses Tailwind, to compile Tailwind CSS 4
+  ts-resolve     src/main.ts imports "@/lib/a", to import as TypeScript resolves: without extensions, of folders, and through tsconfig.json paths
+Turn them on in package.json:
+  "udone": { "plugins": ["commonjs", "css-import", "tailwind", "ts-resolve"] }
+What each one does: https://docs.udone.dev/plugins`, err.Error())
+}
+
+func TestMake_UnknownPlugin(t *testing.T) {
+	app, pkgDir := bundlerApp(t)
+	c := jsx.Compiler{ImportSource: "react"}
+
+	_, err := Make(t.Context(), c, c, app, pkgDir, nil, []string{"tailwindcss"})
+
+	assert.ErrorContains(t, err, `unknown plugin "tailwindcss" in udone.plugins; the plugins are:`)
+	assert.ErrorContains(t, err, "\n  tailwind       compile Tailwind CSS 4")
 }
 
 // A package's style sheet is not a module, with the plugins or without.
@@ -70,7 +79,7 @@ func TestMake_PackageStyleSheet(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte(`import "greet/style.css";`), 0o644))
 	c := jsx.Compiler{ImportSource: "react"}
 
-	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin})
+	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, tailwind.Plugin, compat.TSPlugin})
 
 	assert.ErrorContains(t, err, "a .css file of a package")
 }

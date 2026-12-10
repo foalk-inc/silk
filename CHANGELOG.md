@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 - `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
 - `css-import` plugin: your app's modules may `import "./index.css"`.
+- `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
 
 An import of a style sheet or of JSON that a browser cannot load is now an error, where it used to build into a blank page.
 
@@ -21,6 +22,10 @@ An import of a style sheet or of JSON that a browser cannot load is now an error
 
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
+
+### Changed
+
+- `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
 
 ## [v0.3.0] - 2026-12-10
 

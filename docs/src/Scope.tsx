@@ -115,7 +115,7 @@ export default function Scope() {
   return (
     <>
       <p>
-        udone serves your app without bundling it. This page lists what it changes on the way to the
+        udone serves packages without bundling them. This page lists what it changes on the way to the
         browser, and what it leaves alone on purpose.
       </p>
 

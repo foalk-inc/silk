@@ -81,7 +81,6 @@ function Tasks() {
         : <p className="empty">Nothing here.</p>}
       <footer>
         <span>{left} left</span>
-        <span>no bundle</span>
       </footer>
     </main>
   );
