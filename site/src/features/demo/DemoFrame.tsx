@@ -29,6 +29,7 @@ export default function DemoFrame(props: { children?: JSX.Element }) {
         />
         <p class="demo-caption">
           {current().note}. <a href={`/demo/${current().id}/`}>Open it</a> ·{" "}
+          <a href={`https://play.udone.dev/?template=${current().id}`}>Open in Playground</a> ·{" "}
           <a href={`${source}/${current().id}`}>Source</a>
         </p>
       </div>
