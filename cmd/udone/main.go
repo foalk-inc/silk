@@ -307,6 +307,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := build.Build(ctx, production, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
 			return err
 		}
+		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
+		if err != nil {
+			return err
+		}
+		warn(record.Production.Slow)
 		fmt.Printf("built %s\n", outDir)
 		return nil
 	case "dev":
@@ -345,7 +350,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	report(recordPath, changed)
+	warn(made.Slow)
 	return nil
+}
+
+// warn tells the user what in the app makes its page slow.
+func warn(slow []importmap.Slow) {
+	for _, s := range slow {
+		fmt.Fprintf(os.Stderr, "warning: %s\n", s)
+	}
 }
 
 type compiler interface {

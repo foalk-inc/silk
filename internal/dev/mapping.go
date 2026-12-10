@@ -109,6 +109,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 		}
 	}
 	missing = append(missing, m.made.Stale(app)...)
+	missing = append(missing, m.made.Mended(app)...)
 	if len(missing) == 0 {
 		return false, nil
 	}
@@ -136,5 +137,14 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	}
 	m.made = *made
 	m.log.Info("import map updated", "for", strings.Join(missing, ", "), "took", time.Since(start).Round(time.Millisecond))
+	m.warn()
 	return true, nil
+}
+
+// warn logs what in the record makes the page slow. The caller holds mu, or
+// is the only user of m.
+func (m *mapping) warn() {
+	for _, slow := range m.made.Slow {
+		m.log.Warn("slow import: " + slow.String())
+	}
 }

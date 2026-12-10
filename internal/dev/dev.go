@@ -64,8 +64,10 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	if err := imports.load(); err != nil {
 		return err
 	}
-	if _, err := imports.refresh(ctx); err != nil {
+	if updated, err := imports.refresh(ctx); err != nil {
 		return err
+	} else if !updated {
+		imports.warn() // refresh warns about a record it makes
 	}
 	prefix, local := o.CDN, false
 	if o.PkgDir != "" {

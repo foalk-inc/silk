@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -52,6 +53,9 @@ type Map struct {
 	// Barrels are the specifiers whose package entry only re-exports, each
 	// with the wrapper the import map points it at instead.
 	Barrels map[string]Barrel `json:"barrels,omitempty"`
+	// Slow are the barrels the page loads whole nonetheless, which dev, tidy
+	// and build warn about.
+	Slow []Slow `json:"slow,omitempty"`
 	// Process reports whether a package file the browser loads as a module
 	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
@@ -200,8 +204,8 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		entry  string
 	}
 	var mu sync.Mutex
-	barrels := map[string]found{} // by specifier; a nil barrel loads as it is
-	fromPackages := map[string]bool{}
+	barrels := map[string]found{}       // by specifier; a nil barrel loads as it is
+	fromPackages := map[string]string{} // by specifier, a package that imports it
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   starts,
 		AbsWorkingDir: pkgDir,
@@ -231,7 +235,10 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				mu.Lock()
 				defer mu.Unlock()
 				if rel, err := filepath.Rel(pkgDir, args.Importer); err == nil && filepath.IsLocal(rel) {
-					fromPackages[args.Path] = true
+					// The first by name, since esbuild resolves in any order.
+					if by := PackageName(filepath.ToSlash(rel)); fromPackages[args.Path] == "" || by < fromPackages[args.Path] {
+						fromPackages[args.Path] = by
+					}
 					return api.OnResolveResult{}, nil
 				}
 				if args.Kind != api.ResolveJSImportStatement || slices.Contains(published, args.Path) {
@@ -267,7 +274,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	// that specifier as published.
 	var shared []string
 	for specifier, f := range barrels {
-		if f.barrel != nil && fromPackages[specifier] {
+		if f.barrel != nil && fromPackages[specifier] != "" {
 			shared = append(shared, specifier)
 		}
 	}
@@ -424,6 +431,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	slices.Sort(made.CommonJS)
+	if made.Slow, err = slow(pkgDir, app, fromPackages, slices.Collect(maps.Keys(meta.Inputs)), conditions, define); err != nil {
+		return nil, err
+	}
 	if production {
 		roots := make([]string, len(starts))
 		for i, entry := range starts {
@@ -505,6 +515,8 @@ type App struct {
 	// with import * as, export * from or import(), or an import WalkApp
 	// could not read.
 	Names map[string][]string
+	// Whole names, by specifier, a module that uses it as a whole.
+	Whole map[string]string
 	// Static lists, sorted, the modules, relative to the app, that the entries
 	// reach through static imports, the entries not included.
 	Static []string
@@ -553,7 +565,8 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	for i, entry := range entries {
 		roots[i] = metaName(appDir, entry)
 	}
-	app := &App{Imports: found, Names: importedNames(result.OutputFiles, found)}
+	app := &App{Imports: found}
+	app.Names, app.Whole = importedNames(result.OutputFiles, found)
 	for file := range meta.static(roots) {
 		if !slices.Contains(roots, file) {
 			app.Static = append(app.Static, file)
