@@ -82,6 +82,13 @@ jobs:
         run: |
           go run ./bench/worktree -udone "$RUNNER_TEMP/udone" -wasm "$WASM" \
             -n "$RUNS" -many-runs "$MANY_RUNS" -json "$RUNNER_TEMP/worktrees.json"
+      - name: Production build, against Vite
+        env:
+          BUILDS: ${{ inputs.runs && '10' || '2' }}
+          LOADS: ${{ inputs.runs && '40' || '2' }}
+        run: |
+          go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -builds "$BUILDS" -n "$LOADS" \
+            -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build.json"
       - name: Page load of a build
         env:
           PAGE_RUNS: ${{ inputs.runs && '40' || '2' }}
