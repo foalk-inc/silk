@@ -1,25 +1,28 @@
 /* The same style sheet in each demo: the three apps differ only in their
-   framework. The colors are udone.dev's: porcelain white, or indigo ink in
-   the dark, with each framework's own color as the accent. */
+   framework. The colors are udone.dev's: black on white, or white on black in
+   the dark, with dashi gold only as a highlight. */
 :root {
   color-scheme: light dark;
-  --bg: #fcfcfa;
+  --bg: #ffffff;
   --panel: #ffffff;
-  --line: #e6e8e4;
-  --text: #1d2330;
-  --dim: #6b7384;
-  --accent: var(--brand, #2c5aa0);
-  --on-accent: #fff;
-  --shadow: 0 24px 60px -36px rgb(29 35 48 / 0.35);
+  --line: #e7e7e7;
+  --text: #111111;
+  --dim: #666666;
+  --accent: #111111;
+  --highlight: #f7d777;
+  --on-accent: #ffffff;
+  --shadow: 0 24px 60px -36px rgb(0 0 0 / 0.35);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f141c;
-    --panel: #19202b;
-    --line: #253041;
-    --text: #eef2f8;
-    --dim: #9aa4b6;
+    --bg: #0a0a0a;
+    --panel: #161616;
+    --line: #262626;
+    --text: #f2f2f2;
+    --dim: #a3a3a3;
+    --accent: #f2f2f2;
+    --on-accent: #111111;
     --shadow: 0 30px 80px -35px rgb(0 0 0 / 0.8);
   }
 }
@@ -30,7 +33,7 @@ body {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(40rem 24rem at 80% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    radial-gradient(40rem 24rem at 80% -10%, color-mix(in srgb, var(--highlight) 22%, transparent), transparent 70%),
     var(--bg);
   color: var(--text);
 }
@@ -48,9 +51,8 @@ body {
   font-size: 0.75rem;
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--text);
+  border: 1px solid var(--highlight);
 }
 .sub { margin: 0.35rem 0 1.25rem; color: var(--dim); font-size: 0.875rem; }
 form { display: flex; gap: 0.5rem; }
