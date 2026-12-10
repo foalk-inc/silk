@@ -2,7 +2,7 @@ import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
 import { worktrees, type Single } from "./worktrees.data.ts";
 
-const reproduce = `go build -o udone ./serve
+const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/worktree -udone ./udone -wasm udone-solid.wasm -n 15 -json report.json`;
 
 const names: Record<string, string> = {
@@ -10,6 +10,7 @@ const names: Record<string, string> = {
   "vite+npm": "Vite, npm",
   "vite+pnpm": "Vite, pnpm",
   "vite+bun": "Vite, Bun",
+  "vite+deno": "Vite, Deno",
 };
 
 function seconds(ms: number): string {
@@ -37,7 +38,7 @@ export default function Worktrees() {
       <p>
         Reference numbers, not a precise measurement. What a new git worktree costs before its page shows: <code>git worktree add</code>, the
         install, the dev server, and the first content in a browser. The app is the same React
-        counter, committed with its lockfile, in udone and in Vite 8 under npm, pnpm and Bun.
+        counter, committed with its lockfile, in udone and in Vite 8 under npm, pnpm, Bun and Deno.
         Tables show the median of {worktrees.single[0]?.runs} runs; <em>cold</em> means the tool's
         cache is empty, <em>warm</em> that another worktree has filled it.
       </p>
@@ -140,10 +141,8 @@ export default function Worktrees() {
         </li>
         <li>
           The real npm registry and jsDelivr, so a cold cache depends on the network of the day.
-          Totals vary from run to run by 20% to 60% (the spread column is the standard deviation
-          over the mean), so read the ratios as roughly 2× to 4×, not as exact. An earlier pass of 7
-          runs on the same machine had warm Vite with pnpm and Bun at 3.3 and 3.7 s against 1.7 s
-          for udone.
+          Totals vary from run to run (the spread column is the standard deviation over the
+          mean), so read the ratios as approximate.
         </li>
         <li>
           React with no Tailwind. A cold udone cache fills while the server runs, so its server

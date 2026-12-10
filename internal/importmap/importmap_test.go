@@ -78,22 +78,44 @@ func TestWrite(t *testing.T) {
 	assert.Equal(t, *made, got)
 }
 
-func TestMake_UnloadableRelativeImport(t *testing.T) {
+// Bundlers try extensions and index files, browsers do not: what a package
+// writes is redirected to the file esbuild found.
+func TestMake_RelativeImportAsABundlerReadsIt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	p, _ := npmtest.Package(t, "bare", "1.0.0", map[string]string{
 		"package.json": `{"name":"bare","version":"1.0.0","type":"module","main":"index.js"}`,
-		"index.js":     `export * from "./util";`, // no extension: a browser cannot load it
+		"index.js":     `export * from "./util"; export * from "./lib"; export * from "./same.js";`,
 		"util.js":      `export const x = 1;`,
+		"lib/index.js": `export const y = 2;`,
+		"same.js":      `export const z = 3;`,
 	})
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { x } from "bare"; console.log(x);`})
 
-	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
-	assert.ErrorContains(t, err, "cannot load as written")
+	require.NoError(t, err)
+	want := map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js", "bare@1.0.0/lib": "bare@1.0.0/lib/index.js"}
+	assert.Equal(t, want, made.Redirects, "only what a browser would not find")
+	assert.Equal(t, want, made.Production.Redirects)
+	assert.Contains(t, made.Integrity, "bare@1.0.0/util.js", "the hash is the real file's")
+}
+
+func TestMap_Head_Redirects(t *testing.T) {
+	made := importmap.Map{
+		Imports:   map[string]string{"bare": "bare@1.0.0/index.js"},
+		Integrity: map[string]string{"bare@1.0.0/util.js": "sha384-u"},
+		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
+	}
+
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
+	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util.js":"sha384-u"`)
 }
 
 func TestMake_Entry(t *testing.T) {

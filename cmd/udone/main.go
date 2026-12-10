@@ -1,36 +1,43 @@
-// Command serve is udone's experimental dev server: resolve and fetch npm packages without
-// Node or node_modules, then serve every module unbundled with an import map.
+// Command udone builds React, Preact and Solid apps without Node.js: it
+// resolves and fetches npm packages without node_modules, then serves every
+// module unbundled with an import map.
 //
-//	serve [flags] dev       use js.lock exactly; never write it
-//	serve [flags] install   lock what is missing, keep locked versions
-//	serve [flags] update    resolve everything again
-//	serve [flags] tidy      match package.json to the imports, then install
-//	serve [flags] build     write static files to -out; never write the lock
-//	serve [flags] new DIR   write the app of -template into DIR, then tidy it
+//	udone new [flags] DIR   write the app of -template into DIR, then tidy it
+//	udone dev [flags] [DIR] serve the app; use js.lock exactly, never write it
+//	udone build [flags] [DIR]  write static files to -out; never write the lock
+//	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
+//	udone update [flags] [DIR] resolve everything again
+//	udone version           print the version
 //
-// The cache only makes dev faster: when -cache holds the locked packages they
-// are served locally, otherwise the browser loads them from -cdn. install also
-// records js.importmap.json so that dev needs no package files. When the app
+// DIR is the app, the current directory by default. Flags come before it.
+//
+// The cache, in the user's cache directory unless -cache or UDONE_CACHE says
+// otherwise, only makes things faster: dev serves the locked packages it holds
+// locally, and the browser loads the rest from -cdn. tidy and update also
+// record js.importmap.json, so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
 // The framework is the one package.json declares: Solid (solid-js) is
-// compiled by the Solid compiler, React (react) and Preact (preact) by esbuild's
-// automatic JSX transform. CommonJS packages, such as React, need the
-// commonjs plugin in package.json ("udone": {"plugins": ["commonjs"]}): a
-// loader then runs their files in the browser as published.
-// With the preact-compat plugin, code written for React runs on Preact instead:
-// react and react-dom resolve to preact/compat, and no CommonJS is involved.
+// compiled by the Solid compiler, built into this binary as WASM, React
+// (react) and Preact (preact) by esbuild's automatic JSX transform. CommonJS
+// packages, such as React, need the commonjs plugin in package.json
+// ("udone": {"plugins": ["commonjs"]}): a loader then runs their files in the
+// browser as published. With the preact-compat plugin, code written for React
+// runs on Preact instead: react and react-dom resolve to preact/compat, and no
+// CommonJS is involved.
 //
 // Limits for now: one version per package name, polling file watcher, default
-// registry only; a change to package.json needs install and a dev restart.
+// registry only; a change to package.json needs tidy and a dev restart.
 // Only Solid has HMR; for React and Preact, an edit reloads the page.
 package main
 
 import (
 	"context"
+	"embed"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -53,60 +60,149 @@ import (
 	"github.com/foalk-inc/udone/internal/wasm"
 )
 
+// The release build sets these with -ldflags -X.
+var (
+	version = "dev"
+	date    = ""
+)
+
+// The release build puts udone-solid.wasm in embed/ (see embed/README.md).
+//
+//go:embed embed
+var embedded embed.FS
+
+const usage = `udone builds React, Preact and Solid apps without Node.js.
+
+Usage:
+  udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
+  udone dev [flags] [DIR]    serve the app for development
+  udone build [flags] [DIR]  write static files for production
+  udone tidy [flags] [DIR]   match package.json and js.lock to the imports
+  udone update [flags] [DIR] resolve every package again
+  udone version              print the version
+
+DIR is the app, the current directory by default. Flags come before it.
+Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
+`
+
+var commands = []string{"new", "dev", "build", "tidy", "update"}
+
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
+	verbose                                             bool
 }
 
 func main() {
-	var cfg config
-	flag.StringVar(&cfg.wasm, "wasm", "", "path to udone-solid.wasm")
-	flag.StringVar(&cfg.app, "app", "examples/solid", "application directory")
-	flag.StringVar(&cfg.cache, "cache", "", "cache directory (global, outside the app); optional for dev")
-	flag.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
-	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
-	flag.StringVar(&cfg.out, "out", "", "build output directory (default <app>/dist)")
-	flag.StringVar(&cfg.template, "template", "react", "the app new writes: "+strings.Join(scaffold.Templates(), ", "))
-	flag.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
-	verbose := flag.Bool("v", false, "also log every request and fetched package")
-	flag.Parse()
-	cfg.command = flag.Arg(0)
-	if cfg.command == "new" {
-		cfg.app = flag.Arg(1)
+	os.Exit(cli(os.Args[1:]))
+}
+
+// cli runs the command in args and returns the exit code.
+func cli(args []string) int {
+	cfg, err := parse(args, os.Stderr)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
 	}
-	if err := cfg.check(); err != nil {
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 2
+	}
+	switch cfg.command {
+	case "help":
+		fmt.Print(usage)
+		return 0
+	case "version":
+		fmt.Println(versionLine())
+		return 0
 	}
 
 	level := slog.LevelInfo
-	if *verbose {
+	if cfg.verbose {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, cfg, log)
-	stop()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "serve:", err)
-		os.Exit(1)
+	defer stop()
+	if err := run(ctx, cfg, log); err != nil {
+		fmt.Fprintln(os.Stderr, "udone:", err)
+		return 1
 	}
+	return 0
 }
 
-func (c config) check() error {
-	if c.wasm == "" {
-		return errors.New("-wasm is required")
+func versionLine() string {
+	if date == "" {
+		return "udone " + version
 	}
-	if !slices.Contains([]string{"dev", "install", "update", "tidy", "build", "new"}, c.command) {
-		return errors.New("usage: serve [flags] dev|install|update|tidy|build|new DIR")
+	return fmt.Sprintf("udone %s (%s)", version, date)
+}
+
+// parse reads the command, its flags and the app directory from args.
+func parse(args []string, stderr io.Writer) (config, error) {
+	if len(args) == 0 {
+		return config{}, errors.New(strings.TrimRight(usage, "\n"))
 	}
-	if c.command == "new" && c.app == "" {
-		return errors.New("usage: serve [flags] new DIR")
+	cfg := config{command: args[0]}
+	switch cfg.command {
+	case "help", "-h", "-help", "--help":
+		return config{command: "help"}, nil
+	case "version", "-version", "--version":
+		return config{command: "version"}, nil
 	}
-	if c.command != "dev" && c.command != "build" && c.cache == "" {
-		return errors.New("-cache is required for " + c.command)
+	if !slices.Contains(commands, cfg.command) {
+		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage, "\n"))
 	}
-	return nil
+
+	cacheDefault := os.Getenv("UDONE_CACHE")
+	if cacheDefault == "" {
+		if dir, err := os.UserCacheDir(); err == nil {
+			cacheDefault = filepath.Join(dir, "udone")
+		}
+	}
+	set := flag.NewFlagSet("udone "+cfg.command, flag.ContinueOnError)
+	set.SetOutput(stderr)
+	set.StringVar(&cfg.wasm, "wasm", os.Getenv("UDONE_WASM"), "udone-solid.wasm to use in place of the built-in one")
+	set.StringVar(&cfg.cache, "cache", cacheDefault, "cache directory, outside the app")
+	set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
+	set.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
+	set.BoolVar(&cfg.verbose, "v", false, "also log every request and fetched package")
+	switch cfg.command {
+	case "dev":
+		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
+	case "build":
+		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
+	case "new":
+		set.StringVar(&cfg.template, "template", "react", "the app to write: "+strings.Join(scaffold.Templates(), ", "))
+	}
+	if err := set.Parse(args[1:]); err != nil {
+		return config{}, err
+	}
+	if set.NArg() > 1 {
+		return config{}, fmt.Errorf("udone %s: one directory at most, and flags before it", cfg.command)
+	}
+	cfg.app = set.Arg(0)
+	if cfg.app == "" {
+		if cfg.command == "new" {
+			return config{}, errors.New("usage: udone new [flags] DIR")
+		}
+		cfg.app = "."
+	}
+	if cfg.cache == "" {
+		return config{}, errors.New("no cache directory: set -cache or UDONE_CACHE")
+	}
+	return cfg, nil
+}
+
+// solidCompiler is the WASM -wasm names, or else the one built in.
+func solidCompiler(path string) ([]byte, error) {
+	if path != "" {
+		return os.ReadFile(path)
+	}
+	binary, err := embedded.ReadFile("embed/udone-solid.wasm")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errors.New("this udone was built without udone-solid.wasm: pass -wasm or set UDONE_WASM")
+	}
+	return binary, err
 }
 
 func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
@@ -122,18 +218,19 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		cfg.command = "tidy" // adds what the app imports, at the newest versions
 		defer func() {
 			if err == nil {
-				fmt.Printf("next: serve -app %s dev\n", cfg.app)
+				fmt.Printf("next: cd %s && udone dev\n", cfg.app)
 			}
 		}()
 	}
-	var cacheDir, wazeroDir string // empty: dev without a cache
-	if cfg.cache != "" {
-		if cacheDir, err = filepath.Abs(cfg.cache); err != nil {
-			return err
-		}
-		wazeroDir = filepath.Join(cacheDir, "wazero")
+	cacheDir, err := filepath.Abs(cfg.cache)
+	if err != nil {
+		return err
 	}
-	h, err := wasm.New(ctx, cfg.wasm, wazeroDir, log)
+	binary, err := solidCompiler(cfg.wasm)
+	if err != nil {
+		return err
+	}
+	h, err := wasm.New(ctx, binary, filepath.Join(cacheDir, "wazero"), log)
 	if err != nil {
 		return err
 	}
@@ -213,10 +310,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		fmt.Printf("built %s\n", outDir)
 		return nil
 	case "dev":
-		var pkgDir string
-		if cacheDir != "" {
-			pkgDir = treeDir(cacheDir, lockID)
-		}
+		pkgDir := treeDir(cacheDir, lockID)
 		ln, err := net.Listen("tcp", cfg.addr)
 		if err != nil {
 			return err

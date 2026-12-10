@@ -1,6 +1,6 @@
 name: Sites
 
-# Builds udone.dev (site/, with the examples as demos under /demo/) and
+# Builds udone.dev (site/, with the apps in demos/ under /demo/) and
 # docs.udone.dev (docs/) with udone itself, and deploys each as a Cloudflare
 # Worker with static assets, configured in cloudflare/. The first deploy
 # creates the Workers and their custom domains.
@@ -16,8 +16,9 @@ on:
     paths:
       - site/**
       - docs/**
-      - examples/**
-      - serve/**
+      - demos/**
+      - cmd/**
+      - install/**
       - internal/**
       - go.mod
       - go.sum
@@ -57,19 +58,23 @@ jobs:
             target
           key: cargo-${{ runner.os }}-1.95-${{ hashFiles('Cargo.lock') }}
       - run: rustup toolchain install 1.95 --profile minimal --target wasm32-wasip1
-      - name: Build the WASM
-        run: cargo +1.95 build --locked --release --target wasm32-wasip1
+      - name: Build udone
+        run: |
+          cargo +1.95 build --locked --release --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
+          go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       # Each app is a udone app: build reads its js.lock and js.importmap.json,
       # and the pages load packages from the CDN.
       - name: Build the site, the demos and the docs
         run: |
-          go build -o "$RUNNER_TEMP/serve" ./serve
-          udone() { "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm "$@"; }
-          udone -app site build
+          udone() { "$RUNNER_TEMP/udone" "$@"; }
+          udone build site
           for demo in solid react preact; do
-            udone -app "examples/$demo" -out "site/dist/demo/$demo" build
+            udone build -out "site/dist/demo/$demo" "demos/$demo"
           done
-          udone -app docs build
+          udone build docs
+          # The installers: curl -fsSL https://udone.dev/install.sh | sh
+          cp install/install.sh install/install.ps1 site/dist/
       # The deploy steps run wrangler, which runs on Node: this is Cloudflare's
       # upload tool on the CI runner, not part of udone or of the sites.
       - name: Deploy udone.dev

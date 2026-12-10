@@ -19,7 +19,11 @@ var shared = sync.OnceValues(func() (*wasm.Helper, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wasm.New(context.Background(), wasmPath(root), cacheDir(root), slog.New(slog.DiscardHandler))
+	binary, err := os.ReadFile(wasmPath(root))
+	if err != nil {
+		return nil, err
+	}
+	return wasm.New(context.Background(), binary, cacheDir(root), slog.New(slog.DiscardHandler))
 })
 
 // Helper is the compiled WASM, shared by the tests of one package. It is left

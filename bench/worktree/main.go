@@ -1,12 +1,12 @@
 // Command worktree measures what a new git worktree costs before its page
 // shows in the browser: the time from "git worktree add" to the first content
 // in dev, and the disk and files it adds, with udone and with Vite under npm,
-// pnpm and Bun.
+// pnpm, Bun and Deno.
 //
 // The Vite app is bench/worktree/vite-react, the udone app examples/react: the
 // same Counter. Every tool starts from files in git, lockfile included.
 //
-//	go build -o udone.exe ./serve
+//	go build -o udone.exe ./cmd/udone
 //	go run ./bench/worktree -udone udone.exe -wasm target/wasm32-wasip1/release/udone-solid.wasm
 package main
 
@@ -38,7 +38,7 @@ import (
 
 func main() {
 	root := flag.String("root", ".", "the udone repository")
-	bin := flag.String("udone", "", "the udone command (go build ./serve)")
+	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
 	wasm := flag.String("wasm", "", "udone-solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "runs per tool and cache state")
@@ -88,7 +88,7 @@ func tools() []tool {
 			name: "udone", fixture: "examples/react",
 			files: []string{"package.json", "js.lock", "js.importmap.json", "index.html", "src/main.tsx", "src/Counter.tsx", "src/style.css"},
 			dev: func(c config, dir, addr, cache string) *exec.Cmd {
-				return exec.Command(c.bin, "-wasm", c.wasm, "-app", dir, "-cache", cache, "-addr", addr, "dev")
+				return exec.Command(c.bin, "dev", "-wasm", c.wasm, "-cache", cache, "-addr", addr, dir)
 			},
 			env: func(string) []string { return nil },
 		},
@@ -106,6 +106,11 @@ func tools() []tool {
 			name: "vite+bun", fixture: "bench/worktree/vite-react", files: append([]string{"bun.lock"}, viteFiles...),
 			install: []string{"bun", "install", "--frozen-lockfile", "--ignore-scripts"}, dev: vite,
 			env: func(cache string) []string { return []string{"BUN_INSTALL_CACHE_DIR=" + cache} },
+		},
+		{
+			name: "vite+deno", fixture: "bench/worktree/vite-react", files: append([]string{"deno.lock"}, viteFiles...),
+			install: []string{"deno", "install", "--frozen"}, dev: vite,
+			env: func(cache string) []string { return []string{"DENO_DIR=" + cache} },
 		},
 	}
 }
@@ -156,7 +161,7 @@ type report struct {
 }
 
 func run(ctx context.Context, cfg config, only, jsonPath string) error {
-	work, err := os.MkdirTemp(filepath.Dir(os.TempDir()), "udone-worktree-*")
+	work, err := os.MkdirTemp("", "udone-worktree-*")
 	if err != nil {
 		return err
 	}
@@ -510,7 +515,7 @@ func output(ctx context.Context, dir, name string, args ...string) (string, erro
 
 func versions(ctx context.Context) []string {
 	var out []string
-	for _, c := range [][]string{{"node", "--version"}, {"npm", "--version"}, {"pnpm", "--version"}, {"bun", "--version"}, {"git", "--version"}} {
+	for _, c := range [][]string{{"node", "--version"}, {"npm", "--version"}, {"pnpm", "--version"}, {"bun", "--version"}, {"deno", "--version"}, {"git", "--version"}} {
 		v, err := output(ctx, ".", c[0], c[1:]...)
 		if err != nil {
 			v = errors.Unwrap(err).Error()

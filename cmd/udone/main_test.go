@@ -1,7 +1,10 @@
 package main
 
 import (
+	"io"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
@@ -56,4 +59,57 @@ func TestCompilerFor(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestParse(t *testing.T) {
+	t.Setenv("UDONE_CACHE", "/cache")
+	t.Setenv("UDONE_WASM", "")
+	tests := map[string]struct {
+		args    []string
+		want    config
+		wantErr string
+	}{
+		"no command":   {args: nil, wantErr: "Usage:"},
+		"help":         {args: []string{"--help"}, want: config{command: "help"}},
+		"version":      {args: []string{"version"}, want: config{command: "version"}},
+		"version flag": {args: []string{"-version"}, want: config{command: "version"}},
+		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
+		"dev here": {
+			args: []string{"dev"},
+			want: config{command: "dev", app: ".", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", addr: "127.0.0.1:5199", minAge: 24 * time.Hour},
+		},
+		"dev with flags and a directory": {
+			args: []string{"dev", "-addr", ":3000", "-cache", "/c", "my-app"},
+			want: config{command: "dev", app: "my-app", cache: "/c", cdn: "https://cdn.jsdelivr.net/npm/", addr: ":3000", minAge: 24 * time.Hour},
+		},
+		"new": {
+			args: []string{"new", "-template", "solid", "my-app"},
+			want: config{command: "new", app: "my-app", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", template: "solid", minAge: 24 * time.Hour},
+		},
+		"new without a directory":  {args: []string{"new"}, wantErr: "usage: udone new"},
+		"flag after the directory": {args: []string{"build", "my-app", "-out", "x"}, wantErr: "flags before it"},
+		"flag of another command":  {args: []string{"build", "-addr", ":1"}, wantErr: "-addr"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := parse(tt.args, io.Discard)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSolidCompiler_Flag(t *testing.T) {
+	path := t.TempDir() + "/udone-solid.wasm"
+	assert.NoError(t, os.WriteFile(path, []byte("wasm"), 0o644))
+
+	got, err := solidCompiler(path)
+
+	assert.NoError(t, err)
+	assert.Equal(t, []byte("wasm"), got)
 }

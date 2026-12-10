@@ -3,7 +3,7 @@ package wasm_test
 import (
 	"context"
 	"log/slog"
-	"path/filepath"
+	"os"
 	"testing"
 	"time"
 
@@ -77,7 +77,9 @@ func TestHelper_Close(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	path, cache := wasmtest.Paths(t)
-	h, err := wasm.New(ctx, path, cache, slog.New(slog.DiscardHandler))
+	binary, err := os.ReadFile(path)
+	require.NoError(t, err)
+	h, err := wasm.New(ctx, binary, cache, slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	_, err = h.Compile(ctx, "a.tsx", []byte(`export const a = 1;`))
 	require.NoError(t, err)
@@ -88,8 +90,8 @@ func TestHelper_Close(t *testing.T) {
 	assert.Error(t, err, "a closed helper must refuse work")
 }
 
-func TestNew_MissingFile(t *testing.T) {
-	_, err := wasm.New(t.Context(), filepath.Join(t.TempDir(), "nope.wasm"), "", slog.New(slog.DiscardHandler))
+func TestNew_NotWasm(t *testing.T) {
+	_, err := wasm.New(t.Context(), []byte("not wasm"), "", slog.New(slog.DiscardHandler))
 
-	assert.ErrorContains(t, err, "read wasm")
+	assert.ErrorContains(t, err, "compile wasm")
 }

@@ -9,7 +9,7 @@
 //
 // Make the build with its packages below this server:
 //
-//	udone -app site -cache C -cdn https://127.0.0.1:8443/npm/ -out /tmp/dist build
+//	udone build -cache C -cdn https://127.0.0.1:8443/npm/ -out /tmp/dist site
 //	go run ./bench/pageload -dist /tmp/dist -tree C/trees/<lock id>
 package main
 

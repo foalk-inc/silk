@@ -1,14 +1,15 @@
 import CodeBlock from "./components/CodeBlock.tsx";
 import StatusNote from "./components/StatusNote.tsx";
 
-const build = `git clone https://github.com/foalk-inc/udone.git
-cd udone
-rustup toolchain install 1.95 --target wasm32-wasip1
-cargo +1.95 build --release --target wasm32-wasip1`;
+const install = `curl -fsSL https://udone.dev/install.sh | sh`;
 
-const run = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm dev`;
+const installWindows = `irm https://udone.dev/install.ps1 | iex`;
 
-const app = `examples/solid/
+const start = `udone new my-app
+cd my-app
+udone dev`;
+
+const app = `my-app/
 ├── index.html          <!-- importmap --> marks where the import map goes
 ├── package.json        dependencies
 ├── js.lock             locked versions
@@ -19,58 +20,57 @@ const app = `examples/solid/
     ├── Label.tsx
     └── style.css`;
 
-const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -cache ../udone-cache -template react new ../my-app
-go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app ../my-app -cache ../udone-cache dev`;
-
 export default function GettingStarted() {
   return (
     <>
       <StatusNote>
-        There is no <code>udone</code> command yet. You run the prototype from a checkout of the
-        repository.
+        udone is a preview: commands, flags and file formats may still change between 0.x releases.
+        A change that breaks them raises the minor version.
       </StatusNote>
 
-      <h2>Requirements</h2>
-      <p>To run the prototype you build it from source, which needs:</p>
-      <ul>
-        <li>Go 1.26.1 or later</li>
-        <li>
-          Rust 1.95 or later with the <code>wasm32-wasip1</code> target, to build the compiler
-          and resolver as WASM
-        </li>
-      </ul>
+      <h2>Install</h2>
+      <p>On macOS and Linux:</p>
+      <CodeBlock code={install} label="Shell command" />
+      <p>On Windows, in PowerShell:</p>
+      <CodeBlock code={installWindows} label="PowerShell command" />
       <p>
-        Apps you build need neither: no Node.js, no Deno, no Bun, and no{" "}
-        <code>node_modules</code>.
+        The installer downloads the binary for your system from the{" "}
+        <a href="https://github.com/foalk-inc/udone/releases">GitHub release</a>, checks it against
+        the release's <code>SHA256SUMS</code>, and puts it in{" "}
+        <code>~/.udone/bin</code>, adding that to your <code>PATH</code>. With <code>gh</code>{" "}
+        installed it also verifies where the binary was built. Set <code>UDONE_VERSION</code>{" "}
+        to install a given version, such as <code>0.1.0</code>.
+      </p>
+      <p>
+        udone is one binary with the Solid compiler built in. Apps need nothing else: no Node.js, no
+        Deno, no Bun, and no <code>node_modules</code>.
       </p>
 
-      <h2>Build the WASM</h2>
-      <CodeBlock code={build} label="Shell commands" />
+      <h2>Start an app</h2>
+      <CodeBlock code={start} label="Shell commands" />
       <p>
-        On Windows without the MSVC Build Tools, you can build with MinGW <code>gcc</code> and
-        the GNU toolchain (<code>1.95-x86_64-pc-windows-gnu</code>).
-      </p>
-
-      <h2>Run the sample app</h2>
-      <CodeBlock code={run} label="Shell command" />
-      <p>
-        Open <code>http://127.0.0.1:5199/</code>. Edits under <code>examples/solid/src</code>{" "}
-        apply as you save. With no cache, the browser loads Solid from jsDelivr and checks each
-        file against its hash.
+        <code>new</code> writes an app from a template (<code>-template react</code>, the default,
+        {" "}
+        <code>preact</code> or <code>solid</code>) and runs <code>tidy</code>{" "}
+        on it, which declares what <code>src</code> imports at the newest versions and writes{" "}
+        <code>js.lock</code> and <code>js.importmap.json</code>. Open{" "}
+        <code>http://127.0.0.1:5199/</code>; edits under <code>src</code> apply as you save.{" "}
+        <code>udone build</code> writes the app as static files to <code>dist</code>.
       </p>
 
       <h2>React and Preact</h2>
       <p>
         The framework is the one <code>package.json</code> declares: <code>solid-js</code>,{" "}
-        <code>react</code> or <code>preact</code>. Solid TSX goes through the Solid compiler;
-        React and Preact TSX through esbuild's automatic JSX transform. Try them with{" "}
-        <code>-app examples/react</code> or <code>-app examples/preact</code>.
+        <code>react</code> or{" "}
+        <code>preact</code>. Solid TSX goes through the Solid compiler; React and Preact TSX through
+        esbuild's automatic JSX transform.
       </p>
       <p>
         React is published as CommonJS only. Turn on the <code>commonjs</code> plugin in{" "}
-        <code>package.json</code> and a small loader runs React's files in the browser as they
-        are published, checked against their hashes; nothing is converted. Or turn on{" "}
-        <code>preact-compat</code> instead, and code written for React runs on Preact. See{" "}
+        <code>package.json</code>{" "}
+        and a small loader runs React's files in the browser as they are published, checked against
+        their hashes; nothing is converted. Or turn on <code>preact-compat</code>{" "}
+        instead, and code written for React runs on Preact. See{" "}
         <a href="/plugins">Plugins</a>. For React and Preact an edit reloads the page: there is no
         Fast Refresh yet.
       </p>
@@ -80,19 +80,9 @@ export default function GettingStarted() {
       <p>
         The entry point is the module <code>index.html</code> loads, here{" "}
         <code>src/main.tsx</code>; it may be <code>.ts</code>, <code>.jsx</code> or <code>.js</code>
-        too. In <code>index.html</code>, refer to your
-        files from the app root, as in <code>/src/main.tsx</code>; <code>build</code> makes these
-        URLs relative.
+        too. In <code>index.html</code>, refer to your files from the app root, as in{" "}
+        <code>/src/main.tsx</code>; <code>build</code> makes these URLs relative.
       </p>
-
-      <h2>Start your own app</h2>
-      <p>
-        <code>new</code> writes an app from a template (<code>-template react</code>, the
-        default, <code>preact</code> or <code>solid</code>) and runs <code>tidy</code> on it, which
-        declares what <code>src</code> imports at the newest versions and writes{" "}
-        <code>js.lock</code> and <code>js.importmap.json</code>. Then start <code>dev</code>:
-      </p>
-      <CodeBlock code={ownApp} label="Shell commands" />
     </>
   );
 }

@@ -1,67 +1,92 @@
 import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
-import StatusNote from "./components/StatusNote.tsx";
 
-const usage = `go run ./serve -wasm <udone-solid.wasm> [flags] dev|install|update|tidy|build|new DIR`;
+const usage = `udone new [flags] DIR
+udone dev [flags] [DIR]
+udone build [flags] [DIR]
+udone tidy [flags] [DIR]
+udone update [flags] [DIR]
+udone version`;
 
 const commands = [
   {
     name: "new DIR",
-    body: "Writes an app from the template -template names into DIR, which must be missing or empty, then runs tidy on it: the packages its files import are declared at their newest versions, locked and recorded. Needs -cache.",
+    body:
+      "Writes an app from the template -template names into DIR, which must be missing or empty, then runs tidy on it: the packages its files import are declared at their newest versions, locked and recorded.",
   },
   {
     name: "dev",
-    body: "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
-  },
-  {
-    name: "install",
-    body: "Adds what is missing to js.lock and removes what package.json no longer declares. Locked versions are kept. Fetches and verifies the packages, then writes js.lock and js.importmap.json.",
+    body:
+      "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
   },
   {
     name: "update",
-    body: "Resolves every dependency again, ignoring js.lock. The only command that raises versions you already have.",
+    body:
+      "Resolves every dependency again, ignoring js.lock. The only command that raises versions you already have.",
   },
   {
     name: "tidy",
-    body: "Makes dependencies in package.json match what src imports, then installs. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone.",
+    body:
+      "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "version",
+    body: "Prints the version and the date it was released.",
   },
   {
     name: "build",
-    body: "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js (two files that would build to the same .js are an error) and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the app's own, and the packages' with their hashes. A module only an import() reaches is left out. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+    body:
+      "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js (two files that would build to the same .js are an error) and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the app's own, and the packages' with their hashes. A module only an import() reaches is left out. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
 ] as const;
 
 const flags = [
-  { name: "-wasm", value: "path", body: "The compiled udone-solid.wasm. Required." },
-  { name: "-app", value: "dir", body: "The app directory. Default: examples/solid." },
   {
     name: "-cache",
     value: "dir",
-    body: "A cache directory, global and outside the app. Optional for dev and build, required for install, update and tidy. When it holds the locked packages, dev serves them locally.",
+    body:
+      "The cache directory, global and outside the app. Default: udone in your user cache directory, or UDONE_CACHE. It only makes things faster: when it holds the locked packages, dev serves them locally.",
   },
   {
     name: "-cdn",
     value: "url",
-    body: "Where the browser loads packages that are not cached, and every package after build. Default: https://cdn.jsdelivr.net/npm/.",
+    body:
+      "Where the browser loads packages that are not cached, and every package after build. Default: https://cdn.jsdelivr.net/npm/.",
   },
-  { name: "-addr", value: "host:port", body: "Where dev listens. Default: 127.0.0.1:5199." },
-  { name: "-out", value: "dir", body: "Where build writes. Default: <app>/dist." },
-  { name: "-template", value: "name", body: "The app new writes: react, preact or solid. Default: react." },
+  {
+    name: "-addr",
+    value: "host:port",
+    body: "dev only: where it listens. Default: 127.0.0.1:5199.",
+  },
+  { name: "-out", value: "dir", body: "build only: where it writes. Default: DIR/dist." },
+  {
+    name: "-template",
+    value: "name",
+    body: "new only: the app it writes, react, preact or solid. Default: react.",
+  },
   {
     name: "-min-age",
     value: "duration",
-    body: "Skip versions published more recently than this when choosing versions. Default: 24h. 0 turns it off.",
+    body:
+      "Skip versions published more recently than this when choosing versions. Default: 24h. 0 turns it off.",
   },
+  {
+    name: "-wasm",
+    value: "path",
+    body:
+      "A udone-solid.wasm to use in place of the one built in, or UDONE_WASM. For developing udone.",
+  },
+  { name: "-v", value: "", body: "Also log every request and fetched package." },
 ] as const;
 
 export default function Commands() {
   return (
     <>
-      <StatusNote>
-        Commands run through <code>go run ./serve</code> from a checkout until a{" "}
-        <code>udone</code> binary exists. Flags go before the command.
-      </StatusNote>
       <CodeBlock code={usage} label="Usage" />
+      <p>
+        DIR is the app, the current directory by default. Flags come after the command and before
+        DIR, as in <code>udone dev -addr :3000 my-app</code>.
+      </p>
 
       <h2>Commands</h2>
       <dl class="def-list">

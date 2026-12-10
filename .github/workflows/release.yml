@@ -1,0 +1,95 @@
+name: Release
+
+# A v* tag on a commit of main releases udone: one binary per system, with
+# the Solid compiler built in, SHA256SUMS and build provenance, as a GitHub
+# release. The installers at udone.dev download from there. See ADR 0008.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the release
+      id-token: write # the provenance signature
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The tag is on main and is a version
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$GITHUB_REF_NAME is not vMAJOR.MINOR.PATCH"; exit 1; }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release builds from nothing
+      - run: rustup toolchain install 1.95 --profile minimal --target wasm32-wasip1
+      - name: Build the Solid compiler
+        run: |
+          cargo +1.95 build --locked --release --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
+      - name: Build udone for each system
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          date="$(git show -s --format=%cs "$GITHUB_SHA")"
+          mkdir dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os="${target%/*}"; arch="${target#*/}"
+            name="udone-$os-$arch"; [ "$os" = windows ] && name="$name.exe"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$version -X main.date=$date" -o "dist/$name" ./cmd/udone
+          done
+          (cd dist && sha256sum udone-* > SHA256SUMS && cat SHA256SUMS)
+          ./dist/udone-linux-amd64 version | grep -qx "udone $version ($date)"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/udone-*
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "udone ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag
+
+  # With nothing but the public release and the installer: what a user does.
+  verify:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: install
+      - name: Install (sh)
+        if: runner.os != 'Windows'
+        env:
+          UDONE_VERSION: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sh install/install.sh
+          echo "$HOME/.udone/bin" >> "$GITHUB_PATH"
+      - name: Install (PowerShell)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          UDONE_VERSION: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./install/install.ps1
+          Add-Content $env:GITHUB_PATH (Join-Path $HOME '.udone\bin')
+      - name: Make and build an app of each kind
+        shell: bash
+        run: |
+          udone version
+          for template in react preact solid; do
+            udone new -template "$template" "$RUNNER_TEMP/app-$template"
+            udone build "$RUNNER_TEMP/app-$template"
+            test -f "$RUNNER_TEMP/app-$template/dist/index.html"
+          done

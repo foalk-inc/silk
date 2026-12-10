@@ -3,7 +3,8 @@ export default function SiteHeader() {
     <header class="site-header">
       <nav class="site-nav" aria-label="Site">
         <a class="site-logo" href="https://udone.dev/">
-          udone <span class="site-logo-sub">docs</span>
+          <img class="site-logo-image" src="/logo.svg" alt="udone" width="1299" height="484" />
+          <span class="site-logo-sub">docs</span>
         </a>
         <ul class="site-nav-links">
           <li>

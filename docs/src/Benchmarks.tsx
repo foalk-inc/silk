@@ -3,7 +3,7 @@ import CodeBlock from "./components/CodeBlock.tsx";
 import Worktrees from "./Worktrees.tsx";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
 
-const reproduce = `udone -cdn https://127.0.0.1:8443/npm/ -out dist build
+const reproduce = `udone build -cdn https://127.0.0.1:8443/npm/ -out dist site
 go run ./bench/pageload -dist dist -tree <cache>/trees/<lock id> -json report.json`;
 
 function metric(report: Report, name: string): Metric {

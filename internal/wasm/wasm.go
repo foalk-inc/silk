@@ -33,13 +33,9 @@ type Helper struct {
 	done   chan struct{} // closed when the compile instance has exited
 }
 
-// New compiles the module at wasmPath, caching the machine code in cacheDir
-// when it is not empty, and starts the compile instance. Close releases it.
-func New(ctx context.Context, wasmPath, cacheDir string, log *slog.Logger) (*Helper, error) {
-	binary, err := os.ReadFile(wasmPath)
-	if err != nil {
-		return nil, fmt.Errorf("read wasm: %w", err)
-	}
+// New compiles the module binary, caching the machine code in cacheDir when
+// it is not empty, and starts the compile instance. Close releases it.
+func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) (*Helper, error) {
 	config := wazero.NewRuntimeConfig()
 	if cacheDir != "" {
 		cache, err := wazero.NewCompilationCacheWithDir(cacheDir)

@@ -44,6 +44,11 @@ type Record struct {
 type Map struct {
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
+	// Redirects maps a path that a package's relative import names, such as
+	// x@1.0.0/util, to the file it means, x@1.0.0/util.js. Bundlers try
+	// extensions and index files; a browser loads the URL as written, so the
+	// import map sends it to the real file.
+	Redirects map[string]string `json:"redirects,omitempty"`
 	// Process reports whether a package file the browser loads as a module
 	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
@@ -118,6 +123,9 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 	}
 	for _, specifier := range r.CommonJS {
 		imports[specifier] = udone + WrapperPath(specifier)
+	}
+	for written, file := range r.Redirects {
+		imports[prefix+written] = prefix + file
 	}
 	for file, hash := range r.Integrity {
 		integrity[prefix+file] = hash
@@ -266,9 +274,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				if inPackage {
 					continue
 				}
-				name := file // relative to pkgDir, as esbuild writes it
-				if rel, err := filepath.Rel(appDir, filepath.Join(pkgDir, filepath.FromSlash(file))); err == nil {
-					name = filepath.ToSlash(rel)
+				name := file // as esbuild writes it
+				if !filepath.IsAbs(file) {
+					if rel, err := filepath.Rel(appDir, filepath.Join(pkgDir, filepath.FromSlash(file))); err == nil {
+						name = filepath.ToSlash(rel)
+					}
 				}
 				return nil, fmt.Errorf("%s imports %q, which no locked package provides", name, imp.Path)
 			}
@@ -276,9 +286,21 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				continue
 			}
 			if strings.HasPrefix(imp.Original, ".") {
-				// A browser needs the exact file name inside packages.
-				if inPackage && path.Join(path.Dir(file), imp.Original) != imp.Path {
-					return nil, fmt.Errorf("%s imports %q, which a browser cannot load as written", file, imp.Original)
+				// A browser loads the file as written, without trying
+				// extensions or index files as esbuild did.
+				if written := path.Join(path.Dir(file), imp.Original); inPackage && written != imp.Path {
+					from, err := versioned(written)
+					if err != nil {
+						return nil, err
+					}
+					to, err := versioned(imp.Path)
+					if err != nil {
+						return nil, err
+					}
+					if made.Redirects == nil {
+						made.Redirects = map[string]string{}
+					}
+					made.Redirects[from] = to
 				}
 				if isCommonJS(imp.Path) {
 					return nil, fmt.Errorf("%s imports %q, which is CommonJS: only a bare import can load it, through the %s plugin", file, imp.Original, CommonJSPlugin)
@@ -308,11 +330,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if production {
 		roots := make([]string, len(starts))
 		for i, entry := range starts {
-			rel, err := filepath.Rel(pkgDir, entry)
-			if err != nil {
-				return nil, err
-			}
-			roots[i] = filepath.ToSlash(rel)
+			roots[i] = metaName(pkgDir, entry)
 		}
 		for file := range meta.static(roots) {
 			if filepath.IsLocal(file) && !isCommonJS(file) {
@@ -347,6 +365,16 @@ type metafile struct {
 		} `json:"imports"`
 		Format string `json:"format"`
 	} `json:"inputs"`
+}
+
+// metaName is the name esbuild's metafile gives file when it runs in dir:
+// relative to dir, or the absolute path when there is none, as for a file
+// on another Windows volume than the cache. Either way with forward slashes.
+func metaName(dir, file string) string {
+	if rel, err := filepath.Rel(dir, file); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(file)
 }
 
 // static is the set of files that roots reach through static imports, the
@@ -421,11 +449,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	}
 	roots := make([]string, len(entries))
 	for i, entry := range entries {
-		rel, err := filepath.Rel(appDir, entry)
-		if err != nil {
-			return nil, err
-		}
-		roots[i] = filepath.ToSlash(rel)
+		roots[i] = metaName(appDir, entry)
 	}
 	app := &App{Imports: found}
 	for file := range meta.static(roots) {
