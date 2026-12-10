@@ -1,8 +1,7 @@
 # Installs udone: irm https://udone.dev/install.ps1 | iex
 #
 # It downloads the Windows binary from the GitHub release, checks it against
-# the release's SHA256SUMS, and puts it in ~\.udone\bin. With gh installed, it
-# also verifies where the binary was built (gh attestation verify).
+# the release's SHA256SUMS, and puts it in ~\.udone\bin.
 #
 #   $env:UDONE_VERSION   a version such as 0.1.0 (default: the latest release)
 #   $env:UDONE_INSTALL   where to install (default: ~\.udone)
@@ -44,18 +43,11 @@ try {
   if ($actual -ne $expected.ToLower()) { throw "udone install: checksum mismatch for ${asset}: expected $expected, got $actual" }
   Write-Host 'Checksum OK'
 
-  if (Get-Command gh -ErrorAction SilentlyContinue) {
-    gh attestation verify $file --repo $repo *> $null
-    if ($LASTEXITCODE -ne 0) { throw "udone install: gh attestation verify failed for $asset; not installing" }
-    Write-Host "Build provenance verified (built by $repo's release workflow)"
-  } else {
-    Write-Host "To verify where it was built: gh attestation verify $binDir\udone.exe --repo $repo"
-  }
-
   New-Item -ItemType Directory -Force -Path $binDir | Out-Null
   $target = Join-Path $binDir 'udone.exe'
   Move-Item -Force -Path $file -Destination $target
   Write-Host "Installed $(& $target version) to $target"
+  Write-Host "To verify where it was built: gh attestation verify $target --repo $repo"
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

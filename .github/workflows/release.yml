@@ -71,7 +71,6 @@ jobs:
         if: runner.os != 'Windows'
         env:
           UDONE_VERSION: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           sh install/install.sh
           echo "$HOME/.udone/bin" >> "$GITHUB_PATH"
@@ -80,10 +79,15 @@ jobs:
         shell: pwsh
         env:
           UDONE_VERSION: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           ./install/install.ps1
           Add-Content $env:GITHUB_PATH (Join-Path $HOME '.udone\bin')
+      # The installers only check the checksum; this checks the provenance.
+      - name: Verify where it was built
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh attestation verify "$HOME/.udone/bin/udone" --repo "$GITHUB_REPOSITORY"
       - name: Make and build an app of each kind
         shell: bash
         run: |
