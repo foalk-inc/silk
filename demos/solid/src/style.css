@@ -1,0 +1,95 @@
+/* The same style sheet in each demo: the three apps differ only in their
+   framework. The colors are udone.dev's: noodle cream, or lacquer in the
+   dark, with each framework's own color as the accent. */
+:root {
+  color-scheme: light dark;
+  --bg: #fbf6ec;
+  --panel: #fffdf8;
+  --line: #e6d8bf;
+  --text: #2a1d14;
+  --dim: #8a735e;
+  --accent: var(--brand, #c96a1b);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #140d0a;
+    --panel: #241713;
+    --line: #3a2620;
+    --text: #f8ecd8;
+    --dim: #a8917a;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(40rem 24rem at 80% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+    var(--bg);
+  color: var(--text);
+}
+.board {
+  width: min(28rem, 100vw - 2rem);
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 30px 70px -35px rgb(74 35 26 / 0.45);
+}
+.board header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.board h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
+.badge {
+  font-size: 0.75rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.sub { margin: 0.35rem 0 1.25rem; color: var(--dim); font-size: 0.875rem; }
+form { display: flex; gap: 0.5rem; }
+input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+input[type="text"]:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button {
+  font: inherit;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.75rem;
+}
+form button {
+  padding: 0 1.1rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+.filters { display: flex; gap: 0.25rem; margin: 1rem 0 0.5rem; padding: 0.25rem; border-radius: 0.75rem; background: var(--bg); }
+.filters button { flex: 1; padding: 0.45rem; color: var(--dim); background: transparent; font-size: 0.875rem; }
+.filters button[aria-pressed="true"] { color: var(--text); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+ul { list-style: none; margin: 0; padding: 0; }
+li {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.7rem 0.25rem;
+  border-bottom: 1px solid var(--line);
+}
+li:last-child { border-bottom: 0; }
+li label { flex: 1; display: flex; align-items: center; gap: 0.75rem; cursor: pointer; }
+li input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+li.done span { color: var(--dim); text-decoration: line-through; }
+li .remove { padding: 0.2rem 0.5rem; color: var(--dim); background: transparent; font-size: 1.1rem; line-height: 1; }
+li .remove:hover { color: var(--text); }
+.empty { padding: 1.25rem 0; text-align: center; color: var(--dim); font-size: 0.875rem; }
+footer { margin-top: 1rem; color: var(--dim); font-size: 0.8rem; display: flex; justify-content: space-between; }

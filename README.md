@@ -31,7 +31,8 @@ Specifications are recorded as ADRs in GitHub Discussions.
 | `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `scaffold` (templates for `new`) |
 | `bench/` | Transform timing (Go) |
 | `examples/` | Small apps to try it with: `solid` (the default), `react`, `preact` |
-| `site/` | udone.dev, built with udone; the examples are its demos under `/demo/` |
+| `site/` | udone.dev, built with udone |
+| `demos/` | The same task app in React, Solid and Preact, shown live on udone.dev under `/demo/` |
 | `docs/` | docs.udone.dev, built with udone |
 
 Requirements, for developing udone itself:
