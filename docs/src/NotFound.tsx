@@ -3,8 +3,8 @@ export default function NotFound() {
     <section class="page-narrow">
       <h1>Page not found</h1>
       <p>
-        There is nothing at this address. Go to the <a href="#/">home page</a> or the{" "}
-        <a href="#/docs">docs</a>.
+        There is nothing at this address. Start from <a href="/">Getting started</a>, or go to{" "}
+        <a href="https://udone.dev/">udone.dev</a>.
       </p>
     </section>
   );

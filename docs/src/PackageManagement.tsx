@@ -1,6 +1,6 @@
 import { For } from "solid-js";
-import CodeBlock from "../../components/CodeBlock.tsx";
-import StatusNote from "../../components/StatusNote.tsx";
+import CodeBlock from "./components/CodeBlock.tsx";
+import StatusNote from "./components/StatusNote.tsx";
 
 const files = [
   {
@@ -109,7 +109,10 @@ export default function PackageManagement() {
       <StatusNote>
         <p>Known limits of the prototype:</p>
         <ul>
-          <li>ESM packages only. CommonJS packages fail in the browser.</li>
+          <li>
+            CommonJS packages need the <code>commonjs</code> plugin (see{" "}
+            <a href="/plugins">Plugins</a>); without it they are an error that names them.
+          </li>
           <li>One version per package name.</li>
           <li>The default npm registry only, without authentication.</li>
           <li>

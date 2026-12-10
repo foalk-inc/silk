@@ -404,3 +404,7 @@ h3 {
     top: var(--space-4);
   }
 }
+
+.card-links {
+  margin-top: var(--space-3);
+}

@@ -14,7 +14,7 @@ export default function DocsLayout(props: { page: DocsPage }) {
             {(page) => (
               <li>
                 <a
-                  href={`#/docs/${page.slug}`}
+                  href={`/${page.slug}`}
                   aria-current={page === props.page ? "page" : undefined}
                 >
                   {page.title}
@@ -30,7 +30,7 @@ export default function DocsLayout(props: { page: DocsPage }) {
         <Show when={next()}>
           {(page) => (
             <p class="docs-next">
-              Next: <a href={`#/docs/${page().slug}`}>{page().title}</a>
+              Next: <a href={`/${page().slug}`}>{page().title}</a>
             </p>
           )}
         </Show>

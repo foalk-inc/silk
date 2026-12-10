@@ -1,0 +1,81 @@
+name: Sites
+
+# Builds udone.dev (site/, with the examples as demos under /demo/) and
+# docs.udone.dev (docs/) with udone itself, and deploys each to its
+# Cloudflare Pages project. Both are static: Pages serves index.html for a
+# path with no file, which is how the docs' routes load.
+#
+# Needs, set up once in Cloudflare and in this repository's settings:
+#   secret   CLOUDFLARE_API_TOKEN   an API token with Cloudflare Pages: Edit only
+#   variable CLOUDFLARE_ACCOUNT_ID  the account that holds the two projects
+#   Pages projects udone-site (custom domain udone.dev) and udone-docs
+#   (custom domain docs.udone.dev), created with direct upload.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - site/**
+      - docs/**
+      - examples/**
+      - serve/**
+      - internal/**
+      - go.mod
+      - go.sum
+      - src/**
+      - .github/workflows/sites.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a newer push waits for the one running.
+concurrency:
+  group: sites
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-1.95-${{ hashFiles('Cargo.lock') }}
+      - run: rustup toolchain install 1.95 --profile minimal --target wasm32-wasip1
+      - name: Build the WASM
+        run: cargo +1.95 build --locked --release --target wasm32-wasip1
+      # Each app is a udone app: build reads its js.lock and js.importmap.json,
+      # and the pages load packages from the CDN.
+      - name: Build the site, the demos and the docs
+        run: |
+          go build -o "$RUNNER_TEMP/serve" ./serve
+          udone() { "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm "$@"; }
+          udone -app site -out "$RUNNER_TEMP/out/site" build
+          for demo in solid react preact; do
+            udone -app "examples/$demo" -out "$RUNNER_TEMP/out/site/demo/$demo" build
+          done
+          udone -app docs -out "$RUNNER_TEMP/out/docs" build
+      # The deploy steps run wrangler, which runs on Node: this is Cloudflare's
+      # upload tool on the CI runner, not part of udone or of the sites.
+      - name: Deploy udone.dev
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ${{ runner.temp }}/out/site --project-name=udone-site --branch=main
+      - name: Deploy docs.udone.dev
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ${{ runner.temp }}/out/docs --project-name=udone-docs --branch=main

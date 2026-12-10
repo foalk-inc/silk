@@ -9,9 +9,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"path"
 	"net/http"
 	"os"
-	"path"
 	"strings"
 	"time"
 
@@ -115,7 +115,16 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		}
 		module(w, code)
 	})
-	mux.HandleFunc("GET /{$}", s.page(prefix))
+	page := s.page(prefix)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// A path with no extension is a route of the app, as static hosts such
+		// as Cloudflare Pages treat it: the app reads location to show it.
+		if path.Ext(r.URL.Path) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		page(w, r)
+	})
 	mux.HandleFunc("GET /src/", s.source)
 
 	o.Log.Info("ready", "url", "http://"+ln.Addr().String()+"/")
