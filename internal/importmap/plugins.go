@@ -1,12 +1,8 @@
 package importmap
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
-	"path"
 	"slices"
 	"strings"
 
@@ -58,29 +54,4 @@ func needPlugins(plugins []string, needed map[string]string) error {
 	fmt.Fprintf(&b, "\nTurn them on in package.json:\n  \"udone\": { \"plugins\": [%s] }", strings.Join(quoted, ", "))
 	b.WriteString("\nWhat each one does: https://docs.udone.dev/plugins")
 	return fmt.Errorf("%s", b.String())
-}
-
-// tailwindSheet names the first style sheet under src that Tailwind has to
-// compile, or "". Like build, it looks at them all, since the page may link
-// one that no module imports.
-func tailwindSheet(appDir string) (string, error) {
-	var found string
-	err := fs.WalkDir(os.DirFS(appDir), "src", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || path.Ext(name) != ".css" {
-			return err
-		}
-		content, err := fs.ReadFile(os.DirFS(appDir), name)
-		if err != nil {
-			return err
-		}
-		if tailwind.Uses(content) {
-			found = name
-			return fs.SkipAll
-		}
-		return nil
-	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return "", nil // an app without src has no style sheets there
-	}
-	return found, err
 }

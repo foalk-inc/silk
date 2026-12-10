@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -49,6 +50,27 @@ var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 // Uses reports whether a style sheet is one that Tailwind has to compile.
 func Uses(css []byte) bool {
 	return needsTailwind.Match(comments.ReplaceAll(css, nil))
+}
+
+// Sheets lists the style sheets under src in app that Tailwind has to
+// compile, named from app. All of them count, since a page may link one that
+// no module imports.
+func Sheets(app fs.FS) ([]string, error) {
+	var names []string
+	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || path.Ext(name) != ".css" {
+			return err
+		}
+		content, err := fs.ReadFile(app, name)
+		if err == nil && Uses(content) {
+			names = append(names, name)
+		}
+		return err
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return names, nil // no src, or a file an editor renamed while saving
+	}
+	return names, err
 }
 
 // NotEnabled is the error for a style sheet that Tailwind has to compile in an

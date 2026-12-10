@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/stretchr/testify/assert"
@@ -164,4 +165,31 @@ func TestOpen_HashFromRecordIsChecked(t *testing.T) {
 	_, err := Open(t.Context(), Options{Pin: pin, CacheDir: t.TempDir()})
 
 	assert.ErrorContains(t, err, "not a SHA-256")
+}
+
+func TestSheets(t *testing.T) {
+	tests := map[string]struct {
+		app  fstest.MapFS
+		want []string
+	}{
+		"linked or imported, all under src": {
+			app: fstest.MapFS{
+				"src/app.css":        {Data: []byte(`@import "tailwindcss";`)},
+				"src/parts/more.css": {Data: []byte(`@reference "../app.css";`)},
+				"src/plain.css":      {Data: []byte(`p {}`)},
+				"src/main.ts":        {Data: []byte(`@import "tailwindcss";`)},
+				"other/x.css":        {Data: []byte(`@import "tailwindcss";`)},
+			},
+			want: []string{"src/app.css", "src/parts/more.css"},
+		},
+		"no src": {app: fstest.MapFS{"index.html": {}}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := Sheets(tt.app)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

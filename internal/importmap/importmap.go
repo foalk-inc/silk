@@ -328,12 +328,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	if !slices.Contains(plugins, tailwind.Plugin) {
-		sheet, err := tailwindSheet(appDir)
+		sheets, err := tailwind.Sheets(os.DirFS(appDir))
 		if err != nil {
 			return nil, err
 		}
-		if sheet != "" {
-			need(tailwind.Plugin, sheet+" uses Tailwind")
+		if len(sheets) > 0 {
+			need(tailwind.Plugin, sheets[0]+" uses Tailwind")
 		}
 	}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)

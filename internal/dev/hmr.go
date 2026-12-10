@@ -125,19 +125,13 @@ func (s *server) watch(ctx context.Context) {
 // tailwindSheets lists the style sheets under src that Tailwind compiles, as
 // the page names them.
 func (s *server) tailwindSheets() []string {
-	var ids []string
-	err := fs.WalkDir(s.app, "src", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || path.Ext(name) != ".css" {
-			return err
-		}
-		content, err := fs.ReadFile(s.app, name)
-		if err == nil && tailwind.Uses(content) {
-			ids = append(ids, "/"+name)
-		}
-		return err
-	})
+	names, err := tailwind.Sheets(s.app)
 	if err != nil {
-		s.log.Debug("tailwind", "err", err) // editors briefly rename files
+		s.log.Debug("tailwind", "err", err) // the next change tries again
+	}
+	ids := make([]string, len(names))
+	for i, name := range names {
+		ids[i] = "/" + name
 	}
 	return ids
 }
