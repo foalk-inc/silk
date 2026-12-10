@@ -92,6 +92,34 @@ h3 {
   line-height: 1.25;
 }
 
+table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: var(--space-3) 0 var(--space-4);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+thead th {
+  color: var(--text-dim);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+
 /* ---------- Layout ---------- */
 .skip-link {
   position: absolute;
