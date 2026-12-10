@@ -22,6 +22,7 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 
 ### Changed
 
+- `dev` looks at the file a notification names at once instead of 5 ms later: an edit to a style sheet shows in 6 ms instead of 12, as soon as with Vite.
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
 
