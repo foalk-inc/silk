@@ -117,12 +117,9 @@ func withoutForwarders(made *importmap.Map, bodies map[string][]byte) *importmap
 		}
 		return file
 	}
-	hosted := &importmap.Map{
-		Imports: maps.Clone(made.Imports), Integrity: map[string]string{},
-		Redirects: made.Redirects, Barrels: made.Barrels, Slow: made.Slow, Process: made.Process,
-		CommonJS: made.CommonJS, Requires: map[string]map[string]string{}, Exports: map[string][]string{},
-		Preload: made.Preload,
-	}
+	hosted := *made
+	hosted.Imports, hosted.Integrity = maps.Clone(made.Imports), map[string]string{}
+	hosted.Requires, hosted.Exports, hosted.Fetch = map[string]map[string]string{}, map[string][]string{}, nil
 	for file, hash := range made.Integrity {
 		if _, ok := to[file]; !ok {
 			hosted.Integrity[file] = hash
@@ -149,7 +146,7 @@ func withoutForwarders(made *importmap.Map, bodies map[string][]byte) *importmap
 			hosted.Fetch = append(hosted.Fetch, file)
 		}
 	}
-	return hosted
+	return &hosted
 }
 
 // isScript reports whether a package file is JavaScript, which hostPackages
@@ -254,7 +251,7 @@ return new Function("module", "exports", "require", "process", `+string(quoted)+
 // strict reports whether JavaScript source starts with a "use strict"
 // directive, after any comments.
 func strict(source []byte) bool {
-	s := strings.TrimPrefix(string(source), "\xef\xbb\xbf") // a byte order mark
+	s := string(source)
 	for {
 		s = strings.TrimLeft(s, " \t\r\n")
 		switch {
@@ -281,11 +278,4 @@ func strict(source []byte) bool {
 func integrity(content []byte) string {
 	sum := sha512.Sum384(content)
 	return "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
-}
-
-// clonedMap copies made with its own Integrity, which hostPackages rewrites.
-func clonedMap(made *importmap.Map) *importmap.Map {
-	c := *made
-	c.Integrity = maps.Clone(made.Integrity)
-	return &c
 }
