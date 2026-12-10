@@ -34,7 +34,8 @@ export default function Build() {
         Chrome. udone's output loads its packages from a CDN; here they come from the same local
         server as the pages, so neither side has a CDN the other lacks. Every file is served
         gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
-        load, so neither adds to a load's time.
+        load, so neither adds to a load's time. Over HTTP/2 it allows 128 requests at once on a
+        connection, as CloudFront and nginx do.
       </p>
 
       <h3>The build</h3>
@@ -69,10 +70,10 @@ export default function Build() {
 
       <h3>Loading what each wrote</h3>
       <p>
-        Vite's output is one bundle; udone's is the app's modules and the packages as published,
-        with <code>modulepreload</code> links. For this app the bundle loads faster: React ships as
-        CommonJS, which udone loads through a wrapper and unminified, in more requests. On a
-        returning visit the packages come from the browser's cache and the gap mostly closes.
+        Vite's output is a few files. udone's is the app's code and the packages as published, with{" "}
+        <code>modulepreload</code> links, in more requests. For this app Vite's loads faster:
+        React ships as CommonJS, which udone loads through a wrapper and unminified. On a returning
+        visit both load almost everything from the browser's cache, and Vite's is still faster.
       </p>
       <LoadTable report={build} />
 
@@ -141,9 +142,9 @@ export function LoadTable(props: { readonly report: BuildReport }) {
         contexts with caches off, the two tools alternating.
         <Show when={props.report.pageLoads.some((p) => p.repeat)}>
           {" "}The returning visit loads the page again in a context that has loaded it once, with
-          the cache on and the headers of a static host and a CDN: every file Vite wrote, and
-          udone's, is checked with the server, and udone's packages, whose URLs name their
-          versions, are kept.
+          the cache on and the headers of a static host and a CDN. Files whose names carry their
+          hash, Vite's and udone's, are kept for a year, and so are udone's packages, whose URLs
+          name their versions. The rest, such as the page, is checked with the server.
         </Show>
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.

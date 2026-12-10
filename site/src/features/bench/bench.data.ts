@@ -35,52 +35,52 @@ export interface Bench {
 
 export const bench: Bench = {
   "date": "2026-12-10",
-  "commit": "7fd478b",
+  "commit": "7080281",
   "machine": "linux/amd64, 4 cpus",
   "worktrees": 10,
   "rows": [
     {
       "tool": "udone",
-      "warmMs": 217,
-      "coldMs": 1841,
-      "bytes": 11281,
-      "atOnceMs": 1156
+      "warmMs": 199,
+      "coldMs": 1775,
+      "bytes": 12505,
+      "atOnceMs": 1025
     },
     {
       "tool": "Vite, npm",
-      "warmMs": 1059,
-      "coldMs": 1364,
-      "bytes": 83122029,
-      "atOnceMs": 5316
+      "warmMs": 974,
+      "coldMs": 1265,
+      "bytes": 83122018,
+      "atOnceMs": 5022
     },
     {
       "tool": "Vite, pnpm",
-      "warmMs": 765,
-      "coldMs": 1358,
-      "bytes": 2837518,
-      "atOnceMs": 4231
+      "warmMs": 698,
+      "coldMs": 1277,
+      "bytes": 2837507,
+      "atOnceMs": 3719
     },
     {
       "tool": "Vite, Bun",
-      "warmMs": 417,
-      "coldMs": 617,
-      "bytes": 2805052,
-      "atOnceMs": 2419
+      "warmMs": 403,
+      "coldMs": 565,
+      "bytes": 2805041,
+      "atOnceMs": 1998
     },
     {
       "tool": "Vite, Deno",
-      "warmMs": 448,
-      "coldMs": 723,
-      "bytes": 2808587,
-      "atOnceMs": 2575
+      "warmMs": 411,
+      "coldMs": 680,
+      "bytes": 2808576,
+      "atOnceMs": 2234
     }
   ],
   "preload": {
     "rttMs": 100,
-    "plainMs": 1118,
-    "preloadMs": 605,
-    "change": -45.9
+    "plainMs": 929,
+    "preloadMs": 501,
+    "change": -46.1
   },
-  "build": {"udoneMs": 79, "viteMs": 213, "rttMs": 50, "udoneLoadMs": 303, "viteLoadMs": 206, "udoneRepeatMs": 192, "viteRepeatMs": 181},
-  "footprint": {"udoneToolBytes": 25771190, "udoneInstallBytes": 8387804, "viteToolBytes": 120177224, "viteInstallBytes": 80300726}
+  "build": {"udoneMs": 70, "viteMs": 204, "rttMs": 50, "udoneLoadMs": 204, "viteLoadMs": 154, "udoneRepeatMs": 141, "viteRepeatMs": 81},
+  "footprint": {"udoneToolBytes": 26294909, "udoneInstallBytes": 9734081, "viteToolBytes": 120177224, "viteInstallBytes": 80300726}
 };

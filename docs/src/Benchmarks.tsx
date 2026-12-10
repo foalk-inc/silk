@@ -60,8 +60,9 @@ export default function Benchmarks() {
         <code>build</code> writes. Lower is better. Each row is the median of {results[0]?.runs}{" "}
         loads, each in a fresh browser context with caches off; the interval is the 95% range of
         the change, so a change whose interval includes 0 is not a result. The returning visit
-        loads the page again after a first load, with the cache on: the site's own files are
-        checked with the server, and the packages, whose URLs name their versions, are kept.
+        loads the page again after a first load, with the cache on: files whose names carry
+        their hash are kept, and so are the packages, whose URLs name their versions; the rest,
+        such as the page, is checked with the server.
       </p>
 
       <For each={results}>
