@@ -53,6 +53,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
@@ -375,6 +376,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		})
 	}
 
+	// Only tidy, and new through it, gets this far.
 	pkgDir := treeDir(cacheDir, lockID)
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
@@ -400,7 +402,28 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
+	// The app runs without it, so a failure is no reason to fail.
+	err = client.FetchTypes(ctx, cacheDir, pkgDir, packages)
+	if err == nil {
+		err = editor.Write(appDir, editor.Config{
+			PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			PreactCompat:    slices.Contains(declared.Udone.Plugins, importmap.PreactCompatPlugin),
+			CompilerOptions: declared.Udone.CompilerOptions,
+		})
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+	}
 	return nil
+}
+
+// jsxImportSource is the package whose JSX types an editor needs for an app
+// that c compiles, or empty for none.
+func jsxImportSource(c compiler) string {
+	if j, ok := c.(jsx.Compiler); ok {
+		return j.ImportSource
+	}
+	return "@solidjs/web" // the Solid compiler
 }
 
 // warn tells the user what in the app makes its page slow.
@@ -467,9 +490,10 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version
-// change never collides.
+// change never collides. The app's node_modules links to it, and TypeScript
+// finds what a package imports only in a directory of that name.
 func treeDir(cacheDir, lockID string) string {
-	return filepath.Join(cacheDir, "trees", lockID)
+	return filepath.Join(cacheDir, "trees", lockID, "node_modules")
 }
 
 func replace(name string, content []byte) error {

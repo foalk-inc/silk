@@ -2,7 +2,7 @@
 
 **Instant web apps. Just add code.** — A frontend toolchain with no Node.js.
 
-udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
+udone is a tool for frontend development without Node.js or installing `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
 > **Status: preview.** Commands, flags and file formats may still change between 0.x releases; a change that breaks them raises the minor version.
 
@@ -28,7 +28,7 @@ Docs: [docs.udone.dev](https://docs.udone.dev)
 
 - A single binary, with nothing else to install
 - No Node.js, and no other JavaScript runtime
-- No `node_modules`
+- No `node_modules` to install
 - Serve what the browser understands as it is, wherever possible
 - Versions change only when you update them explicitly
 
@@ -89,6 +89,27 @@ The framework is the one `package.json` declares; declaring more than one is an 
 React is published as CommonJS only, which a browser cannot load as a module. With the `commonjs` plugin (`"udone": {"plugins": ["commonjs"]}` in `package.json`), a small loader runs these files in the browser as they are published: `tidy` records each CommonJS file with its hash and where each `require` in it leads, and the loader fetches the files from the CDN or the cache with that integrity and runs them. Nothing is converted. Without the plugin, a CommonJS package is an error that names it. With the `preact-compat` plugin instead, `react` and `react-dom` resolve to `preact/compat`, so code written for React runs on Preact with no CommonJS at all; `preact` must be declared. ES module packages, Preact and Solid included, are served as published, from the CDN or the cache.
 
 `build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `tidy` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `tidy` records those package files under `preload`. Run `tidy` again after updating udone if `build` says the record does not cover an import.
+
+## Editors
+
+`udone tidy`, and `udone new` through it, let your editor's TypeScript find the app's packages and their types. An editor that ships TypeScript, such as VS Code, needs nothing else.
+
+- `node_modules` is a link (a junction on Windows) to the packages unpacked in the cache. Nothing is copied into the app and no install script runs.
+- `tsconfig.json` is for the editor only; udone never reads it. udone writes it whole each time, so keep it out of git, as the templates do. After a clone, run `udone tidy`.
+
+TypeScript options go in `package.json`. Each replaces udone's option of that name:
+
+```json
+{
+  "udone": {
+    "compilerOptions": { "noUnusedLocals": true }
+  }
+}
+```
+
+A `node_modules` or `tsconfig.json` that udone did not make is left as it is, with a warning. Don't run `npm install` on the link: it would write into the cache.
+
+A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 
 ## Testing
 

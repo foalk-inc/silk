@@ -226,7 +226,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 // skipped reports whether rel, relative to the app, stays out of the output.
 func skipped(rel string) bool {
 	switch filepath.ToSlash(rel) {
-	case "package.json", "js.lock", "js.importmap.json", "dist":
+	case "package.json", "js.lock", "js.importmap.json", "tsconfig.json", "node_modules", "dist":
 		return true
 	}
 	return strings.HasPrefix(filepath.Base(rel), ".")

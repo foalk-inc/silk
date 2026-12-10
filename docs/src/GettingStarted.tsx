@@ -43,7 +43,7 @@ export default function GettingStarted() {
       </p>
       <p>
         udone is one binary with the Solid compiler built in. Apps need nothing else: no Node.js, no
-        Deno, no Bun, and no <code>node_modules</code>.
+        Deno, no Bun, and no <code>node_modules</code> to install.
       </p>
 
       <h2>Start an app</h2>
@@ -86,6 +86,19 @@ export default function GettingStarted() {
         <code>src/main.tsx</code>; it may be <code>.ts</code>, <code>.jsx</code> or <code>.js</code>
         too. In <code>index.html</code>, refer to your files from the app root, as in{" "}
         <code>/src/main.tsx</code>; <code>build</code> makes these URLs relative.
+      </p>
+
+      <h2 data-since="0.4.0">Types in your editor</h2>
+      <p data-since="0.4.0">
+        <code>udone tidy</code>, and <code>new</code> through it, links the app's{" "}
+        <code>node_modules</code> to the packages and types in udone's cache, and writes the app's{" "}
+        <code>tsconfig.json</code>. Nothing is copied and no install script runs. An editor that
+        ships TypeScript, such as VS Code, then finds every type.
+      </p>
+      <p data-since="0.4.0">
+        Both are for the editor only: keep them out of git, and run <code>udone tidy</code> after a
+        clone. Don't edit <code>tsconfig.json</code>; put TypeScript options in{" "}
+        <code>package.json</code>, under <code>udone.compilerOptions</code>.
       </p>
     </>
   );

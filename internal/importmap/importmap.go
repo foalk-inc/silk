@@ -26,6 +26,14 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 )
 
+// ignoreTsconfig keeps esbuild from reading the app's tsconfig.json, which is
+// for its editor (see package editor): imports resolve through js.lock and
+// the import map, and the framework decides how JSX compiles.
+const ignoreTsconfig = "{}"
+
+// fromTree marks a resolution that is already looking in the unpacked tree.
+type fromTree struct{}
+
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
 }
@@ -218,7 +226,37 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
+		TsconfigRaw: ignoreTsconfig,
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			// installed resolves an import of the app's among the locked
+			// packages. esbuild would look in the app's node_modules first,
+			// which is for its editor, and may still be of an earlier lock.
+			installed := func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				switch args.Kind {
+				case api.ResolveJSImportStatement, api.ResolveJSRequireCall, api.ResolveJSDynamicImport, api.ResolveJSRequireResolve:
+				default: // entry points, and CSS, where "a.png" is relative
+					return api.OnResolveResult{}, nil
+				}
+				found := b.Resolve(args.Path, api.ResolveOptions{
+					Importer: args.Importer, ResolveDir: pkgDir, Kind: args.Kind, PluginData: fromTree{},
+				})
+				if len(found.Errors) > 0 {
+					// esbuild forgives an import() or require() that handles
+					// its own failure. Left external, it is reported below.
+					if args.Kind != api.ResolveJSImportStatement {
+						return api.OnResolveResult{Path: args.Path, External: true}, nil
+					}
+					return api.OnResolveResult{Errors: found.Errors}, nil
+				}
+				sideEffects := api.SideEffectsTrue
+				if !found.SideEffects {
+					sideEffects = api.SideEffectsFalse
+				}
+				return api.OnResolveResult{
+					Path: found.Path, External: found.External, Namespace: found.Namespace,
+					Suffix: found.Suffix, SideEffects: sideEffects,
+				}, nil
+			}
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
 			}
@@ -237,6 +275,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					}
 					return api.OnResolveResult{Path: found.Path}, nil
 				}
+				if _, ok := args.PluginData.(fromTree); ok {
+					return api.OnResolveResult{}, nil
+				}
 				mu.Lock()
 				defer mu.Unlock()
 				if rel, err := filepath.Rel(pkgDir, args.Importer); err == nil && filepath.IsLocal(rel) {
@@ -247,7 +288,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					return api.OnResolveResult{}, nil
 				}
 				if args.Kind != api.ResolveJSImportStatement || slices.Contains(published, args.Path) {
-					return api.OnResolveResult{}, nil
+					return installed(args)
 				}
 				f, ok := barrels[args.Path]
 				if !ok {
@@ -259,7 +300,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					barrels[args.Path] = f
 				}
 				if f.barrel == nil {
-					return api.OnResolveResult{}, nil
+					return installed(args)
 				}
 				return api.OnResolveResult{Path: args.Path, Namespace: barrelNamespace}, nil
 			})
@@ -538,7 +579,8 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
-		LogLevel: api.LogLevelSilent,
+		LogLevel:    api.LogLevelSilent,
+		TsconfigRaw: ignoreTsconfig,
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				switch args.Kind {

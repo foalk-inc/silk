@@ -41,7 +41,7 @@ const handled: readonly Handled[] = [
     name: "Packages that read process.env",
     body: "The page defines process.env.NODE_ENV, and nothing else of Node.",
   },
-  { name: "@types packages", body: "Locked but not downloaded: a browser never loads types." },
+  { name: "@types packages", body: "Never loaded by the page: a browser has no use for types." },
   {
     name: "CommonJS packages (commonjs plugin)",
     body: "A loader in the page runs them as published.",

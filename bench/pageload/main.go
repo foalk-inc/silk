@@ -9,7 +9,7 @@
 // Make the build with its packages below this server:
 //
 //	udone build -cache C -cdn https://127.0.0.1:8443/npm/ -out /tmp/dist site
-//	go run ./bench/pageload -dist /tmp/dist -tree C/trees/<lock id>
+//	go run ./bench/pageload -dist /tmp/dist -tree C/trees/<lock id>/node_modules
 package main
 
 import (
@@ -29,7 +29,7 @@ import (
 
 func main() {
 	dist := flag.String("dist", "", "output of build, made with -cdn https://127.0.0.1:<port>/npm/")
-	tree := flag.String("tree", "", "the unpacked packages, <cache>/trees/<lock id>")
+	tree := flag.String("tree", "", "the unpacked packages, <cache>/trees/<lock id>/node_modules")
 	port := flag.Int("port", 8443, "port of the server")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 20, "runs per variant")
