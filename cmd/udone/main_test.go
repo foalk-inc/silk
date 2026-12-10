@@ -10,6 +10,7 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/wasm"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCompilerFor(t *testing.T) {
@@ -113,4 +114,18 @@ func TestSolidCompiler_Flag(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, []byte("wasm"), got)
+}
+
+func TestParse_TidyUpdate(t *testing.T) {
+	cfg, err := parse([]string{"tidy", "-u"}, io.Discard)
+
+	require.NoError(t, err)
+	assert.True(t, cfg.update)
+}
+
+// The command tidy -u replaced says so.
+func TestParse_Update(t *testing.T) {
+	_, err := parse([]string{"update"}, io.Discard)
+
+	assert.ErrorContains(t, err, "udone tidy -u")
 }

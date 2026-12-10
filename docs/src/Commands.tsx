@@ -5,7 +5,6 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone tidy [flags] [DIR]
-udone update [flags] [DIR]
 udone upgrade
 udone version`;
 
@@ -21,14 +20,9 @@ const commands = [
       "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
   },
   {
-    name: "update",
-    body:
-      "Resolves every dependency again, ignoring js.lock. The only command that raises versions you already have.",
-  },
-  {
     name: "tidy",
     body:
-      "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone. Run it after changing package.json by hand.",
+      "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. With -u, every package is resolved again, to the newest version package.json allows: the only way versions you already have go up. devDependencies are left alone. Run it after changing package.json by hand.",
   },
   {
     name: "upgrade",
@@ -47,6 +41,11 @@ const commands = [
 ] as const;
 
 const flags = [
+  {
+    name: "-u",
+    value: "",
+    body: "tidy only: resolve every package again, ignoring the versions in js.lock.",
+  },
   {
     name: "-cache",
     value: "dir",
@@ -127,7 +126,7 @@ export default function Commands() {
       <h2>Not implemented yet</h2>
       <ul>
         <li>
-          <code>add &lt;package&gt;</code>, and <code>update</code> for a single package
+          <code>add &lt;package&gt;</code>, and <code>tidy -u</code> for a single package
         </li>
         <li>
           Hashed file names and source maps in the output of <code>build</code>

@@ -6,7 +6,6 @@
 //	udone dev [flags] [DIR] serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone update [flags] [DIR] resolve everything again
 //	udone version           print the version
 //
 // DIR is the app, the current directory by default. Flags come before it.
@@ -80,7 +79,7 @@ Usage:
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
-  udone update [flags] [DIR] resolve every package again
+                             (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
   udone version              print the version
 
@@ -88,12 +87,12 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy", "update"}
+var commands = []string{"new", "dev", "build", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	verbose                                             bool
+	update, verbose                                     bool
 }
 
 func main() {
@@ -195,6 +194,9 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		return config{command: "upgrade"}, nil
 	}
+	if cfg.command == "update" { // a command until 0.2
+		return config{}, errors.New("udone update is now: udone tidy -u")
+	}
 	if !slices.Contains(commands, cfg.command) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage, "\n"))
 	}
@@ -213,6 +215,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	set.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
 	set.BoolVar(&cfg.verbose, "v", false, "also log every request and fetched package")
 	switch cfg.command {
+	case "tidy":
+		set.BoolVar(&cfg.update, "u", false, "resolve every package again, taking the newest versions package.json allows")
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 	case "build":
@@ -296,7 +300,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	locked := oldLock
-	if cfg.command == "update" {
+	if cfg.update {
 		locked = nil
 	}
 	if cfg.command == "tidy" {
