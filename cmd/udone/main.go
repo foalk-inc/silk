@@ -150,11 +150,7 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	gh, err := exec.LookPath("gh")
-	if err != nil {
-		gh = "" // without it the checksum is what is checked, as the installers do
-	}
-	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe, GH: gh})
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe})
 	if err != nil {
 		return err
 	}
@@ -167,6 +163,7 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 		return fmt.Errorf("the new udone does not run: %w", err)
 	}
 	fmt.Printf("upgraded from %s to %s", versionLine(), installed)
+	fmt.Printf("To verify where it was built: gh attestation verify %s --repo %s\n", exe, upgrade.Repo)
 	return nil
 }
 
