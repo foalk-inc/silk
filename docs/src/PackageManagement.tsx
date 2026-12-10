@@ -117,7 +117,7 @@ export default function PackageManagement() {
       </p>
 
       <StatusNote>
-        <p>Known limits of the prototype:</p>
+        <p>Known limits:</p>
         <ul>
           <li>
             CommonJS packages need the <code>commonjs</code> plugin (see{" "}

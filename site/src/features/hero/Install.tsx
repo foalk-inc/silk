@@ -2,15 +2,22 @@ import { createSignal } from "solid-js";
 import CopyButton from "../../components/CopyButton.tsx";
 import Tabs from "../../components/Tabs.tsx";
 
-type Way = { name: string; command: string };
+type Way = { name: string; prompt: string; command: string };
 
-const ways: readonly Way[] = [
-  { name: "macOS / Linux", command: "curl -fsSL https://udone.dev/install.sh | sh" },
-  { name: "Windows", command: "irm https://udone.dev/install.ps1 | iex" },
-];
+const unix: Way = {
+  name: "macOS / Linux",
+  prompt: "$ ",
+  command: "curl -fsSL https://udone.dev/install.sh | sh",
+};
+const windows: Way = {
+  name: "Windows",
+  prompt: "> ",
+  command: "irm https://udone.dev/install.ps1 | iex",
+};
 
-// Install shows the one-line installer for each system.
+// Install shows the one-line installer for each system, the reader's own first.
 export default function Install() {
+  const ways = navigator.userAgent.includes("Windows") ? [windows, unix] : [unix, windows];
   const [current, setCurrent] = createSignal<Way>(ways[0]);
   return (
     <div class="start">
@@ -29,7 +36,7 @@ export default function Install() {
         </div>
         <pre class="install-command">
           <code>
-            <span class="prompt">$ </span>
+            <span class="prompt">{current().prompt}</span>
             {current().command}
           </code>
         </pre>

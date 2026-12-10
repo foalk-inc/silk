@@ -229,11 +229,36 @@ h3 {
 }
 
 /* ---------- Code ---------- */
+.code-frame {
+  position: relative;
+}
+
+/* Over the block's top corner, on its own background so that a long line
+   scrolls under it. */
+.copy-button {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) / 2);
+  background: var(--bg-surface);
+  color: var(--text-dim);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.copy-button:hover {
+  color: var(--text);
+}
+
 .code-block {
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: var(--space-3);
+  /* The right padding is room for the copy button. */
+  padding: var(--space-3) 6rem var(--space-3) var(--space-3);
   overflow-x: auto;
   line-height: 1.5;
 }
