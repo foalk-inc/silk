@@ -73,7 +73,8 @@ export default function Production() {
         Browsers pay for every request and every module, however small. In headless Chrome, an
         app of 1000 components that loaded its modules one by one showed its first content after
         1.1 s, where Vite's bundle took 0.24 s, and over HTTP/1.1 it never loaded within 10 s.{" "}
-        <a href="https://github.com/foalk-inc/udone/issues/83">Issue 83</a> has the measurements.
+        <a href="https://github.com/foalk-inc/udone/issues/83">Issue 83</a> has the measurements,
+        and <a href="https://github.com/foalk-inc/udone/discussions/99">ADR 0009</a> the decision.
         Packages stay unbundled so that what the browser runs is what npm published, checked file
         by file.
       </p>

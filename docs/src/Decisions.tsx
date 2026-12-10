@@ -2,7 +2,16 @@ import { For } from "solid-js";
 
 const discussions = "https://github.com/foalk-inc/udone/discussions";
 
-const records = [
+interface Adr {
+  readonly number: number;
+  readonly discussion: number;
+  readonly title: string;
+  readonly body: string;
+  // The version the decision ships in, while it is not released.
+  readonly since?: string;
+}
+
+const records: readonly Adr[] = [
   {
     number: 1,
     discussion: 1,
@@ -51,7 +60,14 @@ const records = [
     title: "One udone binary: commands, versions, releases and install",
     body: "A single udone binary with the compiler embedded, SemVer, releases to dl.udone.dev with SHA256SUMS and build attestations, a one-line installer, and tidy as the one command that brings package.json, the lock and the record in line with the code.",
   },
-] as const;
+  {
+    number: 9,
+    discussion: 99,
+    title: "build bundles the app's own code; packages are never bundled",
+    body: "Amends ADR 0003. build bundles the modules the page reaches into one file per page, so a large app loads in a few requests. Packages still load from the CDN as published, each file checked against its hash. dev keeps one file per module. It is what build does, not a plugin.",
+    since: "0.4.0",
+  },
+];
 
 export default function Decisions() {
   return (
@@ -64,7 +80,7 @@ export default function Decisions() {
       <ol class="adr-list">
         <For each={records}>
           {(record) => (
-            <li class="card">
+            <li class="card" data-since={record.since}>
               <h2 class="card-title">
                 <a href={`${discussions}/${record.discussion}`}>
                   ADR {String(record.number).padStart(4, "0")}: {record.title}
