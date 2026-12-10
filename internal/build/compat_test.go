@@ -44,9 +44,8 @@ func TestBuild_Compat(t *testing.T) {
 	}
 	main := read("src/main.js")
 	assert.Contains(t, main, `"./style.css.js"`)
-	assert.Contains(t, main, `"./lib/a.js"`)
-	assert.Contains(t, main, `"./old/index.js"`)
-	assert.Contains(t, read("src/old/index.js"), `"../lib/a.js"`)
+	assert.Contains(t, main, `console.log(1,1)`, "the alias and the folder's index are bundled")
+	assert.NotContains(t, main, "lib/a")
+	assert.Contains(t, read("src/old/index.js"), `"../lib/a.js"`, "a plain module, copied, has its imports rewritten")
 	assert.Contains(t, read("src/style.css.js"), `new URL("./style.css", import.meta.url)`)
-	assert.Contains(t, read("index.html"), `<link rel="modulepreload" href="./src/lib/a.js">`)
 }

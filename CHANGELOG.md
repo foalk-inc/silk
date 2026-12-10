@@ -23,6 +23,10 @@ An import of a style sheet or of JSON that a browser cannot load is now an error
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
 
+### Changed
+
+- `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
+
 ## [v0.3.0] - 2026-12-10
 
 ### Added

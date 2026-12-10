@@ -53,7 +53,7 @@ const features: readonly Feature[] = [
     icon: "globe",
     title: "Static, optimized output",
     body:
-      "build writes plain files for any host and path: minified, every module declared up front with modulepreload, packages served from the CDN with their hashes.",
+      "build writes plain files for any host and path: your code bundled and minified, packages served from the CDN with their hashes and declared up front with modulepreload.",
   },
 ];
 
@@ -71,7 +71,7 @@ const steps = [
   {
     title: "Packages served as published",
     body:
-      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
+      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Packages are never bundled.",
   },
 ] as const;
 

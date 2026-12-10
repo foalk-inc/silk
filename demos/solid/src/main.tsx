@@ -81,7 +81,6 @@ function Tasks() {
       </Show>
       <footer>
         <span>{left()} left</span>
-        <span>no bundle</span>
       </footer>
     </main>
   );
