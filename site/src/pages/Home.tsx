@@ -5,8 +5,10 @@ import type { Feature } from "../components/FeatureGrid.tsx";
 import AgentPrompt from "../features/hero/AgentPrompt.tsx";
 import Install from "../features/hero/Install.tsx";
 import Terminal from "../features/hero/Terminal.tsx";
+import Version from "../features/hero/Version.tsx";
 import type { Line } from "../features/hero/Terminal.tsx";
 import DemoFrame from "../features/demo/DemoFrame.tsx";
+import Benchmarks from "../features/bench/Benchmarks.tsx";
 
 const repo = "https://github.com/foalk-inc/udone";
 const docs = "https://docs.udone.dev";
@@ -57,7 +59,7 @@ const features: readonly Feature[] = [
 
 const steps = [
   {
-    title: "Write TSX, nothing else",
+    title: "Write JS or TS, nothing else",
     body:
       "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
   },
@@ -100,17 +102,16 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span> The no-bundle tool for the web
+            <Version /> A browser-native frontend toolchain
           </p>
           <h1 class="hero-title">
-            No Node.js.
+            Instant web apps.
             <br />
-            <span class="accent-text">Just a browser.</span>
+            <span class="accent-text">Just add code.</span>
           </h1>
           <p class="hero-lead">
-            udone is a frontend toolchain for React, Preact and Solid, built on native ES modules
-            and import maps. No node_modules, no install scripts. One binary, and the browser does
-            the rest.
+            No Node.js. udone builds React, Preact and Solid apps with native ES modules and import
+            maps: no node_modules, no install scripts, and the browser does the rest.
           </p>
           <div class="hero-actions">
             <ButtonLink variant="primary" href={docs}>
@@ -120,14 +121,19 @@ export default function Home() {
               View on GitHub
             </ButtonLink>
           </div>
+        </div>
+        <div class="hero-start">
           <Install />
+          <p class="start-or">or</p>
           <AgentPrompt />
         </div>
-        <Terminal title="~/projects" lines={session} />
+        <div class="hero-terminal">
+          <Terminal title="~/projects" lines={session} />
+        </div>
       </section>
 
       <section class="frameworks" aria-label="Frameworks">
-        <p>Works with the TSX you already write</p>
+        <p>Works with the JS, TS, JSX and TSX you already write</p>
         <ul>
           <For each={frameworks}>
             {(fw) => (
@@ -158,9 +164,20 @@ export default function Home() {
         <DemoFrame />
       </section>
 
+      <section class="section" aria-labelledby="bench-title">
+        <p class="kicker">Measured</p>
+        <h2 id="bench-title" class="section-title">A new worktree, ready before you look</h2>
+        <p class="section-lead">
+          What it takes from <code>git worktree add</code> to the app's first page in a browser: the
+          checkout, the install, the dev server and the page. The same React app, in udone and in
+          Vite 8 with each package manager.
+        </p>
+        <Benchmarks />
+      </section>
+
       <section class="section" aria-labelledby="how-title">
         <p class="kicker">How it works</p>
-        <h2 id="how-title" class="section-title">From TSX to the browser, with nothing between</h2>
+        <h2 id="how-title" class="section-title">From your code to the browser, with nothing between</h2>
         <ol class="steps">
           <For each={steps}>
             {(step, i) => (

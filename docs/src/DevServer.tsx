@@ -59,7 +59,7 @@ export default function DevServer() {
       <CodeBlock code={hot} label="import.meta.hot" />
 
       <StatusNote>
-        <p>Known limits of the prototype:</p>
+        <p>Known limits:</p>
         <ul>
           <li>
             Files are watched by polling every 100 ms, and only <code>.tsx</code>,{" "}

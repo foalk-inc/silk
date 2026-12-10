@@ -10,21 +10,12 @@ name: Sites
 #                                   template, for this account and the udone.dev zone
 #   variable CLOUDFLARE_ACCOUNT_ID  the account that holds the udone.dev zone
 
+# Publishing is its own step, not a merge: push a site-* tag on a commit of
+# main (git tag site-v1 && git push origin site-v1), or run the workflow by
+# hand. A release of udone itself has a v* tag and publishes no site.
 on:
   push:
-    branches: [main]
-    paths:
-      - site/**
-      - docs/**
-      - demos/**
-      - cmd/**
-      - install/**
-      - internal/**
-      - go.mod
-      - go.sum
-      - src/**
-      - cloudflare/**
-      - .github/workflows/sites.yml
+    tags: ["site-*"]
   workflow_dispatch:
 
 permissions:
@@ -35,7 +26,7 @@ permissions:
 env:
   WRANGLER_SEND_METRICS: "false"
 
-# One deployment at a time; a newer push waits for the one running.
+# One deployment at a time; a newer one waits for the one running.
 concurrency:
   group: sites
   cancel-in-progress: false
@@ -47,6 +38,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: The tag is on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not on main"; exit 1; }
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod

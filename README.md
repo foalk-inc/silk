@@ -1,6 +1,6 @@
 <h1 align="center"><img src="site/logo.svg" alt="udone" width="300"></h1>
 
-**No Node.js. Just a browser.** — A browser-native frontend toolchain.
+**Instant web apps. Just add code.** — A frontend toolchain with no Node.js.
 
 udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
