@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `build` bundles your own modules into one file per page, so a large app loads in a few requests. Packages are never bundled: they still load from the CDN through the import map, each file checked against its hash. `dev` is unchanged.
+- `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
 
 ## [v0.3.0] - 2026-12-10
 

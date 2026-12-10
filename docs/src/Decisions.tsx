@@ -2,16 +2,7 @@ import { For } from "solid-js";
 
 const discussions = "https://github.com/foalk-inc/udone/discussions";
 
-interface Adr {
-  readonly number: number;
-  readonly discussion: number;
-  readonly title: string;
-  readonly body: string;
-  // The version the decision ships in, while it is not released.
-  readonly since?: string;
-}
-
-const records: readonly Adr[] = [
+const records = [
   {
     number: 1,
     discussion: 1,
@@ -28,7 +19,7 @@ const records: readonly Adr[] = [
     number: 3,
     discussion: 3,
     title: "Unbundled delivery through an import map",
-    body: "Packages load as published: from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
+    body: "Packages are not bundled. They come from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
   },
   {
     number: 4,
@@ -63,11 +54,10 @@ const records: readonly Adr[] = [
   {
     number: 9,
     discussion: 99,
-    title: "build bundles the app's own code; packages are never bundled",
-    body: "Amends ADR 0003. build bundles the modules the page reaches into one file per page, so a large app loads in a few requests. Packages still load from the CDN as published, each file checked against its hash. dev keeps one file per module. It is what build does, not a plugin.",
-    since: "0.4.0",
+    title: "build bundles the app's own modules",
+    body: "Amends ADR 0003: build bundles the app's own modules into one file per page. Packages are still not bundled. dev is unchanged.",
   },
-];
+] as const;
 
 export default function Decisions() {
   return (
@@ -80,7 +70,7 @@ export default function Decisions() {
       <ol class="adr-list">
         <For each={records}>
           {(record) => (
-            <li class="card" data-since={record.since}>
+            <li class="card">
               <h2 class="card-title">
                 <a href={`${discussions}/${record.discussion}`}>
                   ADR {String(record.number).padStart(4, "0")}: {record.title}

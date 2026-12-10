@@ -21,7 +21,7 @@ const session: readonly Line[] = [
   { kind: "out", text: "wrote package.json, js.lock, js.importmap.json" },
   { kind: "cmd", text: "cd my-app && udone dev" },
   { kind: "out", text: "ready  http://127.0.0.1:5199/" },
-  { kind: "dim", text: "no node_modules · no install scripts · no bundler config" },
+  { kind: "dim", text: "no node_modules · no install scripts · nothing bundled" },
 ];
 
 const frameworks = [
@@ -35,7 +35,7 @@ const features: readonly Feature[] = [
     icon: "bolt",
     title: "Instant start",
     body:
-      "No install step to wait for. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
+      "No install step and nothing to pre-bundle. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
   },
   {
     icon: "folder",
@@ -51,9 +51,9 @@ const features: readonly Feature[] = [
   },
   {
     icon: "globe",
-    title: "Your code, bundled. Packages, as published.",
+    title: "Static, optimized output",
     body:
-      "udone build turns your app into a few small files. React and every other package load straight from the CDN, as their authors published them. No node_modules, no bundler config.",
+      "build writes plain files for any host and path: your code bundled and minified, packages served from the CDN with their hashes and declared up front with modulepreload.",
   },
 ];
 
@@ -71,7 +71,7 @@ const steps = [
   {
     title: "Packages served as published",
     body:
-      "React and every other package load straight from the CDN, as their authors published them. build bundles only your own code.",
+      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Packages are never bundled.",
   },
 ] as const;
 

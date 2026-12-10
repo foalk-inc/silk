@@ -27,7 +27,7 @@ export default function DevServer() {
           <code>build</code>. A plain <code>.js</code> and the other files under{" "}
           <code>src</code> are served as they are.
         </li>
-        <li>The browser loads each module as its own file, so an edit replaces just that module.</li>
+        <li>Nothing is bundled. The browser loads each module as its own file.</li>
       </ul>
 
       <h2>Packages: cache or CDN</h2>
