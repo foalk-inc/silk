@@ -1,0 +1,129 @@
+import { For, Show } from "solid-js";
+
+const repo = "https://github.com/foalk-inc/udone";
+
+const rules = [
+  "Package files stay as published. udone may change where an import points, or add a small module of its own beside them, but never edits them.",
+  "No fixes for one particular library. What udone handles follows from a web or npm convention that any package can use.",
+  "A different way of running packages is a plugin, which you turn on by name.",
+  "What udone decides about your packages is written in js.importmap.json, where you can read it.",
+  "What does not fit these rules is an error that says why, not a workaround.",
+] as const;
+
+const handled = [
+  {
+    name: "TypeScript and JSX in your app",
+    body: "Compiled for Solid, React or Preact: on request in dev, ahead of time by build.",
+  },
+  { name: "CSS under src", body: "Minified by build." },
+  {
+    name: "Imports of packages",
+    body:
+      "An import map in index.html points each name at a file of the locked version, with its hash. build also preloads those files.",
+  },
+  {
+    name: "Imports inside a package that leave out the extension",
+    body: "The import map redirects ./util to ./util.js, or a folder to its index.js.",
+  },
+  {
+    name: 'Entries that only re-export, in packages marked "sideEffects": false',
+    body: "The package's name points at a small module that re-exports just what your app imports.",
+  },
+  {
+    name: "Packages that read process.env",
+    body: "The page defines process.env.NODE_ENV, and nothing else of Node.",
+  },
+  { name: "@types packages", body: "Locked but not downloaded: a browser never loads types." },
+  {
+    name: "CommonJS packages (commonjs plugin)",
+    body: "A loader in the page runs them as published.",
+  },
+  {
+    name: "React code on Preact (preact-compat plugin)",
+    body: "react and react-dom resolve to preact/compat.",
+  },
+] as const;
+
+interface NotHandled {
+  readonly name: string;
+  readonly body: string;
+  readonly link?: { readonly href: string; readonly label: string };
+}
+
+const notHandled: readonly NotHandled[] = [
+  {
+    name: "Install scripts",
+    body:
+      "udone never runs code from a package on your machine, so a package that must build itself on install does not work.",
+  },
+  {
+    name: "Third-party build plugins",
+    body: "udone runs no third-party plugin code, Vite plugins included.",
+  },
+  { name: "Node's built-in modules", body: "The app runs in a browser, which has none of them." },
+  {
+    name: "Server Components and Server Functions",
+    body: "They need a bundler that splits the app between server and browser.",
+    link: { href: `${repo}/discussions/36`, label: "Why" },
+  },
+  {
+    name: "Server-side rendering",
+    body: "Not yet.",
+    link: { href: `${repo}/discussions/35`, label: "Plan" },
+  },
+  {
+    name: "Two versions of one package",
+    body: "An error for now.",
+    link: { href: `${repo}/issues/23`, label: "Issue" },
+  },
+  {
+    name: "An ES module that imports a CommonJS file by a relative path",
+    body: "An error for now. It stops recharts, among others.",
+    link: { href: `${repo}/issues/62`, label: "Issue" },
+  },
+];
+
+export default function Scope() {
+  return (
+    <>
+      <p>
+        udone serves your app without bundling it. This page lists what it changes on the way to the
+        browser, and what it leaves alone on purpose.
+      </p>
+
+      <h2>Rules</h2>
+      <ol>
+        <For each={rules}>{(rule) => <li>{rule}</li>}</For>
+      </ol>
+
+      <h2>What udone does</h2>
+      <dl class="def-list">
+        <For each={handled}>
+          {(item) => (
+            <>
+              <dt>{item.name}</dt>
+              <dd>{item.body}</dd>
+            </>
+          )}
+        </For>
+      </dl>
+
+      <h2>What udone does not do</h2>
+      <dl class="def-list">
+        <For each={notHandled}>
+          {(item) => (
+            <>
+              <dt>{item.name}</dt>
+              <dd>
+                {item.body}{" "}
+                <Show when={item.link}>
+                  {(link) => <a href={link().href}>{link().label}</a>}
+                </Show>
+              </dd>
+            </>
+          )}
+        </For>
+      </dl>
+    </>
+  );
+}
