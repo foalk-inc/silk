@@ -116,11 +116,11 @@ func TestReport_String(t *testing.T) {
 	assert.Contains(t, out, "-31.9% [-32.8%, -30.9%]")
 }
 
-// testSite writes an app below root and a package tree below tree, as the
-// benchmarks lay them out.
 // script is a script long enough to compress.
 var script = strings.Repeat("export const a = 1;\n", 100)
 
+// testSite writes an app below root and a package tree below tree, as the
+// benchmarks lay them out.
 func testSite(tb testing.TB) (root, tree string) {
 	tb.Helper()
 	root, tree = tb.TempDir(), tb.TempDir()
@@ -188,13 +188,13 @@ func TestSite_ServeHTTP(t *testing.T) {
 			}
 			assert.True(t, strings.HasPrefix(rec.Header().Get("Content-Type"), tt.typ), rec.Header().Get("Content-Type"))
 			assert.Equal(t, tt.cache, rec.Header().Get("Cache-Control"))
+			assert.Equal(t, "Accept-Encoding", rec.Header().Get("Vary"))
 			if !tt.gzip {
 				assert.Empty(t, rec.Header().Get("Content-Encoding"))
 				assert.Equal(t, tt.body, rec.Body.String())
 				return
 			}
 			assert.Equal(t, "gzip", rec.Header().Get("Content-Encoding"))
-			assert.Equal(t, "Accept-Encoding", rec.Header().Get("Vary"))
 			assert.Equal(t, tt.body, gunzip(t, rec.Body.Bytes()))
 		})
 	}

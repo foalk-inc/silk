@@ -35,11 +35,9 @@ import (
 )
 
 // maxStreams is how many requests a browser may have in flight on one
-// HTTP/2 connection. Go's default, 250, is about what Cloudflare (and so
-// jsDelivr, unpkg and esm.sh) advertise, 256; CloudFront advertises 128,
-// Fastly and Google Cloud Storage 100, as their servers' SETTINGS frames said
-// on 2026-12-10. Static hosts sit behind any of these, so take the middle one,
-// which is also nginx's default.
+// HTTP/2 connection. CDNs differ: on 2026-12-10 their SETTINGS frames said
+// 256 for Cloudflare, 128 for CloudFront, 100 for Fastly and Google Cloud
+// Storage. Take the middle one, which is also nginx's default, not Go's 250.
 const maxStreams = 128
 
 // Serve serves the directories below root at /<name>/ and the packages of
@@ -180,10 +178,10 @@ func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Set("Content-Type", f.contentType)
+	h.Set("Vary", "Accept-Encoding")
 	body := f.plain
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		h.Set("Content-Encoding", "gzip")
-		h.Add("Vary", "Accept-Encoding")
 		body = f.gzipped
 	}
 	http.ServeContent(w, r, "", f.modTime, bytes.NewReader(body))
