@@ -21,7 +21,7 @@ const session: readonly Line[] = [
   { kind: "out", text: "wrote package.json, js.lock, js.importmap.json" },
   { kind: "cmd", text: "cd my-app && udone dev" },
   { kind: "out", text: "ready  http://127.0.0.1:5199/" },
-  { kind: "dim", text: "no node_modules · no install scripts · nothing bundled" },
+  { kind: "dim", text: "no node_modules · no install scripts · every package file checked" },
 ];
 
 const frameworks = [
@@ -35,7 +35,7 @@ const features: readonly Feature[] = [
     icon: "bolt",
     title: "Instant start",
     body:
-      "No install step and nothing to pre-bundle. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
+      "No install step to wait for. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
   },
   {
     icon: "folder",
@@ -53,7 +53,7 @@ const features: readonly Feature[] = [
     icon: "globe",
     title: "Static, optimized output",
     body:
-      "build writes plain files for any host and path: minified, every module declared up front with modulepreload, packages served from the CDN with their hashes.",
+      "build writes static files for any host and path: your code bundled and minified, packages loaded from the CDN as published, each with its hash and declared up front with modulepreload.",
   },
 ];
 
@@ -71,7 +71,7 @@ const steps = [
   {
     title: "Packages served as published",
     body:
-      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
+      "Packages go to the browser as the npm package holds them, from the CDN through an import map, with a hash for every file. build bundles your own code.",
   },
 ] as const;
 

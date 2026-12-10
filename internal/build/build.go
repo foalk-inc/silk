@@ -43,31 +43,36 @@ type styleCompiler interface {
 // styles compiles the style sheets that import Tailwind; it is nil without
 // the tailwind plugin.
 func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) error {
-	made, app, err := builtRecord(ctx, c, appDir, lockID, plugins)
+	c = &cachedCompiler{c: c}
+	made, entries, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
 		return err
 	}
 	if err := clearOut(appDir, outDir); err != nil {
 		return err
 	}
+	scripts, err := bundle(ctx, c, appDir, outDir, entries)
+	if err != nil {
+		return err
+	}
 	head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
 	if err != nil {
 		return err
 	}
-	head += preloads(cdn, app.Static, &made.Production)
-	if err := copyApp(ctx, c, styles, appDir, outDir, head, made); err != nil {
+	head += preloads(cdn, scripts, &made.Production)
+	if err := copyApp(ctx, styles, appDir, outDir, head, scripts); err != nil {
 		return err
 	}
 	return writeModules(outDir, cdn, &made.Production)
 }
 
 // preloads declares up front the modules the page loads whatever it does: the
-// app's, which the entries reach through static imports, and the packages',
+// file that joins the app's entries, if they are several, and the packages',
 // which the record lists with their hashes, so that the browser need not find
 // them one import at a time. That includes udone's own modules: the CommonJS
-// loader and wrappers, and the barrels' wrappers. A module only an import()
-// reaches is not preloaded.
-func preloads(cdn string, static []string, made *importmap.Map) string {
+// loader and wrappers, and the barrels' wrappers. The page's own scripts need
+// no preload.
+func preloads(cdn string, scripts *bundled, made *importmap.Map) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
 		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
@@ -76,10 +81,8 @@ func preloads(cdn string, static []string, made *importmap.Map) string {
 		}
 		b.WriteString(">")
 	}
-	for _, file := range static {
-		if ext := path.Ext(file); ext == ".js" || importmap.Compiled(ext) {
-			link("./"+builtName(file), "")
-		}
+	if !slices.Contains(slices.Collect(maps.Values(scripts.entries)), scripts.script) {
+		link("./"+scripts.script, "")
 	}
 	if len(made.CommonJS) > 0 {
 		link("./"+udone+"/"+importmap.LoaderPath, "")
@@ -134,10 +137,14 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 	return nil
 }
 
-// copyApp writes the app's files into outDir, compiling TSX and inserting the
-// import map into index.html.
-func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, head string, made *importmap.Record) error {
+// copyApp writes the app's files into outDir, but for the modules that bundle
+// wrote into scripts, and inserts the import map into index.html. A
+// plain .js is copied too, for a URL may name it.
+func copyApp(ctx context.Context, styles styleCompiler, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
+	for entry, script := range scripts.entries {
+		written[filepath.Join(outDir, filepath.FromSlash(script))] = entry
+	}
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -180,16 +187,11 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outD
 			}
 			content = minified.Code
 		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
-			code, err := c.Compile(ctx, filepath.Base(rel), content)
-			if err != nil {
-				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
-			}
-			if content, err = relativeImports(code); err != nil {
-				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
-			}
-			target = filepath.Join(outDir, filepath.FromSlash(builtName(filepath.ToSlash(rel))))
+			return nil // bundled
 		}
-		if prior, ok := written[target]; ok {
+		if prior, ok := written[target]; prior == filepath.ToSlash(rel) {
+			return nil // an entry, which bundle wrote
+		} else if ok {
 			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
 		}
 		written[target] = filepath.ToSlash(rel)
@@ -202,7 +204,7 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outD
 
 // builtRecord reads js.importmap.json and checks that it was made from the
 // current js.lock and plugins and covers every package the app imports.
-func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, *importmap.App, error) {
+func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, []string, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, errors.New("js.importmap.json is missing; run udone tidy")
@@ -234,7 +236,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 		slices.Sort(missing)
 		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
 	}
-	return &made, app, nil
+	return &made, entries, nil
 }
 
 // skipped reports whether rel, relative to the app, stays out of the output.
@@ -275,30 +277,4 @@ func builtPage(page, head string) string {
 		return m[1] + `="./` + builtName(m[2]) + `"`
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
-}
-
-// Relative specifiers in the static, side-effect and dynamic imports that the
-// compiler prints, always in double quotes.
-var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
-
-// relativeImports points relative imports at the built files: an import of
-// Counter.tsx must load Counter.js. An import without an extension is an
-// error, as it is in dev.
-func relativeImports(code string) ([]byte, error) {
-	var missing string
-	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
-		m := relativeSpecifier.FindStringSubmatch(found)
-		specifier := m[2]
-		switch ext := path.Ext(specifier); {
-		case ext == "":
-			missing = specifier
-		case importmap.Compiled(ext):
-			specifier = strings.TrimSuffix(specifier, ext) + ".js"
-		}
-		return m[1] + `"` + specifier + `"`
-	})
-	if missing != "" {
-		return nil, fmt.Errorf("imports %q without its file name; write the extension too", missing)
-	}
-	return []byte(built), nil
 }

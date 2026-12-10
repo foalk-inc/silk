@@ -19,7 +19,7 @@ const records = [
     number: 3,
     discussion: 3,
     title: "Unbundled delivery through an import map",
-    body: "Nothing is bundled. Packages come from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
+    body: "Packages load as published: from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
   },
   {
     number: 4,

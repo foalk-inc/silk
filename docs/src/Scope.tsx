@@ -23,6 +23,11 @@ const handled: readonly Handled[] = [
   },
   { name: "CSS under src", body: "Minified by build." },
   {
+    name: "Your own modules, in build",
+    body: "Bundled into one file per page. Packages never are.",
+    since: "0.4.0",
+  },
+  {
     name: "Imports of packages",
     body:
       "An import map in index.html points each name at a file of the locked version, with its hash. build also preloads those files.",
@@ -105,8 +110,13 @@ export default function Scope() {
   return (
     <>
       <p>
-        udone serves your app without bundling it. This page lists what it changes on the way to the
-        browser, and what it leaves alone on purpose.
+        Packages reach the browser as npm published them, each file checked against its hash. This
+        page lists what udone changes on the way to the browser, and what it leaves alone on
+        purpose.
+      </p>
+      <p data-since="0.4.0">
+        <code>build</code> bundles your own code into one file per page; packages still load from
+        the CDN as published.
       </p>
 
       <h2>Rules</h2>

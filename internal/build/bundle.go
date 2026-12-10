@@ -1,0 +1,275 @@
+package build
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/importmap"
+)
+
+// appEntry is the output, relative to the output directory and without .js,
+// that joins the entries when the page has more than one.
+const appEntry = udone + "/app"
+
+// pathMark starts a string that bundle replaces, in the written files, with
+// the URL of an app file relative to the file it is written into: where a
+// module asks for its own URL or imports a file that is not a module.
+const pathMark = "udone-path:"
+
+// joinNamespace is where the module that joins several entries lives.
+const joinNamespace = "udone-join"
+
+// marked is a string bundle writes for pathMark, which esbuild prints in
+// double quotes because it holds none.
+var marked = regexp.MustCompile(`"` + regexp.QuoteMeta(pathMark) + `([^"]*)"`)
+
+// bundled is what bundle wrote.
+type bundled struct {
+	// script is, relative to the output, the file that holds the app's
+	// modules.
+	script string
+	// entries maps each entry, relative to the app, to the file written for
+	// it, relative to the output.
+	entries map[string]string
+}
+
+// bundle bundles the app's own modules, which the entries reach through
+// static imports and import(), into one file, so that a large app needs as
+// few requests as a small one. Packages are never bundled: their imports
+// stay bare, for the import map to resolve. A relative import of a file that
+// is not JavaScript or compiled stays an import of that file, which copyApp
+// writes.
+//
+// One entry is written where its own module would be: src/main.tsx as
+// src/main.js. Several entries are joined in @udone/app.js, and each one's
+// own file only imports it: modules run once, in the order of the entries.
+//
+// esbuild keeps what the browser would do with the separate files: every
+// module keeps its own scope, they run in the same order, circular imports
+// and live bindings work, and a module that an import() reaches runs only
+// when that import() does, though its code is in the same file.
+func bundle(ctx context.Context, c compiler, appDir, outDir string, entries []string) (*bundled, error) {
+	made := &bundled{entries: map[string]string{}}
+	relEntries := make([]string, len(entries))
+	for i, entry := range entries {
+		rel, err := filepath.Rel(appDir, entry)
+		if err != nil {
+			return nil, err
+		}
+		relEntries[i] = filepath.ToSlash(rel)
+		made.entries[relEntries[i]] = builtName(relEntries[i])
+	}
+	script, input := appEntry+".js", "app"
+	if len(entries) == 1 {
+		script, input = made.entries[relEntries[0]], entries[0]
+	}
+	points := []api.EntryPoint{{InputPath: input, OutputPath: strings.TrimSuffix(script, path.Ext(script))}}
+	result := api.Build(api.BuildOptions{
+		EntryPointsAdvanced: points,
+		AbsWorkingDir:       appDir,
+		Outdir:              outDir,
+		Bundle:              true, Write: false,
+		Platform: api.PlatformBrowser, Format: api.FormatESModule,
+		MinifyWhitespace: true, MinifyIdentifiers: true, MinifySyntax: true,
+		LegalComments: api.LegalCommentsNone,
+		LogLevel:      api.LogLevelSilent,
+		Plugins:       []api.Plugin{appModules(ctx, c, appDir, relEntries)},
+	})
+	if len(result.Errors) > 0 {
+		return nil, bundleError(appDir, result.Errors[0])
+	}
+	// Without code splitting, and with every other file external, the one
+	// entry makes one file.
+	if len(result.OutputFiles) != 1 {
+		return nil, fmt.Errorf("bundling the app made %d files, not one", len(result.OutputFiles))
+	}
+	made.script = script
+	if err := writeFile(outDir, script, relativePaths(string(result.OutputFiles[0].Contents), path.Dir(script))); err != nil {
+		return nil, err
+	}
+	if len(entries) > 1 {
+		for _, entry := range relEntries {
+			out := made.entries[entry]
+			code := `import "` + relativeURL(path.Dir(out), appEntry+".js") + `";`
+			if err := writeFile(outDir, out, code); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return made, nil
+}
+
+// appModules resolves and loads the app's modules for esbuild, as the
+// browser would find them: by the exact file an import names.
+func appModules(ctx context.Context, c compiler, appDir string, entries []string) api.Plugin {
+	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
+		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+			if args.Kind != api.ResolveEntryPoint {
+				return api.OnResolveResult{}, nil
+			}
+			return api.OnResolveResult{Path: "app", Namespace: joinNamespace}, nil
+		})
+		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: joinNamespace}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
+			var code strings.Builder
+			for _, entry := range entries {
+				code.WriteString(`import "./` + entry + "\";\n")
+			}
+			joined := code.String()
+			return api.OnLoadResult{Contents: &joined, ResolveDir: appDir, Loader: api.LoaderJS}, nil
+		})
+		b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+			switch {
+			case args.Kind == api.ResolveEntryPoint:
+				return api.OnResolveResult{}, nil
+			case !strings.HasPrefix(args.Path, "./") && !strings.HasPrefix(args.Path, "../"):
+				// Packages, for the import map, and URLs.
+				return api.OnResolveResult{Path: args.Path, External: true}, nil
+			case path.Ext(args.Path) == "":
+				return api.OnResolveResult{}, fmt.Errorf("imports %q without its file name; write the extension too", args.Path)
+			}
+			file := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
+			rel, err := filepath.Rel(appDir, file)
+			if err != nil || !filepath.IsLocal(rel) {
+				return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
+			}
+			if !module(file) {
+				return api.OnResolveResult{Path: pathMark + builtName(filepath.ToSlash(rel)), External: true}, nil
+			}
+			return api.OnResolveResult{Path: file}, nil
+		})
+		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			source, err := os.ReadFile(args.Path)
+			if err != nil {
+				return api.OnLoadResult{}, err
+			}
+			rel, err := filepath.Rel(appDir, args.Path)
+			if err != nil {
+				return api.OnLoadResult{}, err
+			}
+			code := string(source)
+			if importmap.Compiled(filepath.Ext(args.Path)) {
+				if code, err = c.Compile(ctx, filepath.Base(args.Path), source); err != nil {
+					return api.OnLoadResult{}, err
+				}
+			}
+			if code, err = ownURL(code, builtName(filepath.ToSlash(rel))); err != nil {
+				return api.OnLoadResult{}, err
+			}
+			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
+		})
+	}}
+}
+
+// ownURL keeps import.meta.url in code the URL of the module's own file,
+// built, rather than of the file it is bundled into. esbuild replaces the
+// expression, not text in strings or comments.
+func ownURL(code, built string) (string, error) {
+	if !strings.Contains(code, "import.meta.url") {
+		return code, nil
+	}
+	const name = "__udoneModuleURL" // the bundle renames it apart in each module
+	result := api.Transform(code, api.TransformOptions{
+		Loader: api.LoaderJS, Format: api.FormatDefault,
+		Define: map[string]string{"import.meta.url": name},
+	})
+	if len(result.Errors) > 0 {
+		return "", errors.New(result.Errors[0].Text)
+	}
+	return `const ` + name + `=new URL("` + pathMark + built + `",import.meta.url).href;` + string(result.Code), nil
+}
+
+// module reports whether the app file is a module that is bundled.
+func module(file string) bool {
+	ext := filepath.Ext(file)
+	return ext == ".js" || ext == ".mjs" || importmap.Compiled(ext)
+}
+
+// bundleError names the app file an esbuild error comes from.
+func bundleError(appDir string, m api.Message) error {
+	text := m.Text
+	if m.PluginName != "" && m.Detail != nil {
+		if err, ok := m.Detail.(error); ok {
+			text = err.Error()
+		}
+	}
+	if m.Location == nil {
+		return errors.New(text)
+	}
+	file := m.Location.File
+	if rel, err := filepath.Rel(appDir, file); err == nil && filepath.IsLocal(rel) {
+		file = rel
+	}
+	return fmt.Errorf("%s: %s", filepath.ToSlash(file), text)
+}
+
+// relativePaths replaces each marked app file with its URL relative to dir,
+// the directory of the file the code is written into.
+func relativePaths(code, dir string) string {
+	return marked.ReplaceAllStringFunc(code, func(found string) string {
+		quoted, _ := json.Marshal(relativeURL(dir, marked.FindStringSubmatch(found)[1])) // not actionable: a string always marshals
+		return string(quoted)
+	})
+}
+
+// relativeURL is the URL of the file target from the directory dir, both
+// relative to the output.
+func relativeURL(dir, target string) string {
+	rel, err := filepath.Rel(filepath.FromSlash(dir), filepath.FromSlash(target))
+	if err != nil {
+		return target // both are relative to the output, so Rel does not fail
+	}
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(rel, "../") {
+		rel = "./" + rel
+	}
+	return rel
+}
+
+// writeFile writes code at rel below outDir.
+func writeFile(outDir, rel, code string) error {
+	target := filepath.Join(outDir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(target, []byte(code), 0o644)
+}
+
+// cachedCompiler compiles each file once, though the build reads the app's
+// modules twice: to check the import map, then to bundle them.
+type cachedCompiler struct {
+	c    compiler
+	mu   sync.Mutex
+	done map[string]string
+}
+
+var _ compiler = (*cachedCompiler)(nil)
+
+func (cc *cachedCompiler) Compile(ctx context.Context, name string, source []byte) (string, error) {
+	key := name + "\x00" + string(source)
+	cc.mu.Lock()
+	code, ok := cc.done[key]
+	cc.mu.Unlock()
+	if ok {
+		return code, nil
+	}
+	code, err := cc.c.Compile(ctx, name, source)
+	if err != nil {
+		return "", err // not kept: it may be the context's
+	}
+	cc.mu.Lock()
+	defer cc.mu.Unlock()
+	if cc.done == nil {
+		cc.done = map[string]string{}
+	}
+	cc.done[key] = code
+	return code, nil
+}
