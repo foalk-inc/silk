@@ -19,8 +19,7 @@ import (
 	"github.com/foalk-inc/udone/internal/jsx"
 )
 
-// DefaultCDN is the package CDN used when Request.CDN is empty.
-const DefaultCDN = "https://cdn.jsdelivr.net/npm/"
+const defaultCDN = "https://cdn.jsdelivr.net/npm/"
 
 //go:embed importmaps/*.json
 var embeddedImportMaps embed.FS
@@ -28,10 +27,8 @@ var embeddedImportMaps embed.FS
 // Request describes a playground build.
 type Request struct {
 	Framework   string            `json:"framework"`
-	Entry       string            `json:"entry,omitempty"`
 	Files       map[string]string `json:"files"`
 	Precompiled map[string]string `json:"precompiled,omitempty"`
-	CDN         string            `json:"cdn,omitempty"`
 }
 
 // Response is the result of Build.
@@ -72,23 +69,12 @@ func Build(ctx context.Context, req Request) Response {
 	if err != nil {
 		return fail(err.Error())
 	}
-	entry, err := detectEntry(req.Entry, files)
-	if err != nil {
-		return fail(err.Error())
-	}
+	entry := detectEntry(files)
 	if _, ok := files[entry]; !ok {
 		return fail(fmt.Sprintf("entry file %q not found", entry))
 	}
 	if ext := path.Ext(entry); ext == ".css" || ext == ".html" || ext == ".json" {
 		return fail(fmt.Sprintf("entry file %q must be a JavaScript or TypeScript module", entry))
-	}
-
-	cdn := req.CDN
-	if cdn == "" {
-		cdn = DefaultCDN
-	}
-	if !strings.HasSuffix(cdn, "/") {
-		cdn += "/"
 	}
 
 	precompiled, err := normalizePrecompiled(req.Precompiled)
@@ -140,16 +126,16 @@ func Build(ctx context.Context, req Request) Response {
 		compiled[name] = rewritten
 	}
 
-	execMapJSON, err := buildExecutableImportMap(m, cdn, nodeEnv, compiled, files, jsFiles, cssFiles, jsonFiles)
+	execMapJSON, err := buildExecutableImportMap(m, nodeEnv, compiled, files, jsFiles, cssFiles, jsonFiles)
 	if err != nil {
 		return fail(err.Error())
 	}
-	displayMapJSON, err := buildDisplayImportMap(m, cdn, nodeEnv)
+	displayMapJSON, err := buildDisplayImportMap(m)
 	if err != nil {
 		return fail(err.Error())
 	}
 
-	doc := buildHTML(m, cdn, nodeEnv, entry, files, cssFiles, execMapJSON)
+	doc := buildHTML(m, nodeEnv, entry, files, cssFiles, execMapJSON)
 	return Response{
 		OK:        true,
 		HTML:      doc,
@@ -162,14 +148,7 @@ func fail(msg string) Response {
 	return Response{OK: false, Error: msg}
 }
 
-func detectEntry(explicit string, files map[string]string) (string, error) {
-	if explicit != "" {
-		norm, err := normalizePath(explicit)
-		if err != nil {
-			return "", fmt.Errorf("invalid entry %q: %w", explicit, err)
-		}
-		return norm, nil
-	}
+func detectEntry(files map[string]string) string {
 	if page, ok := files["index.html"]; ok {
 		for _, tag := range scriptTag.FindAllString(page, -1) {
 			if !moduleAttr.MatchString(tag) {
@@ -178,16 +157,16 @@ func detectEntry(explicit string, files map[string]string) (string, error) {
 			if m := srcAttr.FindStringSubmatch(tag); m != nil {
 				if norm, err := normalizePath(m[1]); err == nil {
 					if _, exists := files[norm]; exists {
-						return norm, nil
+						return norm
 					}
 				}
 			}
 		}
 	}
 	if _, ok := files["src/main.tsx"]; ok {
-		return "src/main.tsx", nil
+		return "src/main.tsx"
 	}
-	return "main.tsx", nil
+	return "main.tsx"
 }
 
 func loadRecord(framework string) (importmap.Record, error) {
@@ -330,22 +309,22 @@ func resolveFile(target string, files map[string]string) (string, bool) {
 	return "", false
 }
 
-func buildExecutableImportMap(m *importmap.Map, cdn, nodeEnv string, compiled, files map[string]string, jsFiles, cssFiles, jsonFiles []string) (string, error) {
+func buildExecutableImportMap(m *importmap.Map, nodeEnv string, compiled, files map[string]string, jsFiles, cssFiles, jsonFiles []string) (string, error) {
 	imports := make(map[string]string)
 	integrity := make(map[string]string)
 
 	for spec, file := range m.Imports {
-		imports[spec] = cdn + file
+		imports[spec] = defaultCDN + file
 	}
 	for written, file := range m.Redirects {
-		imports[cdn+written] = cdn + file
+		imports[defaultCDN+written] = defaultCDN + file
 	}
 	for file, hash := range m.Integrity {
-		integrity[cdn+file] = hash
+		integrity[defaultCDN+file] = hash
 	}
 
 	if len(m.CommonJS) > 0 {
-		loaderCode, err := m.Loader(cdn, nodeEnv)
+		loaderCode, err := m.Loader(defaultCDN, nodeEnv)
 		if err != nil {
 			return "", err
 		}
@@ -384,12 +363,12 @@ func buildExecutableImportMap(m *importmap.Map, cdn, nodeEnv string, compiled, f
 	return string(b), nil
 }
 
-func buildDisplayImportMap(m *importmap.Map, cdn, nodeEnv string) (string, error) {
+func buildDisplayImportMap(m *importmap.Map) (string, error) {
 	imports := make(map[string]string)
 	integrity := make(map[string]string)
 
 	for spec, file := range m.Imports {
-		imports[spec] = cdn + file
+		imports[spec] = defaultCDN + file
 	}
 	for _, spec := range m.CommonJS {
 		imports[spec] = "/@udone/" + importmap.WrapperPath(spec)
@@ -398,18 +377,15 @@ func buildDisplayImportMap(m *importmap.Map, cdn, nodeEnv string) (string, error
 		imports[spec] = "/@udone/" + importmap.BarrelPath(spec)
 	}
 	for written, file := range m.Redirects {
-		imports[cdn+written] = cdn + file
+		imports[defaultCDN+written] = defaultCDN + file
 	}
 	for file, hash := range m.Integrity {
-		integrity[cdn+file] = hash
+		integrity[defaultCDN+file] = hash
 	}
 
 	payload := map[string]any{
 		"imports":   imports,
 		"integrity": integrity,
-	}
-	if m.Process {
-		payload["process"] = map[string]any{"env": map[string]string{"NODE_ENV": nodeEnv}}
 	}
 	b, err := json.MarshalIndent(payload, "", "  ")
 	if err != nil {
@@ -418,7 +394,7 @@ func buildDisplayImportMap(m *importmap.Map, cdn, nodeEnv string) (string, error
 	return string(b), nil
 }
 
-func buildHTML(m *importmap.Map, cdn, nodeEnv, entry string, files map[string]string, cssFiles []string, execMapJSON string) string {
+func buildHTML(m *importmap.Map, nodeEnv, entry string, files map[string]string, cssFiles []string, execMapJSON string) string {
 	var headParts strings.Builder
 	if m.Process {
 		headParts.WriteString(`<script>globalThis.process = { env: { NODE_ENV: "` + html.EscapeString(nodeEnv) + `" } };</script>` + "\n")
@@ -427,7 +403,7 @@ func buildHTML(m *importmap.Map, cdn, nodeEnv, entry string, files map[string]st
 	headParts.WriteString(endScriptTag.ReplaceAllString(execMapJSON, `<\/script`))
 	headParts.WriteString("</script>\n")
 	for _, file := range m.Preload {
-		headParts.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(cdn+file) + `"`)
+		headParts.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(defaultCDN+file) + `"`)
 		if hash := m.Integrity[file]; hash != "" {
 			headParts.WriteString(` integrity="` + html.EscapeString(hash) + `"`)
 		}

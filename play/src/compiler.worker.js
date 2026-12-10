@@ -84,13 +84,6 @@ function concatBytes(parts) {
   return out;
 }
 
-function findByte(buf, byte, start) {
-  for (let i = start; i < buf.length; i++) {
-    if (buf[i] === byte) return i;
-  }
-  return -1;
-}
-
 async function precompileSolid(files) {
   const entries = Object.entries(files)
     .filter(([name]) => isSolidSource(name))
@@ -114,7 +107,7 @@ async function precompileSolid(files) {
   const out = {};
   let offset = 0;
   for (const [name] of entries) {
-    const nl = findByte(stdout, 10, offset);
+    const nl = stdout.indexOf(10, offset);
     if (nl < 0) throw new Error(`Malformed udone-solid response for ${name}`);
     const header = decoder.decode(stdout.subarray(offset, nl));
     const tab = header.indexOf("\t");

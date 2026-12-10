@@ -4,7 +4,6 @@ export type CompilerStatus = "loading-go" | "loading-solid" | "ready" | "error";
 
 export type BuildRequest = {
   framework: Framework;
-  entry?: string;
   files: Record<string, string>;
 };
 
@@ -39,8 +38,7 @@ export function createPlaygroundCompiler(
     type: "module",
   });
   let nextId = 1;
-  let latestId = 0;
-  const pending = new Map<number, PendingResolver>();
+  let active: { id: number; resolve: PendingResolver } | null = null;
 
   worker.onmessage = (event: MessageEvent<WorkerMessage>) => {
     const msg = event.data;
@@ -48,21 +46,18 @@ export function createPlaygroundCompiler(
       onStatus?.(msg.status, msg.error);
       return;
     }
-    const resolve = pending.get(msg.id);
-    if (!resolve) return;
-    pending.delete(msg.id);
-    if (msg.id !== latestId) {
-      resolve(null);
-      return;
-    }
+    if (!active || msg.id !== active.id) return;
+    const { resolve } = active;
+    active = null;
     resolve({ durationMs: msg.durationMs, result: msg.result });
   };
 
   worker.onerror = (event: ErrorEvent) => {
     const msg = event.message || "Compiler worker failed";
     onStatus?.("error", msg);
-    for (const [id, resolve] of pending) {
-      pending.delete(id);
+    if (active) {
+      const { resolve } = active;
+      active = null;
       resolve({ durationMs: 0, result: { ok: false, error: msg } });
     }
   };
@@ -70,21 +65,17 @@ export function createPlaygroundCompiler(
   return {
     compile(req: BuildRequest): Promise<CompileOutcome | null> {
       const id = nextId++;
-      latestId = id;
       return new Promise((resolve) => {
-        for (const [oldId, oldResolve] of pending) {
-          if (oldId < id) {
-            pending.delete(oldId);
-            oldResolve(null);
-          }
+        if (active) {
+          active.resolve(null);
         }
-        pending.set(id, resolve);
+        active = { id, resolve };
         worker.postMessage({ id, req });
       });
     },
     dispose() {
       worker.terminate();
-      pending.clear();
+      active = null;
     },
   };
 }

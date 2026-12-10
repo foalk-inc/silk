@@ -14,7 +14,7 @@ import {
   syntaxHighlighting,
 } from "@codemirror/language";
 import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -31,7 +31,6 @@ type EditorProps = {
   filename: string;
   value: string;
   projectKey: number;
-  readOnly?: boolean;
   onChange?: (next: string) => void;
   onRun?: () => void;
 };
@@ -131,12 +130,9 @@ export default function Editor(props: EditorProps) {
   let view: EditorView | undefined;
   let lastProjectKey = -1;
   let activeFilename = "";
-  let lastReadOnly: boolean | undefined;
   let syncingExternal = false;
 
   const states = new Map<string, EditorState>();
-  const langComp = new Compartment();
-  const readOnlyComp = new Compartment();
 
   const createFileState = (filename: string, doc: string) =>
     EditorState.create({
@@ -157,8 +153,7 @@ export default function Editor(props: EditorProps) {
         syntaxHighlighting(ideHighlight),
         ideTheme,
         EditorState.tabSize.of(2),
-        langComp.of(languageFor(filename)),
-        readOnlyComp.of(EditorState.readOnly.of(Boolean(props.readOnly))),
+        languageFor(filename),
         keymap.of([
           {
             key: "Mod-Enter",
@@ -198,7 +193,6 @@ export default function Editor(props: EditorProps) {
       filename: props.filename,
       value: props.value,
       projectKey: props.projectKey,
-      readOnly: Boolean(props.readOnly),
     }),
     (next) => {
       if (!hostRef) return;
@@ -210,7 +204,6 @@ export default function Editor(props: EditorProps) {
 
       if (!view) {
         activeFilename = next.filename;
-        lastReadOnly = next.readOnly;
         const initial = createFileState(next.filename, next.value);
         states.set(next.filename, initial);
         view = new EditorView({ state: initial, parent: hostRef });
@@ -238,13 +231,6 @@ export default function Editor(props: EditorProps) {
           changes: { from: 0, to: view.state.doc.length, insert: next.value },
         });
         syncingExternal = false;
-      }
-
-      if (next.readOnly !== lastReadOnly) {
-        lastReadOnly = next.readOnly;
-        view.dispatch({
-          effects: readOnlyComp.reconfigure(EditorState.readOnly.of(next.readOnly)),
-        });
       }
 
       states.set(next.filename, view.state);

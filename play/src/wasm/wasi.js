@@ -3,11 +3,7 @@
 
 const ERRNO_SUCCESS = 0;
 const ERRNO_BADF = 8;
-const ERRNO_INVAL = 28;
 const ERRNO_NOSYS = 52;
-const ERRNO_SPIPE = 70;
-
-const FILETYPE_CHARACTER_DEVICE = 2;
 
 class WasiExit extends Error {
   constructor(code) {
@@ -62,11 +58,6 @@ export async function runWasi(module, args, stdinBytes) {
       return ERRNO_SUCCESS;
     },
 
-    clock_res_get(_id, resPtr) {
-      view().setBigUint64(resPtr, 1000000n, true);
-      return ERRNO_SUCCESS;
-    },
-
     clock_time_get(id, _precision, timePtr) {
       const nowNs =
         id === 0 ? BigInt(Date.now()) * 1_000_000n : BigInt(Math.floor(performance.now() * 1e6));
@@ -81,43 +72,6 @@ export async function runWasi(module, args, stdinBytes) {
         crypto.getRandomValues(mem.subarray(bufPtr + offset, bufPtr + end));
       }
       return ERRNO_SUCCESS;
-    },
-
-    fd_fdstat_get(fd, statPtr) {
-      if (fd < 0 || fd > 2) return ERRNO_BADF;
-      const dv = view();
-      bytes().fill(0, statPtr, statPtr + 24);
-      dv.setUint8(statPtr, FILETYPE_CHARACTER_DEVICE);
-      return ERRNO_SUCCESS;
-    },
-
-    fd_fdstat_set_flags() {
-      return ERRNO_SUCCESS;
-    },
-
-    fd_filestat_get(fd) {
-      if (fd < 0 || fd > 2) return ERRNO_BADF;
-      return ERRNO_NOSYS;
-    },
-
-    fd_prestat_get() {
-      return ERRNO_BADF;
-    },
-
-    fd_prestat_dir_name() {
-      return ERRNO_BADF;
-    },
-
-    fd_seek() {
-      return ERRNO_SPIPE;
-    },
-
-    fd_tell() {
-      return ERRNO_SPIPE;
-    },
-
-    fd_close(fd) {
-      return fd >= 0 && fd <= 2 ? ERRNO_SUCCESS : ERRNO_BADF;
     },
 
     fd_read(fd, iovsPtr, iovsLen, nreadPtr) {
@@ -156,22 +110,6 @@ export async function runWasi(module, args, stdinBytes) {
       }
       dv.setUint32(nwrittenPtr, total, true);
       return ERRNO_SUCCESS;
-    },
-
-    fd_readdir() {
-      return ERRNO_BADF;
-    },
-
-    path_open() {
-      return ERRNO_NOSYS;
-    },
-
-    path_filestat_get() {
-      return ERRNO_NOSYS;
-    },
-
-    poll_oneoff() {
-      return ERRNO_NOSYS;
     },
 
     sched_yield() {

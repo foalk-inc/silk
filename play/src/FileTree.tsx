@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 type FileTreeProps = {
   files: Record<string, string>;
   activeFile: string;
+  protectedFiles: ReadonlySet<string>;
   onSelect: (path: string) => void;
   onCreate: (path: string) => string | null;
   onRename: (oldPath: string, newPath: string) => string | null;
@@ -12,8 +13,6 @@ type FileTreeProps = {
 type TreeNode =
   | { kind: "dir"; name: string; path: string; children: TreeNode[] }
   | { kind: "file"; name: string; path: string };
-
-const PROTECTED_FILES = new Set(["index.html", "package.json", "src/main.tsx"]);
 
 function buildTree(paths: string[]): TreeNode[] {
   type DirMap = { dirs: Map<string, DirMap>; files: string[] };
@@ -66,11 +65,8 @@ function fileBadge(name: string): { label: string; cls: string } {
 }
 
 export default function FileTree(props: FileTreeProps) {
-  const [expanded, setExpanded] = createSignal<Record<string, boolean>>({
-    src: true,
-    "src/components": true,
-  });
-  const [creating, setCreating] = createSignal<string | null>(null);
+  const [expanded, setExpanded] = createSignal<Record<string, boolean>>({});
+  const [creating, setCreating] = createSignal(false);
   const [createValue, setCreateValue] = createSignal("");
   const [createError, setCreateError] = createSignal<string | null>(null);
 
@@ -86,7 +82,7 @@ export default function FileTree(props: FileTreeProps) {
   createEffect(
     () => creating(),
     (mode) => {
-      if (mode !== null) createInputRef?.focus();
+      if (mode) createInputRef?.focus();
     },
   );
 
@@ -104,18 +100,18 @@ export default function FileTree(props: FileTreeProps) {
     setExpanded((prev) => ({ ...prev, [dirPath]: !(prev[dirPath] ?? true) }));
   };
 
-  const openCreate = (prefix: string) => {
+  const openCreate = () => {
     setRenaming(null);
-    setCreating(prefix);
-    setCreateValue(prefix);
+    setCreating(true);
+    setCreateValue("src/");
     setCreateError(null);
   };
 
   const submitCreate = (e: SubmitEvent) => {
     e.preventDefault();
-    const raw = createValue().trim().replace(/^\/+/, "");
+    const raw = createValue().trim().replace(/\\/g, "/").replace(/^\/+/, "");
     if (!raw || raw.endsWith("/")) {
-      setCreating(null);
+      setCreating(false);
       return;
     }
     const err = props.onCreate(raw);
@@ -133,7 +129,7 @@ export default function FileTree(props: FileTreeProps) {
         return next;
       });
     }
-    setCreating(null);
+    setCreating(false);
     setCreateError(null);
   };
 
@@ -188,7 +184,7 @@ export default function FileTree(props: FileTreeProps) {
         }
 
         const badge = fileBadge(node.name);
-        const isProtected = PROTECTED_FILES.has(node.path);
+        const isProtected = props.protectedFiles.has(node.path);
 
         return (
           <Show
@@ -210,17 +206,17 @@ export default function FileTree(props: FileTreeProps) {
               >
                 <span class={`tree-badge ${badge.cls}`}>{badge.label}</span>
                 <span class="tree-name">{node.name}</span>
-                <span class="tree-actions">
-                  <button
-                    type="button"
-                    class="tree-action"
-                    title={`Rename ${node.path}`}
-                    aria-label={`Rename ${node.path}`}
-                    onClick={(e) => startRename(node.path, e)}
-                  >
-                    ✎
-                  </button>
-                  <Show when={!isProtected}>
+                <Show when={!isProtected}>
+                  <span class="tree-actions">
+                    <button
+                      type="button"
+                      class="tree-action"
+                      title={`Rename ${node.path}`}
+                      aria-label={`Rename ${node.path}`}
+                      onClick={(e) => startRename(node.path, e)}
+                    >
+                      ✎
+                    </button>
                     <button
                       type="button"
                       class="tree-action"
@@ -233,8 +229,8 @@ export default function FileTree(props: FileTreeProps) {
                     >
                       ×
                     </button>
-                  </Show>
-                </span>
+                  </span>
+                </Show>
               </div>
             }
           >
@@ -275,14 +271,14 @@ export default function FileTree(props: FileTreeProps) {
             class="icon-btn"
             title="New file (e.g. src/components/Badge.tsx)"
             aria-label="New file"
-            onClick={() => openCreate("src/")}
+            onClick={openCreate}
           >
             + File
           </button>
         </div>
       </div>
 
-      <Show when={creating() !== null}>
+      <Show when={creating()}>
         <form class="tree-inline-form" onSubmit={submitCreate}>
           <input
             ref={(el) => {
@@ -298,7 +294,7 @@ export default function FileTree(props: FileTreeProps) {
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
-                setCreating(null);
+                setCreating(false);
                 setCreateError(null);
               }
             }}

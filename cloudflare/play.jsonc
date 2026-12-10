@@ -3,7 +3,7 @@
 {
   "name": "udone-play",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "../play/dist", "not_found_handling": "single-page-application" },
+  "assets": { "directory": "../play/dist" },
   "routes": [{ "pattern": "play.udone.dev", "custom_domain": true }],
   "workers_dev": false,
   "preview_urls": false

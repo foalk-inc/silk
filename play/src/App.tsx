@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
-import { createPlaygroundCompiler, type CompilerStatus, type Framework, type PlaygroundCompiler } from "./compiler.ts";
+import { createPlaygroundCompiler, type CompilerStatus, type Framework } from "./compiler.ts";
 import Editor from "./Editor.tsx";
 import FileTree from "./FileTree.tsx";
 import { defaultOpenFile, templates } from "./presets.js";
@@ -41,7 +41,6 @@ export default function App() {
 
   const [inspector, setInspector] = createSignal<InspectorTab>("preview");
   const [viewport, setViewport] = createSignal<ViewportMode>("desktop");
-  const [previewNonce, setPreviewNonce] = createSignal(0);
 
   const [status, setStatus] = createSignal<CompilerStatus>("loading-go");
   const [previewHTML, setPreviewHTML] = createSignal("");
@@ -57,9 +56,13 @@ export default function App() {
 
   let workspaceRef: HTMLDivElement | undefined;
   let iframeRef: HTMLIFrameElement | undefined;
-  let compiler: PlaygroundCompiler | undefined;
   let debounceTimer: number | undefined;
   let nextConsoleId = 1;
+
+  const compiler = createPlaygroundCompiler((nextStatus, err) => {
+    setStatus(nextStatus);
+    if (err) setCompileError(err);
+  });
 
   const activeContent = createMemo(() => files()[activeFile()] ?? "");
   const activeBreadcrumbs = createMemo(() => activeFile().split("/"));
@@ -73,7 +76,6 @@ export default function App() {
   });
 
   const runCompile = async (fw: Framework, currentFiles: Record<string, string>) => {
-    if (!compiler) return;
     const outcome = await compiler.compile({
       framework: fw,
       files: currentFiles,
@@ -106,11 +108,6 @@ export default function App() {
       void runCompile(fw, currentFiles);
     }, 250);
   };
-
-  compiler = createPlaygroundCompiler((nextStatus, err) => {
-    setStatus(nextStatus);
-    if (err) setCompileError(err);
-  });
 
   const onMessage = (event: MessageEvent) => {
     if (!iframeRef || event.source !== iframeRef.contentWindow) return;
@@ -153,7 +150,7 @@ export default function App() {
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
-    compiler?.dispose();
+    compiler.dispose();
   });
 
   void (async () => {
@@ -217,21 +214,21 @@ export default function App() {
     scheduleCompile(framework(), updated, false);
   };
 
-  const validatePath = (raw: string): string | null => {
-    const norm = raw.replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!norm || norm.includes("..") || norm.startsWith("/") || norm.endsWith("/")) {
-      return "Invalid file path";
+  const normalizeFilePath = (raw: string): { path: string } | { error: string } => {
+    const norm = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!norm || norm.includes("..") || norm.endsWith("/")) {
+      return { error: "Invalid file path" };
     }
     if (!/^[A-Za-z0-9_./-]+$/.test(norm)) {
-      return "Use letters, numbers, /, ., -, _";
+      return { error: "Use letters, numbers, /, ., -, _" };
     }
-    return null;
+    return { path: norm };
   };
 
   const createFile = (raw: string): string | null => {
-    const normalized = /\.[A-Za-z0-9]+$/.test(raw) ? raw : `${raw}.tsx`;
-    const err = validatePath(normalized);
-    if (err) return err;
+    const res = normalizeFilePath(raw);
+    if ("error" in res) return res.error;
+    const normalized = /\.[A-Za-z0-9]+$/.test(res.path) ? res.path : `${res.path}.tsx`;
     if (normalized in files()) return "File already exists";
     const base = normalized.slice(normalized.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
     const starter = normalized.endsWith(".css")
@@ -247,16 +244,18 @@ export default function App() {
   };
 
   const renameFile = (oldPath: string, newPath: string): string | null => {
-    const err = validatePath(newPath);
-    if (err) return err;
-    if (newPath in files()) return "Target path already exists";
+    if (PROTECTED_FILES.has(oldPath)) return "Protected file cannot be renamed";
+    const res = normalizeFilePath(newPath);
+    if ("error" in res) return res.error;
+    const target = res.path;
+    if (target in files()) return "Target path already exists";
     const updated = { ...files() };
-    updated[newPath] = updated[oldPath];
+    updated[target] = updated[oldPath];
     delete updated[oldPath];
     setFiles(updated);
-    setOpenTabs((prev) => prev.map((t) => (t === oldPath ? newPath : t)));
+    setOpenTabs((prev) => prev.map((t) => (t === oldPath ? target : t)));
     if (activeFile() === oldPath) {
-      setActiveFile(newPath);
+      setActiveFile(target);
     }
     setProjectKey((k) => k + 1);
     scheduleCompile(framework(), updated, true);
@@ -305,7 +304,13 @@ export default function App() {
   };
 
   const reloadPreview = () => {
-    setPreviewNonce((n) => n + 1);
+    const html = previewHTML();
+    if (iframeRef?.isConnected && html && !compileError()) {
+      setRuntimeError(null);
+      setConsoleEntries([]);
+      iframeRef.srcdoc = html;
+      return;
+    }
     scheduleCompile(framework(), files(), true);
   };
 
@@ -382,6 +387,7 @@ export default function App() {
           <FileTree
             files={files()}
             activeFile={activeFile()}
+            protectedFiles={PROTECTED_FILES}
             onSelect={selectFile}
             onCreate={createFile}
             onRename={renameFile}
@@ -550,7 +556,6 @@ export default function App() {
                   ref={(el) => {
                     iframeRef = el;
                   }}
-                  data-nonce={previewNonce()}
                   class="preview-frame"
                   sandbox="allow-scripts"
                   title="Playground preview"
