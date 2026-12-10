@@ -80,6 +80,11 @@ type Map struct {
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
 const CommonJSPlugin = "commonjs"
 
+// ReactRefreshPlugin is the plugin that keeps React state across edits in the
+// dev server: the development build registers components with the runtime
+// of the react-refresh package, which the app then imports like any other.
+const ReactRefreshPlugin = "react-refresh"
+
 // LockID names a js.lock content: the package tree in the cache and the
 // record both refer to it.
 func LockID(lock []byte) string {
@@ -166,8 +171,8 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin {
-			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin)
+		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin && plugin != ReactRefreshPlugin {
+			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin)
 		}
 	}
 	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, nil, false)

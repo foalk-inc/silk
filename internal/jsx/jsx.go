@@ -20,6 +20,9 @@ type Compiler struct {
 	// Otherwise the development runtime is used, as the Solid compiler does
 	// with its own output.
 	Production bool
+	// Refresh registers each module's components with react-refresh's
+	// runtime, for React Fast Refresh in the dev server. Not with Production.
+	Refresh bool
 }
 
 // Compile compiles source, named name in messages. The extension of name
@@ -40,6 +43,9 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 	result := api.Transform(string(source), options)
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
+	}
+	if c.Refresh {
+		return withRefresh(string(result.Code)), nil
 	}
 	return string(result.Code), nil
 }

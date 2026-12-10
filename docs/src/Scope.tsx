@@ -50,6 +50,11 @@ const handled: readonly Handled[] = [
     name: "React code on Preact (preact-compat plugin)",
     body: "react and react-dom resolve to preact/compat.",
   },
+  {
+    name: "React Fast Refresh (react-refresh plugin)",
+    body: "Components keep their state across edits in dev; react-refresh's runtime loads in the page like any package.",
+    since: "0.3.0",
+  },
 ];
 
 interface NotHandled {
