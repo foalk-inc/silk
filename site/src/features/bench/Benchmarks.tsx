@@ -45,6 +45,9 @@ export default function Benchmarks() {
         fetches packages while the server starts, so its first page is the slowest. A build's{" "}
         <code>modulepreload</code> links take its page load from {seconds(bench.preload.plainMs)} to{" "}
         {seconds(bench.preload.preloadMs)} at a {bench.preload.rttMs} ms round trip.{" "}
+        A production build of the same app takes {seconds(bench.build.udoneMs)} against Vite's{" "}
+        {seconds(bench.build.viteMs)}, but Vite's bundle loads faster: {seconds(bench.build.viteLoadMs)}{" "}
+        against {seconds(bench.build.udoneLoadMs)} at a {bench.build.rttMs} ms round trip.{" "}
         <a href={page}>Every number, and how it is measured</a>
       </p>
     </>
