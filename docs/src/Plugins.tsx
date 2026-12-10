@@ -22,6 +22,11 @@ export default function Plugins() {
         is an error.
       </p>
       <CodeBlock code={config} label="package.json" />
+      <p data-since="0.4.0">
+        <code>tidy</code>{" "}
+        names every plugin your app needs and does not have, with the import or file that needs it,
+        and prints the <code>"udone"</code> field that turns them all on.
+      </p>
 
       <h2>commonjs</h2>
       <p>

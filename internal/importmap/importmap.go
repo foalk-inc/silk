@@ -180,8 +180,8 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugins := []string{CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin, tailwind.Plugin, compat.TSPlugin, compat.CSSPlugin}; !slices.Contains(plugins, plugin) {
-			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, strings.Join(plugins, ", "))
+		if !slices.ContainsFunc(builtIn, func(p struct{ name, does string }) bool { return p.name == plugin }) {
+			return nil, unknownPlugin(plugin)
 		}
 	}
 	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, nil, false)
@@ -319,6 +319,14 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
 	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}}
+	// needed are the plugins the app needs and does not have, each with the
+	// first thing that needs it, so that one error can name them all.
+	needed := map[string]string{}
+	need := func(plugin, why string) {
+		if _, ok := needed[plugin]; !ok {
+			needed[plugin] = why
+		}
+	}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)
 	if commonJS {
 		made.Requires, made.Exports = map[string]map[string]string{}, map[string][]string{}
@@ -398,6 +406,13 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		importer, ofApp := appName(file)
 		ofApp = ofApp && !inPackage
 		if ofApp && path.Ext(file) == ".css" {
+			sheet, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(importer)))
+			if err != nil {
+				return nil, err
+			}
+			if tailwind.Uses(sheet) && !slices.Contains(plugins, tailwind.Plugin) {
+				need(tailwind.Plugin, importer+" uses Tailwind")
+			}
 			continue // the browser, or Tailwind, loads what it refers to
 		}
 		if inPackage {
@@ -429,8 +444,8 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if target, ok := appName(imp.Path); ofApp && ok {
 				with := len(imp.With) > 0
-				if needs := compat.Of(plugins).Needs(importer, imp.Original, target, with); len(needs) > 0 {
-					return nil, compat.Missing(importer, imp.Original, needs)
+				for _, plugin := range compat.Of(plugins).Needs(importer, imp.Original, target, with) {
+					need(plugin, fmt.Sprintf("%s imports %q", importer, imp.Original))
 				}
 				if path.Ext(target) == ".json" && !with {
 					return nil, fmt.Errorf(`%s imports %q, which a browser takes only as: with { type: "json" }`, importer, imp.Original)
@@ -471,7 +486,8 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if isCommonJS(imp.Path) {
 				if !commonJS {
-					return nil, fmt.Errorf("%s imports %q, which is CommonJS; add %q to udone.plugins in package.json to load it", file, imp.Original, CommonJSPlugin)
+					need(CommonJSPlugin, fmt.Sprintf("%s imports %q", file, imp.Original))
+					continue
 				}
 				if !slices.Contains(made.CommonJS, imp.Original) {
 					made.CommonJS = append(made.CommonJS, imp.Original)
@@ -483,6 +499,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			made.Imports[imp.Original] = target
 		}
+	}
+	if len(needed) > 0 {
+		return nil, needPlugins(plugins, needed)
 	}
 	slices.Sort(made.CommonJS)
 	if made.Slow, err = slow(pkgDir, app, fromPackages, slices.Collect(maps.Keys(meta.Inputs)), conditions, define); err != nil {
