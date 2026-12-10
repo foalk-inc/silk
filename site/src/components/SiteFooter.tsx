@@ -34,7 +34,6 @@ export default function SiteFooter() {
       <div class="footer-brand">
         <span class="logo">
           <Logo />
-          udone
         </span>
         <p>
           Experimental and MIT licensed. This site, the docs and the demos are built with udone.
