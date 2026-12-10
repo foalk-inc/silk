@@ -1,8 +1,31 @@
+import { createSignal, onCleanup } from "solid-js";
 import Logo from "./Logo.tsx";
 
 export default function SiteHeader() {
+  const [hidden, setHidden] = createSignal(false);
+  let lastY = window.scrollY;
+
+  const onScroll = () => {
+    const y = Math.max(0, window.scrollY);
+    if (y <= 64) {
+      setHidden(false);
+      lastY = y;
+      return;
+    }
+    const delta = y - lastY;
+    if (delta > 6) {
+      setHidden(true);
+      lastY = y;
+    } else if (delta < -6) {
+      setHidden(false);
+      lastY = y;
+    }
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onCleanup(() => window.removeEventListener("scroll", onScroll));
+
   return (
-    <header class="site-header">
+    <header class={`site-header${hidden() ? " is-hidden" : ""}`}>
       <nav class="site-nav" aria-label="Site">
         <a class="logo" href="/">
           <Logo />
@@ -13,12 +36,6 @@ export default function SiteHeader() {
           </li>
           <li>
             <a href="https://play.udone.dev/">Playground</a>
-          </li>
-          <li>
-            <a href="#demo">Demo</a>
-          </li>
-          <li>
-            <a href="https://docs.udone.dev/decisions">Decisions</a>
           </li>
           <li>
             <a href="https://github.com/foalk-inc/udone">GitHub</a>
