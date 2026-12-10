@@ -13,7 +13,7 @@ curl -fsSL https://udone.dev/install.sh | sh        # macOS, Linux
 irm https://udone.dev/install.ps1 | iex             # Windows (PowerShell)
 ```
 
-The installer downloads the binary for your system from the [latest release](https://github.com/foalk-inc/udone/releases/latest), checks it against `SHA256SUMS`, and puts it in `~/.udone/bin`. To check where it was built, run `gh attestation verify ~/.udone/bin/udone --repo foalk-inc/udone`. `UDONE_VERSION=0.1.0` picks a version.
+The installer downloads the binary for your system from the [latest release](https://github.com/foalk-inc/udone/releases/latest), checks it against `SHA256SUMS`, and puts it in `~/.udone/bin`. It ends by printing the command that checks where the binary was built (`gh attestation verify`). `UDONE_VERSION=0.1.0` picks a version.
 
 ```sh
 udone new my-app        # -template react (default), preact or solid

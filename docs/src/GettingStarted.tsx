@@ -38,9 +38,8 @@ export default function GettingStarted() {
         <a href="https://github.com/foalk-inc/udone/releases">GitHub release</a>, checks it against
         the release's <code>SHA256SUMS</code>, and puts it in{" "}
         <code>~/.udone/bin</code>, adding that to your <code>PATH</code>. Set{" "}
-        <code>UDONE_VERSION</code> to install a given version, such as <code>0.1.0</code>. To check
-        where the binary was built, run{" "}
-        <code>gh attestation verify ~/.udone/bin/udone --repo foalk-inc/udone</code>.
+        <code>UDONE_VERSION</code> to install a given version, such as <code>0.1.0</code>. The
+        installer ends by printing the command that checks where the binary was built.
       </p>
       <p>
         udone is one binary with the Solid compiler built in. Apps need nothing else: no Node.js, no
