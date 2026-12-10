@@ -268,9 +268,6 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 	return found, nil
 }
 
-// compiledFilter matches the files that c compiles.
-const compiledFilter = `\.(tsx|ts|jsx)$`
-
 // loader lets esbuild read the files that c compiles.
 func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
 	return func(args api.OnLoadArgs) (api.OnLoadResult, error) {

@@ -1,6 +1,7 @@
 package importmap
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,9 @@ import (
 // order esbuild tries them for an import without one. A plain .js is served
 // and built as it is, so an import of it needs its extension.
 var compiledExts = []string{".tsx", ".ts", ".jsx"}
+
+// compiledFilter matches the files that are compiled, as an esbuild filter.
+var compiledFilter = `\.(` + strings.ReplaceAll(strings.Join(compiledExts, "|"), ".", "") + `)$`
 
 // Compiled reports whether a file with this extension is compiled, and so is
 // built as a .js file.
@@ -30,7 +34,7 @@ func Entry(appDir string) (string, error) {
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("src/main.tsx, main.ts, main.jsx or main.js is missing")
+		return "", errors.New("src/main.tsx, main.ts, main.jsx or main.js is missing")
 	case 1:
 		return filepath.Join(appDir, "src", found[0]), nil
 	}
