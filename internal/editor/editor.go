@@ -15,9 +15,12 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/files"
 )
+
+// header opens every tsconfig.json that Write writes. A file without it is
+// someone else's, and never overwritten.
+const header = "// Written by udone from package.json: set compilerOptions in \"udone\" there.\n"
 
 // Config is what Write needs to know.
 type Config struct {
@@ -26,8 +29,7 @@ type Config struct {
 	// JSXImportSource is the package whose JSX types the app uses, such as
 	// "react", or empty for none.
 	JSXImportSource string
-	// Alias is what the app's plugins make of a specifier. Nil changes none.
-	Alias func(specifier string) string
+	Plugins         []string // the app's, which may load one package in place of another
 	// CompilerOptions are the app's own, from package.json. Each replaces
 	// the option of that name, except paths, whose entries are added.
 	CompilerOptions map[string]json.RawMessage
@@ -36,7 +38,7 @@ type Config struct {
 // Written reports whether appDir has a tsconfig.json that Write wrote.
 func Written(appDir string) bool {
 	content, err := os.ReadFile(filepath.Join(appDir, "tsconfig.json"))
-	return err == nil && bytes.HasPrefix(content, []byte(compat.Header))
+	return err == nil && bytes.HasPrefix(content, []byte(header))
 }
 
 // Write writes appDir/tsconfig.json and reports whether that changed it. A
@@ -44,7 +46,7 @@ func Written(appDir string) bool {
 func Write(appDir string, c Config) (changed bool, err error) {
 	name := filepath.Join(appDir, "tsconfig.json")
 	if _, err := os.Stat(name); err == nil && !Written(appDir) {
-		return false, fmt.Errorf("%s was not written by udone; remove it to let udone write it from package.json", name)
+		return false, fmt.Errorf("%s was not written by udone, which reads only package.json: move its compilerOptions to \"udone\": {\"compilerOptions\": ...} there, and remove it", name)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
 	}
@@ -91,5 +93,5 @@ func Write(appDir string, c Config) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return files.Replace(name, append([]byte(compat.Header), append(content, '\n')...))
+	return files.Replace(name, append([]byte(header), append(content, '\n')...))
 }

@@ -20,7 +20,7 @@ var builtIn = []builtInPlugin{
 	{PreactCompatPlugin, "load preact/compat where an import names React"},
 	{ReactRefreshPlugin, "keep React components' state across edits in dev"},
 	{tailwind.Plugin, "compile Tailwind CSS 4"},
-	{compat.TSPlugin, "import as TypeScript resolves: without extensions, of folders, and through tsconfig.json paths"},
+	{compat.TSPlugin, "import as TypeScript resolves: without extensions, of folders, and through the aliases in package.json"},
 }
 
 // unknownPlugin is the error for a plugin udone does not have.

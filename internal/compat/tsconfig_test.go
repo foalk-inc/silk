@@ -9,19 +9,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Aliases kept in package.json work with the tsconfig.json udone writes, and
-// before it has written one, as after a clone. What udone's file maps for the
-// editor is never followed.
+// The aliases are those of package.json, wherever a tsconfig.json says
+// otherwise: udone reads no tsconfig.json.
 func TestTsconfig_Aliases(t *testing.T) {
 	manifest := `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`
 	tests := map[string]map[string]string{
-		"udone's tsconfig.json": {
+		"package.json": {"package.json": manifest},
+		"beside a tsconfig.json": {
 			"package.json":  manifest,
-			"tsconfig.json": compat.Header + `{"compilerOptions":{"paths":{"@/*":["./src/*"],"greet":["./src/util.ts"]}}}`,
+			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./elsewhere/*"],"greet":["./src/util.ts"]}}}`,
 		},
-		"none yet": {"package.json": manifest},
-		"the app's own": {
-			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
+		"relative to a baseUrl": {
+			"package.json": `{"udone":{"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]}}}}`,
 		},
 	}
 	for name, files := range tests {
@@ -33,7 +32,20 @@ func TestTsconfig_Aliases(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Contains(t, got, `"./util.ts"`)
-			assert.Contains(t, got, `"greet"`)
+			assert.Contains(t, got, `"greet"`, "a tsconfig.json's own aliases are not followed")
 		})
 	}
+}
+
+// An alias only a tsconfig.json declares is not one.
+func TestTsconfig_Ignored(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
+		"src/util.ts":   `export const x = 1;`,
+	})
+
+	got, err := compat.Imports{TS: true}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; console.log(x);`, false)
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `"@/util"`)
 }

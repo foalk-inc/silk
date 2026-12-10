@@ -15,8 +15,7 @@ func testApp(t *testing.T) string {
 	t.Helper()
 	app := t.TempDir()
 	for name, content := range map[string]string{
-		// With a comment and a trailing comma, as TypeScript allows.
-		"tsconfig.json":               "{\n  // aliases\n  \"compilerOptions\": { \"paths\": { \"@/*\": [\"./src/*\"] }, },\n}",
+		"package.json":                `{"udone": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}}`,
 		"src/App.tsx":                 "",
 		"src/lib/utils.ts":            "",
 		"src/components/index.ts":     "",
@@ -155,7 +154,7 @@ func TestImports_Rewrite_NoPlugins(t *testing.T) {
 }
 
 func TestImports_Rewrite_OutsideSrc(t *testing.T) {
-	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../tsconfig.json";`, false)
+	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../package.json";`, false)
 
 	assert.ErrorContains(t, err, "outside src")
 }

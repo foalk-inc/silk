@@ -97,6 +97,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 		MinifyWhitespace: true, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
+		TsconfigRaw:   compat.Tsconfig(appDir),
 		Plugins:       []api.Plugin{appModules(ctx, c, imports, appDir, relEntries)},
 	})
 	if len(result.Errors) > 0 {
