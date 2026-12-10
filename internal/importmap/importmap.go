@@ -28,11 +28,6 @@ import (
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
-// ignoreTsconfig keeps esbuild from reading the app's tsconfig.json, which is
-// for its editor (see package editor): imports resolve through js.lock and
-// the import map, and the framework decides how JSX compiles.
-const ignoreTsconfig = "{}"
-
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
 }
@@ -227,7 +222,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
-		TsconfigRaw: ignoreTsconfig,
+		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
 			styleSheetsAlone(b)
 			if slices.Contains(plugins, PreactCompatPlugin) {
@@ -590,7 +585,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
 		LogLevel:    api.LogLevelSilent,
-		TsconfigRaw: ignoreTsconfig,
+		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
 			styleSheetsAlone(b)
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {

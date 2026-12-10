@@ -110,7 +110,7 @@ TypeScript options go in `package.json`. Each replaces udone's option of that na
 }
 ```
 
-A `tsconfig.json` that udone did not write is left as it is.
+A `tsconfig.json` that udone did not write is left as it is. With the `ts-compat` plugin, the aliases udone follows come from that file; once udone writes it, put them under `paths` in `package.json` instead.
 
 A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
@@ -146,9 +147,9 @@ func TestMake_Entry(t *testing.T) {
 	}
 }
 
-// The app's tsconfig.json is for its editor: its paths may not decide what the
-// page loads.
-func TestMake_IgnoresTsconfig(t *testing.T) {
+// The tsconfig.json udone writes is for the editor: where it maps a package to
+// its types may not decide what the page loads.
+func TestMake_IgnoresEditorTsconfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
@@ -162,7 +163,7 @@ func TestMake_IgnoresTsconfig(t *testing.T) {
 		"index.html":    mainPage,
 		"src/main.tsx":  `import { hello } from "greet"; console.log(hello);`,
 		"src/other.js":  `export const hello = 0;`,
-		"tsconfig.json": `{"compilerOptions":{"paths":{"greet":["./src/other.js"]}}}`,
+		"tsconfig.json": compat.Header + `{"compilerOptions":{"paths":{"greet":["./src/other.js"]}}}`,
 	})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)

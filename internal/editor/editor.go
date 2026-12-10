@@ -15,12 +15,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/files"
 )
-
-// header opens every tsconfig.json that Write writes. A file without it is
-// someone else's.
-const header = "// Written by udone from package.json: set compilerOptions in \"udone\" there.\n"
 
 // Config is what Write needs to know.
 type Config struct {
@@ -39,7 +36,7 @@ type Config struct {
 // Written reports whether appDir has a tsconfig.json that Write wrote.
 func Written(appDir string) bool {
 	content, err := os.ReadFile(filepath.Join(appDir, "tsconfig.json"))
-	return err == nil && bytes.HasPrefix(content, []byte(header))
+	return err == nil && bytes.HasPrefix(content, []byte(compat.Header))
 }
 
 // Write writes appDir/tsconfig.json and reports whether that changed it. A
@@ -94,5 +91,5 @@ func Write(appDir string, c Config) (changed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return files.Replace(name, append([]byte(header), append(content, '\n')...))
+	return files.Replace(name, append([]byte(compat.Header), append(content, '\n')...))
 }
