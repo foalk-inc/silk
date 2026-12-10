@@ -15,6 +15,7 @@ export interface Bench {
   readonly worktrees: number;
   readonly rows: readonly Row[];
   readonly preload: { readonly rttMs: number; readonly plainMs: number; readonly preloadMs: number; readonly change: number };
+  readonly build: { readonly udoneMs: number; readonly viteMs: number; readonly rttMs: number; readonly udoneLoadMs: number; readonly viteLoadMs: number };
 }
 
 export const bench: Bench = {
@@ -64,5 +65,6 @@ export const bench: Bench = {
     "plainMs": 1250,
     "preloadMs": 815,
     "change": -34.8
-  }
+  },
+  "build": {"udoneMs": 62, "viteMs": 177, "rttMs": 50, "udoneLoadMs": 298, "viteLoadMs": 205}
 };

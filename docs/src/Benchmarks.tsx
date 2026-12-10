@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import Build from "./Build.tsx";
 import Worktrees from "./Worktrees.tsx";
 import { worktrees } from "./worktrees.data.ts";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
@@ -36,7 +37,10 @@ export default function Benchmarks() {
       <h2>A new git worktree</h2>
       <Worktrees />
 
-      <h2>Page load of a build</h2>
+      <h2>A production build, against Vite</h2>
+      <Build />
+
+      <h2>What modulepreload does</h2>
       <p>
         Time until the page shows its first content, and until its largest paint, for the same
         build of this site with and without the <code>modulepreload</code> links that{" "}
