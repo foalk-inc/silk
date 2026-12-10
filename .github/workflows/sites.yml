@@ -1,6 +1,6 @@
 name: Sites
 
-# Builds udone.dev (site/, with the examples as demos under /demo/) and
+# Builds udone.dev (site/, with the apps in demos/ under /demo/) and
 # docs.udone.dev (docs/) with udone itself, and deploys each as a Cloudflare
 # Worker with static assets, configured in cloudflare/. The first deploy
 # creates the Workers and their custom domains.
@@ -16,7 +16,7 @@ on:
     paths:
       - site/**
       - docs/**
-      - examples/**
+      - demos/**
       - serve/**
       - internal/**
       - go.mod
@@ -67,7 +67,7 @@ jobs:
           udone() { "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm "$@"; }
           udone -app site build
           for demo in solid react preact; do
-            udone -app "examples/$demo" -out "site/dist/demo/$demo" build
+            udone -app "demos/$demo" -out "site/dist/demo/$demo" build
           done
           udone -app docs build
       # The deploy steps run wrangler, which runs on Node: this is Cloudflare's

@@ -1,129 +1,246 @@
 import { For } from "solid-js";
-import CodeBlock from "../components/CodeBlock.tsx";
-import StatusNote from "../components/StatusNote.tsx";
+import ButtonLink from "../components/ButtonLink.tsx";
+import FeatureGrid from "../components/FeatureGrid.tsx";
+import type { Feature } from "../components/FeatureGrid.tsx";
+import Install from "../features/hero/Install.tsx";
+import Terminal from "../features/hero/Terminal.tsx";
+import type { Line } from "../features/hero/Terminal.tsx";
+import DemoFrame from "../features/demo/DemoFrame.tsx";
 
 const repo = "https://github.com/foalk-inc/udone";
+const docs = "https://docs.udone.dev";
 
-const points = [
+const session: readonly Line[] = [
+  { kind: "cmd", text: "udone new my-app" },
+  { kind: "out", text: "wrote the react app in my-app" },
+  { kind: "ok", text: "added react@^19.3.1" },
+  { kind: "ok", text: "added react-dom@^19.3.1" },
+  { kind: "out", text: "wrote package.json, js.lock, js.importmap.json" },
+  { kind: "cmd", text: "cd my-app && udone dev" },
+  { kind: "out", text: "ready  http://127.0.0.1:5199/" },
+  { kind: "dim", text: "no node_modules · no install scripts · nothing bundled" },
+];
+
+const frameworks = [
+  { name: "React", note: "as npm publishes it", class: "fw-react" },
+  { name: "Preact", note: "with preact-compat", class: "fw-preact" },
+  { name: "Solid", note: "official compiler", class: "fw-solid" },
+] as const;
+
+const features: readonly Feature[] = [
   {
+    icon: "bolt",
+    title: "Instant start",
+    body:
+      "No install step and nothing to pre-bundle. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
+  },
+  {
+    icon: "folder",
     title: "No node_modules",
-    body: "An app is its own files and nothing else. A new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, with no install step, so agents working side by side never wait for one.",
+    body:
+      "An app is its own files: a new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, so agents working side by side never wait.",
   },
   {
+    icon: "layers",
+    title: "Edits that keep state",
+    body:
+      "Saving applies the change in place. In Solid, components you did not touch keep their state; CSS swaps without a reload; errors show in the page.",
+  },
+  {
+    icon: "globe",
+    title: "Static, optimized output",
+    body:
+      "build writes plain files for any host and path: minified, every module declared up front with modulepreload, packages served from the CDN with their hashes.",
+  },
+];
+
+const steps = [
+  {
+    title: "Write TSX, nothing else",
+    body:
+      "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
+  },
+  {
+    title: "Compiled when the browser asks",
+    body:
+      "The dev server compiles each module when the browser asks for it, with Solid's own compiler or esbuild, inside one binary.",
+  },
+  {
+    title: "Packages served as published",
+    body:
+      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
+  },
+] as const;
+
+const safety: readonly Feature[] = [
+  {
+    icon: "shield",
     title: "No install scripts, ever",
-    body: "Package code never runs on your machine: there is no postinstall, and nothing is evaluated to resolve or build. The browser checks every file it loads against a hash taken from the npm package itself.",
+    body:
+      "There is no postinstall, and no package code is evaluated on your machine to resolve, install or build.",
   },
   {
-    title: "One binary",
-    body: "Resolving, locking, the dev server with HMR, compiling TSX and building for production are one Go program. The Solid compiler runs inside it as WASM. No Node.js, Deno or Bun.",
+    icon: "box",
+    title: "Every file checked",
+    body:
+      "Packages are verified against npm's sha512 integrity, and the browser checks each file against a sha384 hash before it runs it.",
   },
   {
-    title: "React, Preact and Solid",
-    body: "Real React runs as npm publishes it, through a small loader. Preact runs React code with preact-compat. Solid 2.0 compiles with its official compiler. Your TSX, unchanged.",
+    icon: "globe",
+    title: "No telemetry",
+    body:
+      "udone talks to the npm registry and the CDN, and to nothing else. The dev server answers only to your own machine.",
   },
-  {
-    title: "Serve, don't bundle",
-    body: "Saving a file is all a preview needs: modules are compiled as the browser asks for them, and packages load through an import map. That suits apps an AI writes and you look at right away.",
-  },
-  {
-    title: "Static output",
-    body: "build writes plain files for any host and any path: minified, with every module the page needs declared up front with modulepreload, and packages served from the CDN with their hashes.",
-  },
-] as const;
-
-const demos = [
-  { name: "Solid", path: "/demo/solid/", source: `${repo}/tree/main/examples/solid`, body: "Solid 2.0, compiled by the official compiler running as WASM inside udone." },
-  { name: "React", path: "/demo/react/", source: `${repo}/tree/main/examples/react`, body: "React 19 as npm publishes it, run by the commonjs plugin's loader. Nothing converted." },
-  { name: "Preact", path: "/demo/preact/", source: `${repo}/tree/main/examples/preact`, body: "Preact, with its ES modules loaded straight from the CDN." },
-] as const;
-
-const commands = `udone new my-app     # a React app, packages at their newest versions
-cd my-app
-udone dev            # http://127.0.0.1:5199/
-udone build          # static files in dist/`;
-
-const importMap = `<script type="importmap">
-{
-  "imports": {
-    "solid-js": "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js"
-  },
-  "integrity": {
-    "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js": "sha384-…"
-  }
-}
-</script>`;
+];
 
 export default function Home() {
   return (
     <>
       <section class="hero">
-        <p class="hero-eyebrow">A frontend toolchain built on what browsers already do.</p>
-        <h1 class="hero-title">No Node.js. Just Web.</h1>
-        <p class="hero-lead">
-          udone develops and builds React, Preact and Solid apps with native ES modules and import
-          maps. No node_modules, no install scripts, no bundler in the way: one binary, and the
-          browser does the rest.
+        <div class="hero-copy">
+          <p class="eyebrow">
+            <span class="pill">Preview</span> A frontend toolchain in one binary
+          </p>
+          <h1 class="hero-title">
+            No Node.js.
+            <br />
+            <span class="accent-text">Just Web.</span>
+          </h1>
+          <p class="hero-lead">
+            udone builds React, Preact and Solid apps with native ES modules and import maps. No
+            node_modules, no install scripts, no bundler in your way. One binary, and the browser
+            does the rest.
+          </p>
+          <div class="hero-actions">
+            <ButtonLink variant="primary" href={docs}>
+              Get started
+            </ButtonLink>
+            <ButtonLink variant="ghost" href={repo}>
+              View on GitHub
+            </ButtonLink>
+          </div>
+          <Install />
+        </div>
+        <Terminal title="~/projects" lines={session} />
+      </section>
+
+      <section class="frameworks" aria-label="Frameworks">
+        <p>Works with the TSX you already write</p>
+        <ul>
+          <For each={frameworks}>
+            {(fw) => (
+              <li class={fw.class}>
+                <strong>{fw.name}</strong>
+                <span>{fw.note}</span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="dx-title">
+        <p class="kicker">Developer experience</p>
+        <h2 id="dx-title" class="section-title">
+          Frontend development, as simple as a bowl of udon
+        </h2>
+        <FeatureGrid items={features} columns={4} />
+      </section>
+
+      <section class="section" id="demo" aria-labelledby="demo-title">
+        <p class="kicker">Live</p>
+        <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
+        <p class="section-lead">
+          The same task app, built by udone with React, Solid and Preact. Each one below is the real
+          thing, loaded from this site and the CDN as you watch. Add a task.
         </p>
-        <div class="hero-actions">
-          <a class="btn btn-primary" href="https://docs.udone.dev/">
-            Get started
-          </a>
-          <a class="btn btn-secondary" href="#demos">
-            See the demos
-          </a>
+        <DemoFrame />
+      </section>
+
+      <section class="section" aria-labelledby="how-title">
+        <p class="kicker">How it works</p>
+        <h2 id="how-title" class="section-title">From TSX to the browser, with nothing between</h2>
+        <ol class="steps">
+          <For each={steps}>
+            {(step, i) => (
+              <li class="step">
+                <p class="step-number">0{i() + 1}</p>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            )}
+          </For>
+        </ol>
+        <pre class="code" aria-label="The import map udone writes into index.html">
+          <code>
+            <span class="t-punct">&lt;</span>
+            <span class="t-tag">script</span> <span class="t-attr">type</span>
+            <span class="t-punct">=</span>
+            <span class="t-str">"importmap"</span>
+            <span class="t-punct">&gt;</span>
+            {"\n{\n  "}
+            <span class="t-key">"imports"</span>
+            {": {\n    "}
+            <span class="t-key">"react"</span>
+            {": "}
+            <span class="t-str">"/@udone/cjs/react.js"</span>
+            {",\n    "}
+            <span class="t-key">"solid-js"</span>
+            {": "}
+            <span class="t-str">"https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js"</span>
+            {"\n  },\n  "}
+            <span class="t-key">"integrity"</span>
+            {": {\n    "}
+            <span class="t-str">"https://cdn.jsdelivr.net/…/solid.js"</span>
+            {": "}
+            <span class="t-str">"sha384-…"</span>
+            {"\n  }\n}\n"}
+            <span class="t-punct">&lt;/</span>
+            <span class="t-tag">script</span>
+            <span class="t-punct">&gt;</span>
+          </code>
+        </pre>
+      </section>
+
+      <section class="section" aria-labelledby="safe-title">
+        <p class="kicker">Safe by default</p>
+        <h2 id="safe-title" class="section-title">Nothing runs that you did not write</h2>
+        <p class="section-lead">
+          npm packages can run code the moment you install them. With udone they never get the
+          chance: package code only ever runs in the browser, after the browser has checked it.
+        </p>
+        <FeatureGrid items={safety} columns={3} />
+      </section>
+
+      <section class="section oss" aria-labelledby="oss-title">
+        <div>
+          <p class="kicker">Free & open source</p>
+          <h2 id="oss-title" class="section-title">MIT licensed, built in the open</h2>
+          <p class="section-lead">
+            Every design decision is written down as an ADR in GitHub Discussions, with what we
+            measured and what is still open. Come and argue with them.
+          </p>
+        </div>
+        <div class="oss-links">
+          <ButtonLink variant="ghost" href={repo}>
+            GitHub
+          </ButtonLink>
+          <ButtonLink variant="ghost" href={`${repo}/discussions`}>
+            Discussions
+          </ButtonLink>
+          <ButtonLink variant="ghost" href={`${docs}/decisions`}>
+            Design decisions
+          </ButtonLink>
         </div>
       </section>
 
-      <section class="section" aria-labelledby="why">
-        <h2 id="why">Why udone</h2>
-        <ul class="card-grid">
-          <For each={points}>
-            {(point) => (
-              <li class="card">
-                <h3 class="card-title">{point.title}</h3>
-                <p>{point.body}</p>
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-
-      <section class="section" aria-labelledby="demos">
-        <h2 id="demos">Demos</h2>
-        <p>Each demo is built by udone from the example in the repository, and loads its packages from the CDN.</p>
-        <ul class="card-grid">
-          <For each={demos}>
-            {(demo) => (
-              <li class="card">
-                <h3 class="card-title">{demo.name}</h3>
-                <p>{demo.body}</p>
-                <p class="card-links">
-                  <a href={demo.path}>Open the demo</a> · <a href={demo.source}>Source</a>
-                </p>
-              </li>
-            )}
-          </For>
-        </ul>
-      </section>
-
-      <section class="section" aria-labelledby="use">
-        <h2 id="use">Four commands</h2>
-        <CodeBlock code={commands} label="Shell commands" />
-        <StatusNote>
-          The <code>udone</code> binary and its installer come with the first release. Until then
-          the same commands run from a checkout of the repository, as the{" "}
-          <a href="https://docs.udone.dev/">docs</a> show.
-        </StatusNote>
-      </section>
-
-      <section class="section" aria-labelledby="how">
-        <h2 id="how">The browser is the runtime</h2>
-        <p>
-          Your modules are compiled as the browser asks for them. Packages are the plain files of
-          the npm package, loaded through an import map that udone writes into{" "}
-          <code>index.html</code>, each with the hash the browser checks it against.
-        </p>
-        <CodeBlock code={importMap} label="Import map that udone writes into index.html" />
+      <section class="cta" aria-labelledby="cta-title">
+        <h2 id="cta-title">Start building with udone</h2>
+        <p>Hot, simple, and nothing in the bowl you did not ask for.</p>
+        <div class="hero-actions">
+          <ButtonLink variant="primary" href={docs}>
+            Get started
+          </ButtonLink>
+        </div>
       </section>
     </>
   );
