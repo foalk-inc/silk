@@ -15,14 +15,6 @@
     "solid-js@2.0.5/dist/refresh.dev.js": "sha384-1l1rSFDD+w1QICUz5JOzGt14moHANbiwt0l1ypIUwY8b3rECt/3ISdAPEKeDSt3o",
     "solid-js@2.0.5/dist/solid.dev.js": "sha384-i0FLOyi7KfNZ70q+XnFkNWEclj9FPHy79zLy212gzyB1pVGQO8DAmdJ4gEbN3lTh"
   },
-  "preload": [
-    "@solidjs/signals@2.0.5/dist/dev-shared.js",
-    "@solidjs/signals@2.0.5/dist/dev.js",
-    "@solidjs/web@2.0.5/dist/web.dev.js",
-    "solid-js@2.0.5/dist/internal.js",
-    "solid-js@2.0.5/dist/refresh.dev.js",
-    "solid-js@2.0.5/dist/solid.dev.js"
-  ],
   "production": {
     "imports": {
       "@solidjs/signals": "@solidjs/signals@2.0.5/dist/prod/index.js",

@@ -10,11 +10,6 @@
     "preact@11.3.0/hooks/dist/hooks.mjs": "sha384-BnFSROj4rXCUk4MlT0VC++AxkVC0uU+uskg90zQyY76MDnHkYRBC8816TvP1Rgsl",
     "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs": "sha384-kB1LDSGfWVSQqaUrVk6p+YcW1hYc4x2CvJNIplkLLqG/lToin1ju7gvbQ3516fQC"
   },
-  "preload": [
-    "preact@11.3.0/dist/preact.mjs",
-    "preact@11.3.0/hooks/dist/hooks.mjs",
-    "preact@11.3.0/jsx-runtime/dist/jsxRuntime.mjs"
-  ],
   "production": {
     "imports": {
       "preact": "preact@11.3.0/dist/preact.mjs",

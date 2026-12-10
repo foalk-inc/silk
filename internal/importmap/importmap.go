@@ -58,10 +58,10 @@ type Map struct {
 	// Exports names what the CommonJS file of each specifier in CommonJS
 	// exports, found statically, so that ES modules can import them by name.
 	Exports map[string][]string `json:"exports,omitempty"`
-	// Preload lists, sorted, the ES module files that the app loads however
-	// it runs: those its entries reach through static imports. A page can
-	// declare them up front, so the browser need not find them one import at
-	// a time. A file only an import() reaches is left out.
+	// Preload, in the production map only, lists, sorted, the ES module files
+	// its entries reach through static imports. A page can declare them up
+	// front, so the browser need not find them one import at a time. A file
+	// only an import() reaches is left out.
 	Preload []string `json:"preload,omitempty"`
 }
 
@@ -152,19 +152,26 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, CommonJSPlugin)
 		}
 	}
-	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, []string{"development"}, nil)
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, false)
 	if err != nil {
 		return nil, err
 	}
-	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, nil, map[string]string{"process.env.NODE_ENV": `"production"`})
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, true)
 	if err != nil {
 		return nil, err
 	}
 	return &Record{Plugins: plugins, Map: *developed, Production: *produced}, nil
 }
 
-// makeMap walks the app once, resolving `exports` with the given conditions.
-func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins, conditions []string, define map[string]string) (*Map, error) {
+// makeMap walks the app once for the development or the production build:
+// the `development` condition against none, and process.env.NODE_ENV set to
+// "production" or not. Only the production map lists what to preload, since
+// only build declares it.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string, production bool) (*Map, error) {
+	conditions, define := []string{"development"}, map[string]string(nil)
+	if production {
+		conditions, define = nil, map[string]string{"process.env.NODE_ENV": `"production"`}
+	}
 	starts, err := Entries(appDir)
 	if err != nil {
 		return nil, err
@@ -295,24 +302,26 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	slices.Sort(made.CommonJS)
-	roots := make([]string, len(starts))
-	for i, entry := range starts {
-		rel, err := filepath.Rel(pkgDir, entry)
-		if err != nil {
-			return nil, err
-		}
-		roots[i] = filepath.ToSlash(rel)
-	}
-	for file := range meta.static(roots) {
-		if filepath.IsLocal(file) && !isCommonJS(file) {
-			name, err := versioned(file)
+	if production {
+		roots := make([]string, len(starts))
+		for i, entry := range starts {
+			rel, err := filepath.Rel(pkgDir, entry)
 			if err != nil {
 				return nil, err
 			}
-			made.Preload = append(made.Preload, name)
+			roots[i] = filepath.ToSlash(rel)
 		}
+		for file := range meta.static(roots) {
+			if filepath.IsLocal(file) && !isCommonJS(file) {
+				name, err := versioned(file)
+				if err != nil {
+					return nil, err
+				}
+				made.Preload = append(made.Preload, name)
+			}
+		}
+		slices.Sort(made.Preload)
 	}
-	slices.Sort(made.Preload)
 	for file := range entries {
 		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
 		if err != nil {

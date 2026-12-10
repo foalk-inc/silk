@@ -423,6 +423,7 @@ func TestMake_Preload(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"eager@1.0.0/index.js", "eager@1.0.0/inner.js"}, made.Production.Preload,
 		"the files static imports reach, not what only an import() or nobody reaches, and not CommonJS")
+	assert.Empty(t, made.Preload, "only build declares preloads, so the development map has none")
 	assert.Contains(t, made.Production.Integrity, "lazy@1.0.0/deep.js", "the page may still load it, so it has its hash")
 }
 
