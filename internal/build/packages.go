@@ -3,14 +3,15 @@ package build
 import (
 	"crypto/sha256"
 	"crypto/sha512"
-	"encoding/json"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -34,7 +35,7 @@ import (
 func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hosted *importmap.Map, err error) {
 	files := slices.Sorted(maps.Keys(made.Integrity))
 	codes := make(map[string][]byte, len(files))
-	whole := sha256.New()
+	bodies := map[string][]byte{} // each CommonJS file's code, minified
 	for _, file := range files {
 		source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(importmap.TreePath(file))))
 		if err != nil {
@@ -43,26 +44,112 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 		if integrity(source) != made.Integrity[file] {
 			return "", nil, fmt.Errorf("%s in the cache does not match js.importmap.json; delete %s and build again", file, pkgDir)
 		}
-		code, err := minifyPackage(file, source, api.FormatESModule)
-		if _, commonJS := made.Requires[file]; commonJS && isScript(file) {
-			code, err = commonJSModule(file, source, made)
+		_, commonJS := made.Requires[file]
+		if !commonJS || !isScript(file) {
+			if codes[file], err = minifyPackage(file, source, api.FormatESModule); err != nil {
+				return "", nil, err
+			}
+			continue
 		}
-		if err != nil {
+		// Minified first on its own, where process.env.NODE_ENV is replaced:
+		// in the function commonJSModule puts it in, process is a parameter.
+		if bodies[file], err = minifyPackage(file, source, api.FormatCommonJS); err != nil {
 			return "", nil, err
 		}
-		codes[file] = code
-		fmt.Fprintf(whole, "%s\x00%d\x00", file, len(code))
-		whole.Write(code)
+	}
+	hosted = withoutForwarders(made, bodies)
+	for file, body := range bodies {
+		if _, ok := hosted.Requires[file]; !ok {
+			continue // a forwarder
+		}
+		if codes[file], err = commonJSModule(file, body, hosted); err != nil {
+			return "", nil, err
+		}
+	}
+	whole := sha256.New()
+	for _, file := range slices.Sorted(maps.Keys(codes)) {
+		fmt.Fprintf(whole, "%s\x00%d\x00", file, len(codes[file]))
+		whole.Write(codes[file])
 	}
 	dir = udone + "/npm/" + hex.EncodeToString(whole.Sum(nil)[:4]) + "/"
-	hosted = clonedMap(made)
-	for _, file := range files {
-		hosted.Integrity[file] = integrity(codes[file])
-		if err := writeFile(outDir, dir+file, string(codes[file])); err != nil {
+	for file, code := range codes {
+		hosted.Integrity[file] = integrity(code)
+		if err := writeFile(outDir, dir+file, string(code)); err != nil {
 			return "", nil, err
 		}
 	}
 	return dir, hosted, nil
+}
+
+// forwarder matches the minified code of a CommonJS file that only replaces
+// its exports with another file's: module.exports = require("./x").
+var forwarder = regexp.MustCompile(`^(?:"use strict";)?module\.exports=require\(("(?:[^"\\]|\\.)*")\);?\s*$`)
+
+// withoutForwarders is made without the CommonJS files that only forward to
+// another file, which is what a package's entry that picks its build by
+// process.env.NODE_ENV comes to once that is set: what requires a forwarder
+// requires its file instead, and a specifier that names one points at its
+// file. Requiring the file directly runs the same code at the same moment
+// and returns the same exports. bodies holds each CommonJS file's minified
+// code.
+func withoutForwarders(made *importmap.Map, bodies map[string][]byte) *importmap.Map {
+	to := map[string]string{} // forwarder -> the file it forwards to
+	for file, body := range bodies {
+		m := forwarder.FindSubmatch(body)
+		if m == nil {
+			continue
+		}
+		var specifier string
+		if json.Unmarshal(m[1], &specifier) != nil {
+			continue
+		}
+		if target, ok := made.Requires[file][specifier]; ok {
+			to[file] = target
+		}
+	}
+	resolve := func(file string) string {
+		for range len(to) + 1 { // a cycle of forwarders ends anywhere
+			next, ok := to[file]
+			if !ok {
+				break
+			}
+			file = next
+		}
+		return file
+	}
+	hosted := &importmap.Map{
+		Imports: maps.Clone(made.Imports), Integrity: map[string]string{},
+		Redirects: made.Redirects, Barrels: made.Barrels, Slow: made.Slow, Process: made.Process,
+		CommonJS: made.CommonJS, Requires: map[string]map[string]string{}, Exports: map[string][]string{},
+		Preload: made.Preload,
+	}
+	for file, hash := range made.Integrity {
+		if _, ok := to[file]; !ok {
+			hosted.Integrity[file] = hash
+		}
+	}
+	for file, requires := range made.Requires {
+		if _, ok := to[file]; ok {
+			continue
+		}
+		hosted.Requires[file] = map[string]string{}
+		for specifier, target := range requires {
+			hosted.Requires[file][specifier] = resolve(target)
+		}
+	}
+	for _, specifier := range made.CommonJS {
+		file := resolve(made.Imports[specifier])
+		hosted.Imports[specifier] = file
+		names := append(slices.Clone(hosted.Exports[file]), made.Exports[made.Imports[specifier]]...)
+		slices.Sort(names)
+		hosted.Exports[file] = slices.Compact(names)
+	}
+	for _, file := range made.Fetch {
+		if _, ok := to[file]; !ok {
+			hosted.Fetch = append(hosted.Fetch, file)
+		}
+	}
+	return hosted
 }
 
 // isScript reports whether a package file is JavaScript, which hostPackages
@@ -107,8 +194,11 @@ func minifyPackage(file string, source []byte, format api.Format) ([]byte, error
 // The code runs in a function with module, exports, require and process, as
 // the loader runs it. A file that starts with "use strict" is that function's
 // body; any other is the source of a new Function, as in the loader, since a
-// module is always strict.
-func commonJSModule(file string, source []byte, made *importmap.Map) ([]byte, error) {
+// module is always strict. All r needs is hoisted, so that it works even when
+// a cycle of imports calls it before the module itself has run.
+//
+// body is the file's code, minified as CommonJS.
+func commonJSModule(file string, body []byte, made *importmap.Map) ([]byte, error) {
 	requires := made.Requires[file]
 	var b strings.Builder
 	var cases strings.Builder
@@ -123,31 +213,28 @@ func commonJSModule(file string, source []byte, made *importmap.Map) ([]byte, er
 			fmt.Fprintf(&cases, "case %q: return __udone_%d;\n", specifier, i)
 		}
 	}
-	b.WriteString(`const __udone_process = { env: { NODE_ENV: "production" } };
-function __udone_require(specifier) {
+	name, err := json.Marshal(file)
+	if err != nil {
+		return nil, err
+	}
+	b.WriteString(`function __udone_require(specifier) {
 switch (specifier) {
 ` + cases.String() + `}
-const error = new Error("Cannot find module '" + specifier + "' from ` + strings.ReplaceAll(file, `"`, `\"`) + `");
+var error = new Error("Cannot find module '" + specifier + "' from " + ` + string(name) + `);
 error.code = "MODULE_NOT_FOUND";
 throw error;
 }
-let __udone_module;
+var __udone_module;
 function __udone_run() {
 if (__udone_module === undefined) {
 __udone_module = { exports: {} };
-__udone_code.call(__udone_module.exports, __udone_module, __udone_module.exports, __udone_require, __udone_process);
+__udone_code.call(__udone_module.exports, __udone_module, __udone_module.exports, __udone_require, { env: { NODE_ENV: "production" } });
 }
 return __udone_module.exports;
 }
 export { __udone_run as r };
 `)
 	head := b.String()
-	// Minified first on its own, where process.env.NODE_ENV is replaced: in
-	// the function, process is a parameter.
-	body, err := minifyPackage(file, source, api.FormatCommonJS)
-	if err != nil {
-		return nil, err
-	}
 	if strict(body) {
 		code, err := minifyPackage(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
 		if err == nil {
@@ -158,7 +245,10 @@ export { __udone_run as r };
 	if err != nil {
 		return nil, err
 	}
-	return minifyPackage(file, []byte(head+`const __udone_code = new Function("module", "exports", "require", "process", `+string(quoted)+");\n"), api.FormatESModule)
+	return minifyPackage(file, []byte(head+`function __udone_code(module, exports, require, process) {
+return new Function("module", "exports", "require", "process", `+string(quoted)+`).call(this, module, exports, require, process);
+}
+`), api.FormatESModule)
 }
 
 // strict reports whether JavaScript source starts with a "use strict"
