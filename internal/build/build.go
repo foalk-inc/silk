@@ -152,8 +152,11 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 // plain .js is copied too, for a URL may name it.
 func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
-	for entry, script := range scripts.entries {
-		written[filepath.Join(outDir, filepath.FromSlash(script))] = entry
+	for entry := range scripts.entries {
+		// bundle names the entry's file by its content, but the entry's
+		// import.meta.url names where its module would be, as src/main.js, and
+		// nothing else may be written there.
+		written[filepath.Join(outDir, filepath.FromSlash(builtName(entry)))] = entry
 	}
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -179,7 +182,7 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			content = []byte(builtPage(string(content), head))
+			content = []byte(builtPage(string(content), head, scripts.entries))
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") && tailwind.Uses(content):
 			if styles == nil {
 				return tailwind.NotEnabled(filepath.ToSlash(rel))
@@ -299,11 +302,16 @@ func clearOut(appDir, outDir string) error {
 // Root-relative URLs in src and href attributes.
 var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 
-// builtPage inserts head and makes the page's own URLs relative.
-func builtPage(page, head string) string {
+// builtPage inserts head and makes the page's own URLs relative, pointing
+// those of entries at the files written for them.
+func builtPage(page, head string, entries map[string]string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
-		return m[1] + `="./` + builtName(m[2]) + `"`
+		built, ok := entries[m[2]]
+		if !ok {
+			built = builtName(m[2])
+		}
+		return m[1] + `="./` + built + `"`
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }

@@ -139,13 +139,28 @@ export default function Commands() {
         </For>
       </dl>
 
+      <div data-since="0.4.0">
+        <h2>Hashed file names</h2>
+        <p>
+          <code>build</code> names the files it bundles the app into by their content, as{" "}
+          <code>src/main.1a2b3c4d.js</code>. With several entry scripts, that is{" "}
+          <code>@udone/app.1a2b3c4d.js</code> and a small file per entry that imports it. index.html
+          points at these names. A host can keep these files for good: serve names matching{" "}
+          <code>{".[0-9a-f]{8}.js"}</code> with{" "}
+          <code>Cache-Control: public, max-age=31536000, immutable</code>, and keep revalidating
+          index.html. A returning visitor then loads the app from the cache without asking the host.
+          The other files keep their names, since something may name them by URL: style sheets, the
+          plain <code>.js</code> files copied from <code>src</code>, and the rest.
+        </p>
+      </div>
+
       <h2>Not implemented yet</h2>
       <ul>
         <li>
           <code>add &lt;package&gt;</code>, and <code>tidy -u</code> for a single package
         </li>
         <li>
-          Hashed file names and source maps in the output of <code>build</code>
+          Source maps in the output of <code>build</code>
         </li>
       </ul>
     </>
