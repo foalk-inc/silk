@@ -116,7 +116,7 @@ func TestBuild_Record(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	tests := map[string]struct {
-		main   string
+		main    string
 		lock    string
 		plugins []string
 		remove  bool
