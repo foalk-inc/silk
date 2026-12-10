@@ -86,26 +86,37 @@ func barrel(pkgDir, specifier string, names []string, conditions []string, defin
 	if len(names) == 0 || slices.Contains(names, wholeModule) {
 		return nil, "", nil
 	}
+	module, entry, err := reexports(pkgDir, specifier, "export { "+strings.Join(names, ", ")+" } from "+quote(specifier)+";", conditions, define)
+	if err != nil || module == "" {
+		return nil, "", err
+	}
+	return &Barrel{Names: names, Module: module}, entry, nil
+}
+
+// reexports bundles source, which re-exports from specifier, leaving the files
+// the specifier's entry re-exports unbundled. It returns the module and the
+// entry, a name relative to pkgDir, or "" when the specifier is not a barrel.
+func reexports(pkgDir, specifier, source string, conditions []string, define map[string]string) (string, string, error) {
 	pkg := filepath.Join(pkgDir, filepath.FromSlash(PackageName(specifier)))
 	manifest, err := os.ReadFile(filepath.Join(pkg, "package.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, "", nil
+		return "", "", nil
 	} else if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
 	var declared struct {
 		SideEffects any `json:"sideEffects"`
 	}
 	if err := json.Unmarshal(manifest, &declared); err != nil {
-		return nil, "", fmt.Errorf("%s: %w", filepath.Join(pkg, "package.json"), err)
+		return "", "", fmt.Errorf("%s: %w", filepath.Join(pkg, "package.json"), err)
 	}
 	if declared.SideEffects != false {
-		return nil, "", nil
+		return "", "", nil
 	}
 
 	entry := ""
 	result := api.Build(api.BuildOptions{
-		Stdin:         &api.StdinOptions{Contents: "export { " + strings.Join(names, ", ") + " } from " + quote(specifier) + ";", ResolveDir: pkgDir},
+		Stdin:         &api.StdinOptions{Contents: source, ResolveDir: pkgDir},
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false,
@@ -144,13 +155,13 @@ func barrel(pkgDir, specifier string, names []string, conditions []string, defin
 	// does one with code of its own, which the wrapper would otherwise serve
 	// from somewhere it was not published.
 	if len(result.Errors) > 0 || len(result.OutputFiles) != 1 || !importsAndExports.Match(result.OutputFiles[0].Contents) {
-		return nil, "", nil
+		return "", "", nil
 	}
 	name, err := filepath.Rel(pkgDir, entry)
 	if err != nil {
-		return nil, "", err
+		return "", "", err
 	}
-	return &Barrel{Names: names, Module: string(result.OutputFiles[0].Contents)}, filepath.ToSlash(name), nil
+	return string(result.OutputFiles[0].Contents), filepath.ToSlash(name), nil
 }
 
 // quote is s as a JavaScript string literal.
@@ -164,40 +175,61 @@ var (
 	// export of one's names as an import and a local export.
 	importFrom = regexp.MustCompile(`(?m)^import (.+) from ("[^"]+");$`)
 	importOnly = regexp.MustCompile(`(?m)^import ("[^"]+");$`)
+	// esbuild heads the code of each file with a comment naming it.
+	fileComment = regexp.MustCompile(`(?m)^// (.+)$`)
 )
 
 // importedNames reads, from esbuild's output for the app, the names imported
-// from each specifier. A specifier written anywhere else in the output, as in
-// import() or export * from, counts as used whole.
-func importedNames(outputs []api.OutputFile, specifiers map[string]bool) map[string][]string {
+// from each specifier, and a file that uses it as a whole if one does. A
+// specifier written anywhere else in the output, as in import() or export *
+// from, counts as used whole.
+func importedNames(outputs []api.OutputFile, specifiers map[string]bool) (names map[string][]string, whole map[string]string) {
+	names, whole = map[string][]string{}, map[string]string{}
+	for _, output := range outputs {
+		headers := fileComment.FindAllSubmatchIndex(output.Contents, -1)
+		for i, header := range headers {
+			end := len(output.Contents)
+			if i+1 < len(headers) {
+				end = headers[i+1][0]
+			}
+			file, code := string(output.Contents[header[2]:header[3]]), output.Contents[header[1]:end]
+			for specifier, used := range fileNames(code, specifiers) {
+				names[specifier] = append(names[specifier], used...)
+				if slices.Contains(used, wholeModule) && whole[specifier] == "" {
+					whole[specifier] = file
+				}
+			}
+		}
+	}
+	for specifier := range names {
+		slices.Sort(names[specifier])
+		names[specifier] = slices.Compact(names[specifier])
+	}
+	return names, whole
+}
+
+// fileNames reads the names one file's code imports from each specifier.
+func fileNames(code []byte, specifiers map[string]bool) map[string][]string {
 	names := map[string][]string{}
 	read := map[string]int{} // the mentions understood, by specifier
-	add := func(quoted string, more ...string) {
+	add := func(quoted []byte, more ...string) {
 		var specifier string
-		if json.Unmarshal([]byte(quoted), &specifier) != nil {
+		if json.Unmarshal(quoted, &specifier) != nil {
 			return
 		}
 		read[specifier]++
 		names[specifier] = append(names[specifier], more...)
 	}
-	for _, output := range outputs {
-		for _, m := range importFrom.FindAllSubmatch(output.Contents, -1) {
-			add(string(m[2]), clauseNames(string(m[1]))...)
-		}
-		for _, m := range importOnly.FindAllSubmatch(output.Contents, -1) {
-			add(string(m[1]))
-		}
+	for _, m := range importFrom.FindAllSubmatch(code, -1) {
+		add(m[2], clauseNames(string(m[1]))...)
+	}
+	for _, m := range importOnly.FindAllSubmatch(code, -1) {
+		add(m[1])
 	}
 	for specifier := range specifiers {
-		mentions := 0
-		for _, output := range outputs {
-			mentions += bytes.Count(output.Contents, []byte(quote(specifier)))
-		}
-		if mentions > read[specifier] {
+		if bytes.Count(code, []byte(quote(specifier))) > read[specifier] {
 			names[specifier] = append(names[specifier], wholeModule)
 		}
-		slices.Sort(names[specifier])
-		names[specifier] = slices.Compact(names[specifier])
 	}
 	return names
 }

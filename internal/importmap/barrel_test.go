@@ -155,6 +155,7 @@ console.log(D, a, b, c, two, import("six"));`,
 	assert.Equal(t, []string{"d"}, got.Names["four"])
 	assert.Empty(t, got.Names["five"])
 	assert.Equal(t, []string{"*"}, got.Names["six"])
+	assert.Equal(t, map[string]string{"two": "src/main.tsx", "three": "src/main.tsx", "six": "src/main.tsx"}, got.Whole)
 }
 
 // The browser requires every name a module imports, used or not.

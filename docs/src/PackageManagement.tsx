@@ -72,7 +72,8 @@ export default function PackageManagement() {
         that re-exports just the names your app imports. The record lists these under{" "}
         <code>barrels</code>, and <code>dev</code> remakes it when you import a new name. The
         package loads as published instead if you import it whole (<code>import * as</code> or{" "}
-        <code>import()</code>), or if another package imports it too.
+        <code>import()</code>), or if another package imports it too. When that means 100 files or
+        more, <code>tidy</code>, <code>dev</code> and <code>build</code> warn and say what caused it.
       </p>
 
       <h2>When versions change</h2>
