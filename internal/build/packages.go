@@ -68,7 +68,7 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 	}
 	whole := sha256.New()
 	for _, file := range slices.Sorted(maps.Keys(codes)) {
-		fmt.Fprintf(whole, "%s\x00%d\x00", file, len(codes[file]))
+		whole.Write(fmt.Appendf(nil, "%s\x00%d\x00", file, len(codes[file])))
 		whole.Write(codes[file])
 	}
 	dir = udone + "/npm/" + hex.EncodeToString(whole.Sum(nil)[:4]) + "/"
