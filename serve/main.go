@@ -6,6 +6,7 @@
 //	serve [flags] update    resolve everything again
 //	serve [flags] tidy      match package.json to the imports, then install
 //	serve [flags] build     write static files to -out; never write the lock
+//	serve [flags] new DIR   write the app of -template into DIR, then tidy it
 //
 // The cache only makes dev faster: when -cache holds the locked packages they
 // are served locally, otherwise the browser loads them from -cdn. install also
@@ -47,13 +48,14 @@ import (
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/scaffold"
 	"github.com/foalk-inc/udone/internal/tidy"
 	"github.com/foalk-inc/udone/internal/wasm"
 )
 
 type config struct {
-	command, wasm, app, cache, cdn, addr, out string
-	minAge                                    time.Duration
+	command, wasm, app, cache, cdn, addr, out, template string
+	minAge                                              time.Duration
 }
 
 func main() {
@@ -64,10 +66,14 @@ func main() {
 	flag.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 	flag.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 	flag.StringVar(&cfg.out, "out", "", "build output directory (default <app>/dist)")
+	flag.StringVar(&cfg.template, "template", "react", "the app new writes: "+strings.Join(scaffold.Templates(), ", "))
 	flag.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
 	verbose := flag.Bool("v", false, "also log every request and fetched package")
 	flag.Parse()
 	cfg.command = flag.Arg(0)
+	if cfg.command == "new" {
+		cfg.app = flag.Arg(1)
+	}
 	if err := cfg.check(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -91,8 +97,11 @@ func (c config) check() error {
 	if c.wasm == "" {
 		return errors.New("-wasm is required")
 	}
-	if !slices.Contains([]string{"dev", "install", "update", "tidy", "build"}, c.command) {
-		return errors.New("usage: serve [flags] dev|install|update|tidy|build")
+	if !slices.Contains([]string{"dev", "install", "update", "tidy", "build", "new"}, c.command) {
+		return errors.New("usage: serve [flags] dev|install|update|tidy|build|new DIR")
+	}
+	if c.command == "new" && c.app == "" {
+		return errors.New("usage: serve [flags] new DIR")
 	}
 	if c.command != "dev" && c.command != "build" && c.cache == "" {
 		return errors.New("-cache is required for " + c.command)
@@ -104,6 +113,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	appDir, err := filepath.Abs(cfg.app)
 	if err != nil {
 		return err
+	}
+	if cfg.command == "new" {
+		if err := scaffold.Write(appDir, cfg.template); err != nil {
+			return err
+		}
+		fmt.Printf("wrote the %s app in %s\n", cfg.template, appDir)
+		cfg.command = "tidy" // adds what the app imports, at the newest versions
+		defer func() {
+			if err == nil {
+				fmt.Printf("next: serve -app %s dev\n", cfg.app)
+			}
+		}()
 	}
 	var cacheDir, wazeroDir string // empty: dev without a cache
 	if cfg.cache != "" {
@@ -131,24 +152,20 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	} else if err != nil {
 		return err
 	}
-	m, err := npm.ParseManifest(content)
-	if err != nil {
-		return err
-	}
-	development, err := compilerFor(m, h, false)
-	if err != nil {
-		return err
-	}
-	production, err := compilerFor(m, h, true)
-	if err != nil {
-		return err
-	}
 	locked := oldLock
 	if cfg.command == "update" {
 		locked = nil
 	}
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
+		m, err := npm.ParseManifest(content)
+		if err != nil {
+			return err
+		}
+		c, err := compilerFor(m, h, false)
+		if err != nil {
+			return err
+		}
+		result, err := tidy.Tidy(ctx, c, client, appDir, content, locked)
 		if err != nil {
 			return err
 		}
@@ -161,6 +178,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 	}
 	declared, err := npm.ParseManifest(content)
+	if err != nil {
+		return err
+	}
+	// After tidy, which may have added the framework that picks them.
+	development, err := compilerFor(declared, h, false)
+	if err != nil {
+		return err
+	}
+	production, err := compilerFor(declared, h, true)
 	if err != nil {
 		return err
 	}
