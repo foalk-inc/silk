@@ -48,6 +48,14 @@ var (
 	wrapperCJSPath = regexp.MustCompile(`from "(?:\.\./)+cjs\.js"`)
 	endScriptTag   = regexp.MustCompile(`(?i)</script`)
 	endStyleTag    = regexp.MustCompile(`(?i)</style`)
+	scriptTag      = regexp.MustCompile(`(?is)<script\b[^>]*>\s*</script>|<script\b[^>]*/>`)
+	moduleAttr     = regexp.MustCompile(`(?i)\btype\s*=\s*["']module["']`)
+	srcAttr        = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']([^"']+)["']`)
+	linkTag        = regexp.MustCompile(`(?i)<link\b[^>]*>`)
+	stylesheetAttr = regexp.MustCompile(`(?i)\brel\s*=\s*["']stylesheet["']`)
+	hrefAttr       = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']+)["']`)
+	closeHeadTag   = regexp.MustCompile(`(?i)</head>`)
+	closeBodyTag   = regexp.MustCompile(`(?i)</body>`)
 )
 
 // Build compiles the playground files and assembles a self-contained srcdoc HTML
@@ -64,18 +72,14 @@ func Build(ctx context.Context, req Request) Response {
 	if err != nil {
 		return fail(err.Error())
 	}
-	entry := req.Entry
-	if entry == "" {
-		entry = "main.tsx"
-	}
-	entry, err = normalizePath(entry)
+	entry, err := detectEntry(req.Entry, files)
 	if err != nil {
-		return fail(fmt.Sprintf("invalid entry %q: %v", req.Entry, err))
+		return fail(err.Error())
 	}
 	if _, ok := files[entry]; !ok {
 		return fail(fmt.Sprintf("entry file %q not found", entry))
 	}
-	if path.Ext(entry) == ".css" {
+	if ext := path.Ext(entry); ext == ".css" || ext == ".html" || ext == ".json" {
 		return fail(fmt.Sprintf("entry file %q must be a JavaScript or TypeScript module", entry))
 	}
 
@@ -98,13 +102,21 @@ func Build(ctx context.Context, req Request) Response {
 	compiled := make(map[string]string)
 	var cssFiles []string
 	var jsFiles []string
+	var jsonFiles []string
 
 	for _, name := range names {
 		src := files[name]
 		ext := path.Ext(name)
 		switch {
+		case name == "index.html" || name == "package.json":
+			// Non-compiled project files edited in the explorer.
 		case ext == ".css":
 			cssFiles = append(cssFiles, name)
+		case ext == ".json":
+			if !json.Valid([]byte(src)) {
+				return fail(fmt.Sprintf("%s: invalid JSON", name))
+			}
+			jsonFiles = append(jsonFiles, name)
 		case ext == ".js" || ext == ".mjs":
 			compiled[name] = src
 			jsFiles = append(jsFiles, name)
@@ -128,7 +140,7 @@ func Build(ctx context.Context, req Request) Response {
 		compiled[name] = rewritten
 	}
 
-	execMapJSON, err := buildExecutableImportMap(m, cdn, nodeEnv, compiled, jsFiles, cssFiles)
+	execMapJSON, err := buildExecutableImportMap(m, cdn, nodeEnv, compiled, files, jsFiles, cssFiles, jsonFiles)
 	if err != nil {
 		return fail(err.Error())
 	}
@@ -148,6 +160,34 @@ func Build(ctx context.Context, req Request) Response {
 
 func fail(msg string) Response {
 	return Response{OK: false, Error: msg}
+}
+
+func detectEntry(explicit string, files map[string]string) (string, error) {
+	if explicit != "" {
+		norm, err := normalizePath(explicit)
+		if err != nil {
+			return "", fmt.Errorf("invalid entry %q: %w", explicit, err)
+		}
+		return norm, nil
+	}
+	if page, ok := files["index.html"]; ok {
+		for _, tag := range scriptTag.FindAllString(page, -1) {
+			if !moduleAttr.MatchString(tag) {
+				continue
+			}
+			if m := srcAttr.FindStringSubmatch(tag); m != nil {
+				if norm, err := normalizePath(m[1]); err == nil {
+					if _, exists := files[norm]; exists {
+						return norm, nil
+					}
+				}
+			}
+		}
+	}
+	if _, ok := files["src/main.tsx"]; ok {
+		return "src/main.tsx", nil
+	}
+	return "main.tsx", nil
 }
 
 func loadRecord(framework string) (importmap.Record, error) {
@@ -290,7 +330,7 @@ func resolveFile(target string, files map[string]string) (string, bool) {
 	return "", false
 }
 
-func buildExecutableImportMap(m *importmap.Map, cdn, nodeEnv string, compiled map[string]string, jsFiles, cssFiles []string) (string, error) {
+func buildExecutableImportMap(m *importmap.Map, cdn, nodeEnv string, compiled, files map[string]string, jsFiles, cssFiles, jsonFiles []string) (string, error) {
 	imports := make(map[string]string)
 	integrity := make(map[string]string)
 
@@ -329,6 +369,9 @@ func buildExecutableImportMap(m *importmap.Map, cdn, nodeEnv string, compiled ma
 	}
 	for _, name := range cssFiles {
 		imports["@play/"+name] = dataURL("")
+	}
+	for _, name := range jsonFiles {
+		imports["@play/"+name] = dataURL("export default " + files[name] + ";\n")
 	}
 
 	b, err := json.Marshal(map[string]any{
@@ -376,32 +419,109 @@ func buildDisplayImportMap(m *importmap.Map, cdn, nodeEnv string) (string, error
 }
 
 func buildHTML(m *importmap.Map, cdn, nodeEnv, entry string, files map[string]string, cssFiles []string, execMapJSON string) string {
+	var headParts strings.Builder
+	if m.Process {
+		headParts.WriteString(`<script>globalThis.process = { env: { NODE_ENV: "` + html.EscapeString(nodeEnv) + `" } };</script>` + "\n")
+	}
+	headParts.WriteString(`<script type="importmap">`)
+	headParts.WriteString(endScriptTag.ReplaceAllString(execMapJSON, `<\/script`))
+	headParts.WriteString("</script>\n")
+	for _, file := range m.Preload {
+		headParts.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(cdn+file) + `"`)
+		if hash := m.Integrity[file]; hash != "" {
+			headParts.WriteString(` integrity="` + html.EscapeString(hash) + `"`)
+		}
+		headParts.WriteString(">\n")
+	}
+	headParts.WriteString(bridgeScript)
+
+	entryJSON, _ := json.Marshal("@play/" + entry)
+	entryScript := `<script type="module">` + "\n" +
+		`import(` + string(entryJSON) + `).then(() => parent.postMessage({ source: "udone-play", type: "ready" }, "*")).catch((err) => parent.postMessage({ source: "udone-play", type: "error", message: String((err && err.stack) || err) }, "*"));` +
+		"\n</script>"
+
+	if page, ok := files["index.html"]; ok {
+		injectedCSS := map[string]bool{}
+		page = linkTag.ReplaceAllStringFunc(page, func(tag string) string {
+			if !stylesheetAttr.MatchString(tag) {
+				return tag
+			}
+			m := hrefAttr.FindStringSubmatch(tag)
+			if m == nil {
+				return tag
+			}
+			norm, err := normalizePath(m[1])
+			if err != nil || path.Ext(norm) != ".css" {
+				return tag
+			}
+			css, exists := files[norm]
+			if !exists {
+				return tag
+			}
+			injectedCSS[norm] = true
+			return styleTag(norm, css)
+		})
+
+		var extraCSS strings.Builder
+		for _, name := range cssFiles {
+			if !injectedCSS[name] {
+				extraCSS.WriteString(styleTag(name, files[name]))
+				extraCSS.WriteByte('\n')
+			}
+		}
+
+		headInject := headParts.String() + extraCSS.String()
+		if strings.Contains(page, "<!-- importmap -->") {
+			page = strings.Replace(page, "<!-- importmap -->", headInject, 1)
+		} else if loc := closeHeadTag.FindStringIndex(page); loc != nil {
+			page = page[:loc[0]] + headInject + page[loc[0]:]
+		} else {
+			page = headInject + page
+		}
+
+		replacedEntry := false
+		page = scriptTag.ReplaceAllStringFunc(page, func(tag string) string {
+			if replacedEntry || !moduleAttr.MatchString(tag) {
+				return tag
+			}
+			m := srcAttr.FindStringSubmatch(tag)
+			if m == nil {
+				return tag
+			}
+			norm, err := normalizePath(m[1])
+			if err != nil || norm != entry {
+				return tag
+			}
+			replacedEntry = true
+			return entryScript
+		})
+		if !replacedEntry {
+			if loc := closeBodyTag.FindStringIndex(page); loc != nil {
+				page = page[:loc[0]] + entryScript + "\n" + page[loc[0]:]
+			} else {
+				page += "\n" + entryScript + "\n"
+			}
+		}
+		return page
+	}
+
 	var b strings.Builder
 	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
 	for _, name := range cssFiles {
-		b.WriteString(`<style data-file="` + html.EscapeString(name) + `">`)
-		b.WriteString(endStyleTag.ReplaceAllString(files[name], `<\/style`))
-		b.WriteString("</style>\n")
+		b.WriteString(styleTag(name, files[name]))
+		b.WriteByte('\n')
 	}
-	if m.Process {
-		b.WriteString(`<script>globalThis.process = { env: { NODE_ENV: "` + html.EscapeString(nodeEnv) + `" } };</script>` + "\n")
-	}
-	b.WriteString(`<script type="importmap">`)
-	b.WriteString(endScriptTag.ReplaceAllString(execMapJSON, `<\/script`))
-	b.WriteString("</script>\n")
-	for _, file := range m.Preload {
-		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(cdn+file) + `"`)
-		if hash := m.Integrity[file]; hash != "" {
-			b.WriteString(` integrity="` + html.EscapeString(hash) + `"`)
-		}
-		b.WriteString(">\n")
-	}
-	b.WriteString(bridgeScript)
-	b.WriteString("</head>\n<body>\n<div id=\"root\"></div>\n<script type=\"module\">\n")
-	entryJSON, _ := json.Marshal("@play/" + entry)
-	b.WriteString(`import(` + string(entryJSON) + `).then(() => parent.postMessage({ source: "udone-play", type: "ready" }, "*")).catch((err) => parent.postMessage({ source: "udone-play", type: "error", message: String((err && err.stack) || err) }, "*"));`)
-	b.WriteString("\n</script>\n</body>\n</html>\n")
+	b.WriteString(headParts.String())
+	b.WriteString("</head>\n<body>\n<div id=\"root\"></div>\n")
+	b.WriteString(entryScript)
+	b.WriteString("\n</body>\n</html>\n")
 	return b.String()
+}
+
+func styleTag(name, css string) string {
+	return `<style data-file="` + html.EscapeString(name) + `">` +
+		endStyleTag.ReplaceAllString(css, `<\/style`) +
+		`</style>`
 }
 
 func dataURL(js string) string {

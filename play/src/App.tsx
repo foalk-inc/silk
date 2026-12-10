@@ -1,11 +1,13 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createPlaygroundCompiler, type CompilerStatus, type Framework, type PlaygroundCompiler } from "./compiler.ts";
 import Editor from "./Editor.tsx";
-import { highlightCode } from "./highlight.ts";
-import { presets, type PresetId } from "./presets.ts";
+import FileTree from "./FileTree.tsx";
+import { defaultOpenFile, templates } from "./presets.js";
 import { decodeShareHash, encodeShareHash } from "./share.ts";
+import { buildZip } from "./zip.ts";
 
 type InspectorTab = "preview" | "output" | "importmap";
+type ViewportMode = "desktop" | "mobile";
 
 type ConsoleEntry = {
   id: number;
@@ -19,17 +21,27 @@ const frameworks: { id: Framework; label: string }[] = [
   { id: "preact", label: "Preact" },
 ];
 
-const presetIds: { id: PresetId; label: string }[] = [
-  { id: "tasks", label: "Tasks" },
-  { id: "counter", label: "Counter" },
-];
+const PROTECTED_FILES = new Set(["index.html", "package.json", "src/main.tsx"]);
 
 export default function App() {
+  const initialFiles = { ...templates.react };
   const [framework, setFramework] = createSignal<Framework>("react");
-  const [presetId, setPresetId] = createSignal<PresetId>("tasks");
-  const [files, setFiles] = createSignal<Record<string, string>>({ ...presets.react.tasks.files });
-  const [activeFile, setActiveFile] = createSignal("main.tsx");
+  const [files, setFiles] = createSignal<Record<string, string>>(initialFiles);
+  const [openTabs, setOpenTabs] = createSignal<string[]>([
+    defaultOpenFile,
+    "src/components/Counter.tsx",
+  ]);
+  const [activeFile, setActiveFile] = createSignal(defaultOpenFile);
+  const [projectKey, setProjectKey] = createSignal(1);
+
+  const [sidebarOpen, setSidebarOpen] = createSignal(true);
+  const [sidebarWidth, setSidebarWidth] = createSignal(220);
+  const [editorRatio, setEditorRatio] = createSignal(0.5);
+  const [dragging, setDragging] = createSignal<"sidebar" | "split" | null>(null);
+
   const [inspector, setInspector] = createSignal<InspectorTab>("preview");
+  const [viewport, setViewport] = createSignal<ViewportMode>("desktop");
+  const [previewNonce, setPreviewNonce] = createSignal(0);
 
   const [status, setStatus] = createSignal<CompilerStatus>("loading-go");
   const [previewHTML, setPreviewHTML] = createSignal("");
@@ -41,46 +53,32 @@ export default function App() {
 
   const [consoleEntries, setConsoleEntries] = createSignal<ConsoleEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = createSignal(false);
-  const [addingFile, setAddingFile] = createSignal(false);
-  const [newFileName, setNewFileName] = createSignal("");
-  const [newFileError, setNewFileError] = createSignal<string | null>(null);
   const [shareLabel, setShareLabel] = createSignal("Share");
 
+  let workspaceRef: HTMLDivElement | undefined;
   let iframeRef: HTMLIFrameElement | undefined;
-  let newFileInputRef: HTMLInputElement | undefined;
   let compiler: PlaygroundCompiler | undefined;
   let debounceTimer: number | undefined;
   let nextConsoleId = 1;
 
-  const fileList = createMemo(() => {
-    const names = Object.keys(files());
-    return names.sort((a, b) => {
-      if (a === "main.tsx") return -1;
-      if (b === "main.tsx") return 1;
-      return a.localeCompare(b);
-    });
-  });
-
   const activeContent = createMemo(() => files()[activeFile()] ?? "");
+  const activeBreadcrumbs = createMemo(() => activeFile().split("/"));
 
   const outputCode = createMemo(() => {
     const map = compiledFiles();
     const cur = activeFile();
     if (cur in map) return map[cur];
     const firstKey = Object.keys(map)[0];
-    return firstKey ? map[firstKey] : "// Select a .tsx, .ts, or .js file to inspect its compiled output.";
+    return firstKey ? map[firstKey] : "// Select a .tsx, .ts, or .js file to inspect its compiled ESM output.";
   });
-
-  const outputHTML = createMemo(() => highlightCode(outputCode(), "output.js"));
 
   const runCompile = async (fw: Framework, currentFiles: Record<string, string>) => {
     if (!compiler) return;
     const outcome = await compiler.compile({
       framework: fw,
-      entry: "main.tsx",
       files: currentFiles,
     });
-    if (!outcome) return; // superseded by a newer edit
+    if (!outcome) return;
     setDurationMs(outcome.durationMs);
     if (!outcome.result.ok) {
       setCompileError(outcome.result.error || "Compilation failed");
@@ -130,8 +128,30 @@ export default function App() {
   };
   window.addEventListener("message", onMessage);
 
+  const onPointerMove = (e: PointerEvent) => {
+    const mode = dragging();
+    if (!mode || !workspaceRef) return;
+    const rect = workspaceRef.getBoundingClientRect();
+    if (mode === "sidebar") {
+      const w = Math.max(150, Math.min(360, e.clientX - rect.left));
+      setSidebarWidth(w);
+    } else if (mode === "split") {
+      const leftOffset = sidebarOpen() ? sidebarWidth() + 4 : 0;
+      const avail = rect.width - leftOffset - 4;
+      if (avail > 200) {
+        const ratio = (e.clientX - rect.left - leftOffset) / avail;
+        setEditorRatio(Math.max(0.25, Math.min(0.75, ratio)));
+      }
+    }
+  };
+  const onPointerUp = () => setDragging(null);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+
   onCleanup(() => {
     window.removeEventListener("message", onMessage);
+    window.removeEventListener("pointermove", onPointerMove);
+    window.removeEventListener("pointerup", onPointerUp);
     if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
     compiler?.dispose();
   });
@@ -139,45 +159,55 @@ export default function App() {
   void (async () => {
     const shared = await decodeShareHash(window.location.hash);
     if (shared) {
+      const initial = shared.active && shared.active in shared.files
+        ? shared.active
+        : shared.files[defaultOpenFile]
+          ? defaultOpenFile
+          : Object.keys(shared.files)[0];
       setFramework(shared.framework);
       setFiles(shared.files);
-      setActiveFile(shared.active ?? (shared.files["main.tsx"] ? "main.tsx" : Object.keys(shared.files)[0]));
+      setOpenTabs([initial]);
+      setActiveFile(initial);
+      setProjectKey((k) => k + 1);
       scheduleCompile(shared.framework, shared.files, true);
     } else {
       scheduleCompile(framework(), files(), true);
     }
   })();
 
-  createEffect(
-    () => addingFile(),
-    (open) => {
-      if (open) newFileInputRef?.focus();
-    },
-  );
-
-  const switchFramework = (fw: Framework) => {
-    if (fw === framework()) return;
-    const nextFiles = { ...presets[fw][presetId()].files };
+  const loadFramework = (fw: Framework) => {
+    const nextFiles = { ...templates[fw] };
+    const tabs = [defaultOpenFile, "src/components/Counter.tsx"].filter((t) => t in nextFiles);
     setFramework(fw);
     setFiles(nextFiles);
-    setActiveFile("main.tsx");
+    setOpenTabs(tabs.length > 0 ? tabs : [Object.keys(nextFiles)[0]]);
+    setActiveFile(defaultOpenFile in nextFiles ? defaultOpenFile : Object.keys(nextFiles)[0]);
+    setProjectKey((k) => k + 1);
     scheduleCompile(fw, nextFiles, true);
   };
 
-  const switchPreset = (id: PresetId) => {
-    const nextFiles = { ...presets[framework()][id].files };
-    setPresetId(id);
-    setFiles(nextFiles);
-    setActiveFile("main.tsx");
-    scheduleCompile(framework(), nextFiles, true);
+  const resetFiles = () => {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    loadFramework(framework());
   };
 
-  const resetFiles = () => {
-    const nextFiles = { ...presets[framework()][presetId()].files };
-    setFiles(nextFiles);
-    setActiveFile("main.tsx");
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    scheduleCompile(framework(), nextFiles, true);
+  const selectFile = (filePath: string) => {
+    if (!(filePath in files())) return;
+    if (!openTabs().includes(filePath)) {
+      setOpenTabs((prev) => [...prev, filePath]);
+    }
+    setActiveFile(filePath);
+  };
+
+  const closeTab = (filePath: string, e: MouseEvent) => {
+    e.stopPropagation();
+    const tabs = openTabs();
+    if (tabs.length <= 1) return;
+    const nextTabs = tabs.filter((t) => t !== filePath);
+    setOpenTabs(nextTabs);
+    if (activeFile() === filePath) {
+      setActiveFile(nextTabs[nextTabs.length - 1]);
+    }
   };
 
   const updateActiveCode = (next: string) => {
@@ -187,47 +217,62 @@ export default function App() {
     scheduleCompile(framework(), updated, false);
   };
 
-  const startAddFile = () => {
-    setAddingFile(true);
-    setNewFileName("");
-    setNewFileError(null);
+  const validatePath = (raw: string): string | null => {
+    const norm = raw.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (!norm || norm.includes("..") || norm.startsWith("/") || norm.endsWith("/")) {
+      return "Invalid file path";
+    }
+    if (!/^[A-Za-z0-9_./-]+$/.test(norm)) {
+      return "Use letters, numbers, /, ., -, _";
+    }
+    return null;
   };
 
-  const commitAddFile = (e: SubmitEvent) => {
-    e.preventDefault();
-    const raw = newFileName().trim().replace(/^\/+/, "");
-    if (!raw) {
-      setAddingFile(false);
-      return;
-    }
-    if (!/^[A-Za-z0-9_.-]+$/.test(raw) || raw.includes("..")) {
-      setNewFileError("Use letters, numbers, ., -, _");
-      return;
-    }
-    const name = /\.(tsx|ts|jsx|js|css)$/.test(raw) ? raw : `${raw}.tsx`;
-    if (name in files()) {
-      setNewFileError("File already exists");
-      return;
-    }
-    const starter = name.endsWith(".css")
-      ? `/* ${name} */\n`
-      : `export function Component() {\n  return <div>${name}</div>;\n}\n`;
-    const updated = { ...files(), [name]: starter };
+  const createFile = (raw: string): string | null => {
+    const normalized = /\.[A-Za-z0-9]+$/.test(raw) ? raw : `${raw}.tsx`;
+    const err = validatePath(normalized);
+    if (err) return err;
+    if (normalized in files()) return "File already exists";
+    const base = normalized.slice(normalized.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+    const starter = normalized.endsWith(".css")
+      ? `/* ${normalized} */\n`
+      : normalized.endsWith(".json")
+        ? `{}\n`
+        : `export function ${base || "Component"}() {\n  return <div>${normalized}</div>;\n}\n`;
+    const updated = { ...files(), [normalized]: starter };
     setFiles(updated);
-    setActiveFile(name);
-    setAddingFile(false);
-    setNewFileError(null);
+    selectFile(normalized);
     scheduleCompile(framework(), updated, true);
+    return null;
   };
 
-  const removeFile = (name: string, e: MouseEvent) => {
-    e.stopPropagation();
-    if (name === "main.tsx") return;
+  const renameFile = (oldPath: string, newPath: string): string | null => {
+    const err = validatePath(newPath);
+    if (err) return err;
+    if (newPath in files()) return "Target path already exists";
     const updated = { ...files() };
-    delete updated[name];
+    updated[newPath] = updated[oldPath];
+    delete updated[oldPath];
     setFiles(updated);
-    if (activeFile() === name) {
-      setActiveFile("main.tsx");
+    setOpenTabs((prev) => prev.map((t) => (t === oldPath ? newPath : t)));
+    if (activeFile() === oldPath) {
+      setActiveFile(newPath);
+    }
+    setProjectKey((k) => k + 1);
+    scheduleCompile(framework(), updated, true);
+    return null;
+  };
+
+  const deleteFile = (filePath: string) => {
+    if (PROTECTED_FILES.has(filePath)) return;
+    const updated = { ...files() };
+    delete updated[filePath];
+    setFiles(updated);
+    const nextTabs = openTabs().filter((t) => t !== filePath);
+    const fallback = nextTabs[0] ?? (defaultOpenFile in updated ? defaultOpenFile : Object.keys(updated)[0]);
+    setOpenTabs(nextTabs.length > 0 ? nextTabs : [fallback]);
+    if (activeFile() === filePath) {
+      setActiveFile(fallback);
     }
     scheduleCompile(framework(), updated, true);
   };
@@ -249,6 +294,21 @@ export default function App() {
     window.setTimeout(() => setShareLabel("Share"), 1800);
   };
 
+  const downloadProject = () => {
+    const blob = buildZip(files());
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `udone-${framework()}-app.zip`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const reloadPreview = () => {
+    setPreviewNonce((n) => n + 1);
+    scheduleCompile(framework(), files(), true);
+  };
+
   const statusText = createMemo(() => {
     switch (status()) {
       case "loading-go":
@@ -267,14 +327,19 @@ export default function App() {
 
   const activeError = createMemo(() => compileError() ?? runtimeError());
 
+  const gridColumns = createMemo(() => {
+    const editorCols = `${editorRatio()}fr 4px ${1 - editorRatio()}fr`;
+    return sidebarOpen() ? `${sidebarWidth()}px 4px ${editorCols}` : editorCols;
+  });
+
   return (
-    <div class="workbench">
+    <div class={`workbench ${dragging() ? "is-dragging" : ""}`}>
       <header class="topbar">
         <div class="topbar-left">
           <a class="brand" href="https://udone.dev/" title="udone.dev">
             <img class="brand-logo" src="/logo.svg" alt="udone" width="1299" height="484" />
           </a>
-          <span class="pill">Playground</span>
+          <span class="pill">Play</span>
           <div class="tabs-light" role="tablist" aria-label="Framework">
             <For each={frameworks}>
               {(fw) => (
@@ -283,27 +348,18 @@ export default function App() {
                   role="tab"
                   class="tab"
                   aria-selected={framework() === fw.id ? "true" : "false"}
-                  onClick={() => switchFramework(fw.id)}
+                  onClick={() => fw.id !== framework() && loadFramework(fw.id)}
                 >
                   {fw.label}
                 </button>
               )}
             </For>
           </div>
-          <label class="preset-picker">
-            <span class="sr-only">Preset</span>
-            <select
-              aria-label="Preset"
-              value={presetId()}
-              onChange={(e) => switchPreset(e.currentTarget.value as PresetId)}
-            >
-              <For each={presetIds}>
-                {(p) => <option value={p.id}>{p.label}</option>}
-              </For>
-            </select>
-          </label>
         </div>
         <div class="topbar-right">
+          <button type="button" class="tool-btn" onClick={downloadProject} title="Download as ZIP">
+            Download
+          </button>
           <button type="button" class="tool-btn" onClick={() => void share()}>
             {shareLabel()}
           </button>
@@ -315,16 +371,56 @@ export default function App() {
         </div>
       </header>
 
-      <main class="split">
+      <main
+        class="workspace"
+        ref={(el) => {
+          workspaceRef = el;
+        }}
+        style={{ "grid-template-columns": gridColumns() }}
+      >
+        <Show when={sidebarOpen()}>
+          <FileTree
+            files={files()}
+            activeFile={activeFile()}
+            onSelect={selectFile}
+            onCreate={createFile}
+            onRename={renameFile}
+            onDelete={deleteFile}
+          />
+          <div
+            class="splitter"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize explorer"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setDragging("sidebar");
+            }}
+          />
+        </Show>
+
         <section class="pane pane-editor" aria-label="Editor">
-          <div class="pane-bar">
-            <div class="file-tabs" role="tablist" aria-label="Files">
-              <For each={fileList()}>
+          <div class="pane-bar pane-bar-dark">
+            <button
+              type="button"
+              class="sidebar-icon-btn"
+              title={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
+              aria-label={sidebarOpen() ? "Hide Explorer" : "Show Explorer"}
+              aria-pressed={sidebarOpen() ? "true" : "false"}
+              onClick={() => setSidebarOpen((v) => !v)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3" />
+                <path d="M6 2.5v11" stroke="currentColor" stroke-width="1.3" />
+              </svg>
+            </button>
+            <div class="editor-tabs" role="tablist" aria-label="Open files">
+              <For each={openTabs()}>
                 {(name) => (
                   <div
                     role="tab"
                     tabindex={0}
-                    class="file-tab"
+                    class="editor-tab"
                     aria-selected={activeFile() === name ? "true" : "false"}
                     onClick={() => setActiveFile(name)}
                     onKeyDown={(e) => {
@@ -334,13 +430,13 @@ export default function App() {
                       }
                     }}
                   >
-                    <span>{name}</span>
-                    <Show when={name !== "main.tsx"}>
+                    <span>{name.slice(name.lastIndexOf("/") + 1)}</span>
+                    <Show when={openTabs().length > 1}>
                       <button
                         type="button"
-                        class="file-close"
-                        aria-label={`Remove ${name}`}
-                        onClick={(e) => removeFile(name, e)}
+                        class="tab-close"
+                        aria-label={`Close ${name}`}
+                        onClick={(e) => closeTab(name, e)}
                       >
                         ×
                       </button>
@@ -348,52 +444,29 @@ export default function App() {
                   </div>
                 )}
               </For>
-              <Show
-                when={addingFile()}
-                fallback={
-                  <button
-                    type="button"
-                    class="file-add"
-                    title="Add file"
-                    aria-label="Add file"
-                    onClick={startAddFile}
-                  >
-                    +
-                  </button>
-                }
-              >
-                <form class="file-add-form" onSubmit={commitAddFile}>
-                  <input
-                    ref={(el) => {
-                      newFileInputRef = el;
-                    }}
-                    type="text"
-                    class="file-add-input"
-                    placeholder="Component.tsx"
-                    value={newFileName()}
-                    onInput={(e) => {
-                      setNewFileName(e.currentTarget.value);
-                      setNewFileError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        setAddingFile(false);
-                        setNewFileError(null);
-                      }
-                    }}
-                  />
-                  <button type="submit" class="file-add-ok">Add</button>
-                </form>
-              </Show>
             </div>
-            <Show when={newFileError()}>
-              {(err) => <span class="file-error">{err()}</span>}
-            </Show>
+          </div>
+
+          <div class="breadcrumb-bar">
+            <span class="breadcrumbs">
+              <For each={activeBreadcrumbs()}>
+                {(seg, i) => (
+                  <>
+                    <Show when={i() > 0}>
+                      <span class="crumb-sep">›</span>
+                    </Show>
+                    <span class={i() === activeBreadcrumbs().length - 1 ? "crumb-leaf" : ""}>{seg}</span>
+                  </>
+                )}
+              </For>
+            </span>
+            <span class="crumb-meta">{activeContent().split("\n").length} lines</span>
           </div>
 
           <Editor
             filename={activeFile()}
             value={activeContent()}
+            projectKey={projectKey()}
             onChange={updateActiveCode}
             onRun={() => scheduleCompile(framework(), files(), true)}
           />
@@ -401,11 +474,22 @@ export default function App() {
           <div class="status-bar">
             <span class={`status-dot status-${status()}`} aria-hidden="true" />
             <span>{statusText()}</span>
-            <span class="status-hint">Ctrl/Cmd+Enter to run</span>
+            <span class="status-hint">Ctrl/Cmd+S to run</span>
           </div>
         </section>
 
-        <section class="pane pane-preview" aria-label="Preview and Output">
+        <div
+          class="splitter"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize editor and preview"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setDragging("split");
+          }}
+        />
+
+        <section class="pane pane-preview" aria-label="Preview and Inspector">
           <div class="pane-bar pane-bar-light">
             <div class="tabs-light tabs-compact" role="tablist" aria-label="View">
               <button
@@ -436,18 +520,37 @@ export default function App() {
                 Import Map
               </button>
             </div>
-            <span class="sandbox-badge" title="Executed in an isolated null-origin iframe">
-              sandbox="allow-scripts"
-            </span>
+            <div class="preview-controls">
+              <button
+                type="button"
+                class="ctrl-btn"
+                title="Reload preview"
+                aria-label="Reload preview"
+                onClick={reloadPreview}
+              >
+                ↻
+              </button>
+              <span class="url-pill">play.udone.dev</span>
+              <button
+                type="button"
+                class={`ctrl-btn ${viewport() === "mobile" ? "active" : ""}`}
+                title="Toggle mobile width (390px)"
+                aria-pressed={viewport() === "mobile" ? "true" : "false"}
+                onClick={() => setViewport((v) => (v === "desktop" ? "mobile" : "desktop"))}
+              >
+                390px
+              </button>
+            </div>
           </div>
 
           <div class="preview-body">
             <Show when={inspector() === "preview"}>
-              <div class="preview-stage">
+              <div class={`preview-stage ${viewport() === "mobile" ? "is-mobile" : ""}`}>
                 <iframe
                   ref={(el) => {
                     iframeRef = el;
                   }}
+                  data-nonce={previewNonce()}
                   class="preview-frame"
                   sandbox="allow-scripts"
                   title="Playground preview"
@@ -503,7 +606,7 @@ export default function App() {
 
             <Show when={inspector() === "output"}>
               <pre class="inspector-code">
-                <code innerHTML={outputHTML()} />
+                <code>{outputCode()}</code>
               </pre>
             </Show>
 

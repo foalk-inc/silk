@@ -1,141 +1,267 @@
-import { createMemo, For } from "solid-js";
-import { highlightCode } from "./highlight.ts";
+import { createEffect, onCleanup } from "solid-js";
+import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { css } from "@codemirror/lang-css";
+import { html } from "@codemirror/lang-html";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import {
+  bracketMatching,
+  foldGutter,
+  foldKeymap,
+  HighlightStyle,
+  indentOnInput,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { Compartment, EditorState } from "@codemirror/state";
+import {
+  drawSelection,
+  EditorView,
+  highlightActiveLine,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  keymap,
+  lineNumbers,
+  rectangularSelection,
+} from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 
 type EditorProps = {
   filename: string;
   value: string;
+  projectKey: number;
   readOnly?: boolean;
   onChange?: (next: string) => void;
   onRun?: () => void;
 };
 
+const ideTheme = EditorView.theme(
+  {
+    "&": {
+      height: "100%",
+      backgroundColor: "#0d0d0f",
+      color: "#e6e6eb",
+      fontSize: "12.5px",
+      fontFamily: '"JetBrains Mono", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, monospace',
+    },
+    ".cm-scroller": {
+      overflow: "auto",
+      lineHeight: "1.55",
+      fontFamily: "inherit",
+    },
+    ".cm-content": {
+      padding: "10px 0",
+      caretColor: "#f7d777",
+    },
+    ".cm-line": {
+      padding: "0 14px 0 8px",
+    },
+    ".cm-gutters": {
+      backgroundColor: "#0d0d0f",
+      color: "#4b4b55",
+      borderRight: "1px solid rgba(255, 255, 255, 0.06)",
+      minWidth: "42px",
+      userSelect: "none",
+    },
+    ".cm-lineNumbers .cm-gutterElement": {
+      padding: "0 10px 0 8px",
+      fontSize: "11.5px",
+    },
+    ".cm-foldGutter .cm-gutterElement": {
+      padding: "0 4px",
+      color: "#4b4b55",
+    },
+    ".cm-activeLine": {
+      backgroundColor: "#16161a",
+    },
+    ".cm-activeLineGutter": {
+      backgroundColor: "#16161a",
+      color: "#9d9da8",
+    },
+    ".cm-cursor, .cm-dropCursor": {
+      borderLeftColor: "#f7d777",
+      borderLeftWidth: "1.5px",
+    },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection": {
+      backgroundColor: "rgba(247, 215, 119, 0.22)",
+    },
+    ".cm-matchingBracket": {
+      backgroundColor: "rgba(247, 215, 119, 0.16)",
+      outline: "1px solid rgba(247, 215, 119, 0.45)",
+      color: "#ffffff",
+    },
+    ".cm-selectionMatch": {
+      backgroundColor: "rgba(255, 255, 255, 0.08)",
+    },
+    ".cm-searchMatch": {
+      backgroundColor: "rgba(247, 215, 119, 0.22)",
+      outline: "1px solid rgba(247, 215, 119, 0.5)",
+    },
+  },
+  { dark: true },
+);
+
+const ideHighlight = HighlightStyle.define([
+  { tag: tags.comment, color: "#6a6a76", fontStyle: "italic" },
+  { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: "#f472b6" },
+  { tag: [tags.string, tags.special(tags.string)], color: "#86efac" },
+  { tag: [tags.number, tags.bool, tags.null, tags.atom], color: "#fbbf24" },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: "#f7d777" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: "#93c5fd" },
+  { tag: [tags.tagName], color: "#f7d777" },
+  { tag: [tags.attributeName], color: "#c4b5fd" },
+  { tag: [tags.propertyName], color: "#d4d4dc" },
+  { tag: [tags.punctuation, tags.bracket, tags.operator], color: "#9898a6" },
+  { tag: tags.invalid, color: "#fca5a5" },
+]);
+
+function languageFor(filename: string) {
+  if (filename.endsWith(".css")) return css();
+  if (filename.endsWith(".html")) return html();
+  if (filename.endsWith(".json")) return json();
+  if (filename.endsWith(".ts")) return javascript({ typescript: true });
+  if (filename.endsWith(".jsx")) return javascript({ jsx: true });
+  if (filename.endsWith(".js") || filename.endsWith(".mjs")) return javascript();
+  return javascript({ jsx: true, typescript: true });
+}
+
 export default function Editor(props: EditorProps) {
-  let preRef: HTMLPreElement | undefined;
-  let gutterRef: HTMLDivElement | undefined;
+  let hostRef: HTMLDivElement | undefined;
+  let view: EditorView | undefined;
+  let lastProjectKey = -1;
+  let activeFilename = "";
+  let lastReadOnly: boolean | undefined;
+  let syncingExternal = false;
 
-  const lines = createMemo(() => {
-    const count = props.value.split("\n").length;
-    return Array.from({ length: count }, (_, i) => i + 1);
-  });
+  const states = new Map<string, EditorState>();
+  const langComp = new Compartment();
+  const readOnlyComp = new Compartment();
 
-  const highlighted = createMemo(() => {
-    const html = highlightCode(props.value, props.filename);
-    // Keep trailing empty line height aligned with textarea.
-    return props.value.endsWith("\n") ? `${html}\n` : html;
-  });
+  const createFileState = (filename: string, doc: string) =>
+    EditorState.create({
+      doc,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        highlightSpecialChars(),
+        history(),
+        foldGutter(),
+        drawSelection(),
+        rectangularSelection(),
+        indentOnInput(),
+        bracketMatching(),
+        closeBrackets(),
+        highlightSelectionMatches(),
+        highlightActiveLine(),
+        syntaxHighlighting(ideHighlight),
+        ideTheme,
+        EditorState.tabSize.of(2),
+        langComp.of(languageFor(filename)),
+        readOnlyComp.of(EditorState.readOnly.of(Boolean(props.readOnly))),
+        keymap.of([
+          {
+            key: "Mod-Enter",
+            run: () => {
+              props.onRun?.();
+              return true;
+            },
+          },
+          {
+            key: "Mod-s",
+            preventDefault: true,
+            run: () => {
+              props.onRun?.();
+              return true;
+            },
+          },
+          indentWithTab,
+          ...closeBracketsKeymap,
+          ...defaultKeymap,
+          ...searchKeymap,
+          ...historyKeymap,
+          ...foldKeymap,
+        ]),
+        EditorView.updateListener.of((update) => {
+          if (activeFilename) {
+            states.set(activeFilename, update.state);
+          }
+          if (update.docChanged && !syncingExternal) {
+            props.onChange?.(update.state.doc.toString());
+          }
+        }),
+      ],
+    });
 
-  const syncScroll = (el: HTMLTextAreaElement) => {
-    if (preRef) {
-      preRef.scrollTop = el.scrollTop;
-      preRef.scrollLeft = el.scrollLeft;
-    }
-    if (gutterRef) {
-      gutterRef.scrollTop = el.scrollTop;
-    }
-  };
+  createEffect(
+    () => ({
+      filename: props.filename,
+      value: props.value,
+      projectKey: props.projectKey,
+      readOnly: Boolean(props.readOnly),
+    }),
+    (next) => {
+      if (!hostRef) return;
+      if (next.projectKey !== lastProjectKey) {
+        states.clear();
+        lastProjectKey = next.projectKey;
+        activeFilename = "";
+      }
 
-  const handleKeyDown = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
-    if ((e.metaKey || e.ctrlKey) && (e.key === "Enter" || e.key.toLowerCase() === "s")) {
-      e.preventDefault();
-      props.onRun?.();
-      return;
-    }
-    if (props.readOnly) return;
-
-    const el = e.currentTarget;
-    const start = el.selectionStart;
-    const end = el.selectionEnd;
-
-    if (e.key === "Tab") {
-      e.preventDefault();
-      const val = el.value;
-      if (!e.shiftKey && start === end) {
-        const next = val.slice(0, start) + "  " + val.slice(end);
-        updateValue(el, next, start + 2, start + 2);
+      if (!view) {
+        activeFilename = next.filename;
+        lastReadOnly = next.readOnly;
+        const initial = createFileState(next.filename, next.value);
+        states.set(next.filename, initial);
+        view = new EditorView({ state: initial, parent: hostRef });
         return;
       }
-      const lineStart = val.lastIndexOf("\n", start - 1) + 1;
-      const lineEndIdx = val.indexOf("\n", end);
-      const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
-      const block = val.slice(lineStart, blockEnd);
-      const blockLines = block.split("\n");
-      let firstDelta = 0;
-      let totalDelta = 0;
-      const updated = blockLines.map((line, i) => {
-        if (e.shiftKey) {
-          const remove = line.startsWith("  ") ? 2 : line.startsWith(" ") ? 1 : 0;
-          if (i === 0) firstDelta = -remove;
-          totalDelta -= remove;
-          return line.slice(remove);
+
+      if (next.filename !== activeFilename) {
+        if (activeFilename) {
+          states.set(activeFilename, view.state);
         }
-        if (i === 0) firstDelta = 2;
-        totalDelta += 2;
-        return "  " + line;
-      });
-      const next = val.slice(0, lineStart) + updated.join("\n") + val.slice(blockEnd);
-      const nextStart = Math.max(lineStart, start + firstDelta);
-      const nextEnd = Math.max(nextStart, end + totalDelta);
-      updateValue(el, next, nextStart, nextEnd);
-      return;
-    }
-
-    if (e.key === "Enter" && start === end) {
-      const val = el.value;
-      const lineStart = val.lastIndexOf("\n", start - 1) + 1;
-      const currentLine = val.slice(lineStart, start);
-      const indent = currentLine.match(/^ */)?.[0] ?? "";
-      if (indent.length > 0) {
-        e.preventDefault();
-        const next = val.slice(0, start) + "\n" + indent + val.slice(end);
-        const caret = start + 1 + indent.length;
-        updateValue(el, next, caret, caret);
+        activeFilename = next.filename;
+        let targetState = states.get(next.filename);
+        if (!targetState) {
+          targetState = createFileState(next.filename, next.value);
+          states.set(next.filename, targetState);
+        }
+        syncingExternal = true;
+        view.setState(targetState);
+        syncingExternal = false;
       }
-    }
-  };
 
-  const updateValue = (el: HTMLTextAreaElement, next: string, selStart: number, selEnd: number) => {
-    el.value = next;
-    el.setSelectionRange(selStart, selEnd);
-    props.onChange?.(next);
-  };
+      if (view.state.doc.toString() !== next.value) {
+        syncingExternal = true;
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: next.value },
+        });
+        syncingExternal = false;
+      }
+
+      if (next.readOnly !== lastReadOnly) {
+        lastReadOnly = next.readOnly;
+        view.dispatch({
+          effects: readOnlyComp.reconfigure(EditorState.readOnly.of(next.readOnly)),
+        });
+      }
+
+      states.set(next.filename, view.state);
+    },
+  );
+
+  onCleanup(() => {
+    view?.destroy();
+    view = undefined;
+  });
 
   return (
-    <div class="editor-shell">
-      <div
-        class="editor-gutter"
-        ref={(el) => {
-          gutterRef = el;
-        }}
-        aria-hidden="true"
-      >
-        <For each={lines()}>{(n) => <span>{n}</span>}</For>
-      </div>
-      <div class="editor-stage">
-        <pre
-          class="editor-highlight"
-          ref={(el) => {
-            preRef = el;
-          }}
-          aria-hidden="true"
-        >
-          <code innerHTML={highlighted()} />
-        </pre>
-        <textarea
-          class="editor-input"
-          aria-label={`Code editor for ${props.filename}`}
-          spellcheck={false}
-          autocapitalize="off"
-          autocomplete="off"
-          readonly={props.readOnly}
-          value={props.value}
-          onInput={(e) => {
-            props.onChange?.(e.currentTarget.value);
-            syncScroll(e.currentTarget);
-          }}
-          onScroll={(e) => syncScroll(e.currentTarget)}
-          onKeyDown={handleKeyDown}
-        />
-      </div>
-    </div>
+    <div
+      class="cm-host"
+      ref={(el) => {
+        hostRef = el;
+      }}
+    />
   );
 }

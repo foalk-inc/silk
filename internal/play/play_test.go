@@ -146,6 +146,49 @@ func TestBuild_EscapesClosingTags(t *testing.T) {
 	assert.Contains(t, resp.HTML, `<\/style>`)
 }
 
+func TestBuild_NestedProjectWithIndexHTML(t *testing.T) {
+	resp := play.Build(t.Context(), play.Request{
+		Framework: "react",
+		Files: map[string]string{
+			"index.html": `<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Custom Play Title</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <!-- importmap -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>`,
+			"package.json": `{"private":true,"dependencies":{"react":"^19.3.1"}}`,
+			"src/main.tsx": `import { createRoot } from "react-dom/client";
+import App from "./App.tsx";
+createRoot(document.getElementById("root")!).render(<App />);`,
+			"src/App.tsx": `import { TaskItem } from "./components/TaskItem.tsx";
+import type { Task } from "./types.ts";
+export default function App() {
+  const t: Task = { id: 1, text: "nested", done: false };
+  return <ul><TaskItem task={t} /></ul>;
+}`,
+			"src/types.ts": `export type Task = { id: number; text: string; done: boolean };`,
+			"src/components/TaskItem.tsx": `import type { Task } from "../types.ts";
+export function TaskItem({ task }: { task: Task }) { return <li>{task.text}</li>; }`,
+			"src/style.css": `body { margin: 0; }`,
+		},
+	})
+	require.True(t, resp.OK, resp.Error)
+	assert.Contains(t, resp.Compiled["src/main.tsx"], `"@play/src/App.tsx"`)
+	assert.Contains(t, resp.Compiled["src/App.tsx"], `"@play/src/components/TaskItem.tsx"`)
+	assert.Contains(t, resp.HTML, `<title>Custom Play Title</title>`)
+	assert.Contains(t, resp.HTML, `<style data-file="src/style.css">body { margin: 0; }</style>`)
+	assert.NotContains(t, resp.HTML, `<link rel="stylesheet" href="/src/style.css"`)
+	assert.NotContains(t, resp.HTML, `<!-- importmap -->`)
+	assert.Contains(t, resp.HTML, `import("@play/src/main.tsx")`)
+}
+
 func TestImportMapsMatchDemos(t *testing.T) {
 	for _, fw := range []string{"react", "preact", "solid"} {
 		t.Run(fw, func(t *testing.T) {
