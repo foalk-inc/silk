@@ -72,8 +72,8 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 // file that joins the app's entries, if they are several, and the packages',
 // which the record lists with their hashes, so that the browser need not find
 // them one import at a time. That includes udone's own modules: the CommonJS
-// loader and wrappers, and the barrels' wrappers. The page's own scripts need
-// no preload.
+// loader and wrappers, and the barrels' wrappers, and the CommonJS files the
+// loader fetches. The page's own scripts need no preload.
 func preloads(cdn string, scripts *bundled, made *importmap.Map) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
@@ -97,6 +97,14 @@ func preloads(cdn string, scripts *bundled, made *importmap.Map) string {
 	}
 	for _, file := range made.Preload {
 		link(cdn+file, made.Integrity[file])
+	}
+	// The loader fetches the CommonJS files only once the wrappers run, which
+	// is after the browser has fetched and linked every module of the app.
+	// Declared here, they load alongside the modules. The browser reuses a
+	// preloaded response only for the same URL, integrity and CORS mode:
+	// crossorigin is fetch()'s default, credentials for the same origin only.
+	for _, file := range made.Fetch {
+		b.WriteString(`<link rel="preload" as="fetch" crossorigin href="` + html.EscapeString(cdn+file) + `" integrity="` + html.EscapeString(made.Integrity[file]) + `">`)
 	}
 	return b.String()
 }

@@ -11,14 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
-- `ts-compat` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
-- `css-compat` plugin: your app's modules may `import "./index.css"`.
+- `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
+- `css-import` plugin: your app's modules may `import "./index.css"`.
 
 An import of a style sheet or of JSON that a browser cannot load is now an error, where it used to build into a blank page.
 
 ### Changed
 
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
+- With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
 
 ### Changed
 

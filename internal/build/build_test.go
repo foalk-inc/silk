@@ -259,7 +259,7 @@ func TestBuild_Modules(t *testing.T) {
 		},
 		"without the extension": {
 			files:   map[string]string{"main.tsx": `import "./a";`, "a.ts": ``},
-			wantErr: `src/main.tsx imports "./a", which a browser cannot load; add "ts-compat"`,
+			wantErr: `src/main.tsx imports "./a", which a browser cannot load; add "ts-resolve"`,
 		},
 		"missing file": {
 			files:   map[string]string{"main.tsx": `import "./gone.ts";`},
@@ -320,10 +320,11 @@ func TestBuild_CommonJS(t *testing.T) {
 		Plugins: []string{importmap.CommonJSPlugin},
 		Production: importmap.Map{
 			Imports:   map[string]string{"old": "old@1.0.0/index.js"},
-			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x"},
+			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x", "old@1.0.0/lib.js": "sha384-y"},
 			CommonJS:  []string{"old"},
-			Requires:  map[string]map[string]string{"old@1.0.0/index.js": {}},
+			Requires:  map[string]map[string]string{"old@1.0.0/index.js": {"./lib.js": "old@1.0.0/lib.js"}, "old@1.0.0/lib.js": {}},
 			Exports:   map[string][]string{"old@1.0.0/index.js": {"hello"}},
+			Fetch:     []string{"old@1.0.0/index.js", "old@1.0.0/lib.js"},
 		},
 	}
 	app := apptest.App(t, map[string]string{
@@ -349,6 +350,10 @@ func TestBuild_CommonJS(t *testing.T) {
 	assert.Contains(t, string(page), `"old":"./@udone/cjs/old.js"`)
 	assert.Contains(t, string(page), `<link rel="modulepreload" href="./@udone/cjs.js"><link rel="modulepreload" href="./@udone/cjs/old.js">`,
 		"the loader and the wrapper load first thing")
+	assert.Contains(t, string(page),
+		`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/index.js" integrity="sha384-x">`+
+			`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/lib.js" integrity="sha384-y">`,
+		"the files the loader fetches load alongside the modules")
 }
 
 func TestBuild_DevelopmentOnlyRecord(t *testing.T) {

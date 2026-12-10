@@ -97,7 +97,7 @@ export default function Plugins() {
         file of your own app runs as Tailwind would run it. Tailwind 3 is not supported.
       </p>
 
-      <h2 data-since="0.4.0">ts-compat</h2>
+      <h2 data-since="0.4.0">ts-resolve</h2>
       <p data-since="0.4.0">
         A browser loads exactly the file an import names. With this plugin your app's own imports
         may be written as TypeScript resolves them with{" "}
@@ -108,7 +108,7 @@ export default function Plugins() {
         rewrite each one to the file it means. Packages are served as published.
       </p>
 
-      <h2 data-since="0.4.0">css-compat</h2>
+      <h2 data-since="0.4.0">css-import</h2>
       <p data-since="0.4.0">
         Lets a module <code>import "./index.css"</code>, as bundlers do: the import adds the style
         sheet to the page. CSS modules and style sheets inside packages are not supported; link
