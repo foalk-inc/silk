@@ -3,7 +3,7 @@
   <style>
     .wordmark { stroke: #2c2627; }
     @media (prefers-color-scheme: dark) {
-      .wordmark { stroke: #eef2f8; }
+      .wordmark { stroke: #f2f2f2; }
     }
   </style>
   <defs>

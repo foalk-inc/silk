@@ -1,28 +1,25 @@
 /* ---------- Tokens ----------
-   Porcelain white with an indigo accent and a touch of dashi gold. Light by
-   default; indigo ink in the dark. */
+   Black on white, with the clear gold of udon dashi only as a highlight.
+   Light by default; white on black in the dark. */
 :root {
   color-scheme: light dark;
-  --bg: #fcfcfa;
-  --bg-raised: #f3f4f1;
+  --bg: #ffffff;
+  --bg-raised: #f5f5f5;
   --panel: #ffffff;
-  --line: #e6e8e4;
-  --line-strong: #d3d7d2;
-  --text: #1d2330;
-  --text-dim: #555d6e;
-  --text-faint: #8a91a0;
-  --accent: #2c5aa0;
-  --accent-soft: #e9b44c;
-  --negi: #4f9a3a;
+  --line: #e7e7e7;
+  --line-strong: #d4d4d4;
+  --text: #111111;
+  --text-dim: #555555;
+  --text-faint: #8a8a8a;
+  --accent: #111111;
+  /* Highlights only: marks and underlines, never text or large fills. */
+  --dashi: #f7d777;
   --on-accent: #ffffff;
-  --fw-react: #1f8fb0;
-  --fw-preact: #7a5be0;
-  --fw-solid: #3c6ed6;
-  /* Code, terminal and browser frames are indigo ink in either theme. */
-  --code-bg: #1c2433;
-  --code-text: #eef2f8;
-  --code-dim: #aeb8ca;
-  --code-faint: #7f8aa0;
+  /* Code, terminal and browser frames are black in either theme. */
+  --code-bg: #141414;
+  --code-text: #f2f2f2;
+  --code-dim: #b8b8b8;
+  --code-faint: #858585;
   --code-green: #9bd77e;
   --code-pink: #f29aab;
   --code-gold: #f3cd7a;
@@ -35,27 +32,22 @@
   --content: 72rem;
   --font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
-  --shadow: 0 24px 60px -36px rgb(29 35 48 / 0.35);
-  --shadow-small: 0 2px 8px -2px rgb(29 35 48 / 0.15);
+  --shadow: 0 24px 60px -36px rgb(0 0 0 / 0.35);
+  --shadow-small: 0 2px 8px -2px rgb(0 0 0 / 0.15);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0f141c;
-    --bg-raised: #151b25;
-    --panel: #19202b;
-    --line: #253041;
-    --line-strong: #364258;
-    --text: #eef2f8;
-    --text-dim: #aab3c4;
-    --text-faint: #7d879a;
-    --accent: #8fb4ff;
-    --accent-soft: #f0c062;
-    --negi: #8ccf6e;
-    --on-accent: #0f141c;
-    --fw-react: #61d0ea;
-    --fw-preact: #b59cff;
-    --fw-solid: #7ea6f5;
+    --bg: #0a0a0a;
+    --bg-raised: #131313;
+    --panel: #161616;
+    --line: #262626;
+    --line-strong: #3a3a3a;
+    --text: #f2f2f2;
+    --text-dim: #ababab;
+    --text-faint: #808080;
+    --accent: #f2f2f2;
+    --on-accent: #111111;
     --shadow: 0 30px 80px -35px rgb(0 0 0 / 0.8);
     --shadow-small: 0 2px 8px -2px rgb(0 0 0 / 0.5);
   }
@@ -88,6 +80,13 @@ a {
 
 a:hover {
   text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+p a {
+  text-decoration: underline;
+  text-decoration-color: var(--dashi);
+  text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
 
@@ -205,7 +204,7 @@ code {
 }
 
 .footer-column a:hover {
-  color: var(--accent);
+  color: var(--text);
 }
 
 /* ---------- Buttons ---------- */
@@ -226,11 +225,10 @@ code {
 .btn-primary {
   color: var(--on-accent);
   background: var(--accent);
-  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .btn-primary:hover {
-  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+  background: color-mix(in srgb, var(--accent) 82%, var(--bg));
 }
 
 .btn-ghost {
@@ -269,9 +267,8 @@ code {
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--negi);
-  background: color-mix(in srgb, var(--negi) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--negi) 35%, transparent);
+  color: var(--text);
+  border: 1px solid var(--dashi);
 }
 
 .hero-title {
@@ -283,7 +280,7 @@ code {
 }
 
 .accent-text {
-  color: var(--accent);
+  background: linear-gradient(transparent 84%, var(--dashi) 84%, var(--dashi) 91%, transparent 91%);
 }
 
 .hero-lead {
@@ -424,18 +421,6 @@ code {
   font-size: 0.85rem;
 }
 
-.fw-react strong {
-  color: var(--fw-react);
-}
-
-.fw-preact strong {
-  color: var(--fw-preact);
-}
-
-.fw-solid strong {
-  color: var(--fw-solid);
-}
-
 /* ---------- Sections ---------- */
 .section {
   max-width: var(--content);
@@ -445,7 +430,7 @@ code {
 
 .kicker {
   margin: 0 0 0.75rem;
-  color: var(--accent);
+  color: var(--text-dim);
   font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -509,11 +494,11 @@ code {
   padding: 0.6rem;
   border-radius: 0.9rem;
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--text);
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--bg-raised);
 }
 
 /* ---------- Window (terminal, browser) ---------- */

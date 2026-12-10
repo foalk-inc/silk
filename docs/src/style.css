@@ -1,15 +1,16 @@
 /* ---------- Tokens ---------- */
 :root {
   color-scheme: dark light;
-  --bg: #0f1115;
-  --bg-surface: #171a21;
-  --bg-elevated: #20242d;
-  --border: #2c313c;
-  --text: #e8eaef;
-  --text-dim: #a3a9b6;
-  --accent: #8ab4ff;
-  --accent-hover: #b3ceff;
-  --accent-text: #0f1115;
+  --bg: #0a0a0a;
+  --bg-surface: #131313;
+  --bg-elevated: #1f1f1f;
+  --border: #2e2e2e;
+  --text: #f2f2f2;
+  --text-dim: #ababab;
+  --accent: #f2f2f2;
+  --accent-hover: #ffffff;
+  --dashi: #f7d777;
+  --accent-text: #111111;
   --warning: #f2c46d;
   --radius: 10px;
   --space-1: 0.25rem;
@@ -26,14 +27,14 @@
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg: #fbfbfd;
+    --bg: #ffffff;
     --bg-surface: #ffffff;
-    --bg-elevated: #f0f2f6;
-    --border: #d9dde5;
-    --text: #161a22;
-    --text-dim: #545b69;
-    --accent: #2457c5;
-    --accent-hover: #173f99;
+    --bg-elevated: #f3f3f3;
+    --border: #e2e2e2;
+    --text: #111111;
+    --text-dim: #555555;
+    --accent: #111111;
+    --accent-hover: #000000;
     --accent-text: #ffffff;
     --warning: #8a5a00;
   }
@@ -63,6 +64,9 @@ body {
 
 a {
   color: var(--accent);
+  text-decoration-color: var(--dashi);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 
 a:hover {
