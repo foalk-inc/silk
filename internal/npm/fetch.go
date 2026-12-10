@@ -15,12 +15,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // Fetch unpacks the verified packages into pkgDir, once: an existing pkgDir is
-// taken to hold them. Archives are kept in cacheDir/tarballs.
+// taken to hold them. Archives are kept in cacheDir/tarballs. Packages of types
+// are left out, so two versions of one are no conflict.
 func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []Package) error {
+	packages = slices.DeleteFunc(slices.Clone(packages), types)
 	seen := map[string]string{}
 	for _, p := range packages {
 		if other, ok := seen[p.Name]; ok {
@@ -48,6 +51,13 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		c.log.Debug("fetched", "package", p.ID)
 	}
 	return os.Rename(pkgDir+".tmp", pkgDir)
+}
+
+// types reports whether p is a DefinitelyTyped package, which holds
+// declarations only. Imports of types are stripped before the browser sees the
+// code, so nothing ever loads one.
+func types(p Package) bool {
+	return strings.HasPrefix(p.Name, "@types/")
 }
 
 // tarball returns p's verified archive, from dir when possible.
