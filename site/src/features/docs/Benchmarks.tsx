@@ -67,6 +67,10 @@ export default function Benchmarks() {
               <p>
                 Loads that hung for over 10 s and are not in the medians: without{" "}
                 {report.stalled.plain ?? 0}, with {report.stalled.preload ?? 0}, of {report.runs}.
+                They happen only while Chrome emulates the network, with many requests at once:
+                150 loads with the same delay made by the server instead, and 150 with none, had no
+                hang. They are few against the 40 loads, so counting them as slow would move
+                a median by about one step between neighbouring runs.
               </p>
             </Show>
           </section>
