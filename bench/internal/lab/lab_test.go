@@ -42,10 +42,10 @@ func TestMedian_DoesNotSort(t *testing.T) {
 }
 
 func TestSummarize(t *testing.T) {
-	assert.Equal(t, Stats{Median: 100, P25: 100, P75: 100, CV: 0, Max: 100}, summarize([]float64{100, 100, 100, 100}))
-	assert.Equal(t, Stats{Median: 5, P25: 5, P75: 5, CV: 0, Max: 5}, summarize([]float64{5}), "one run has no spread")
+	assert.Equal(t, Stats{Median: 100, P25: 100, P75: 100, CV: 0, Max: 100}, Summarize([]float64{100, 100, 100, 100}))
+	assert.Equal(t, Stats{Median: 5, P25: 5, P75: 5, CV: 0, Max: 5}, Summarize([]float64{5}), "one run has no spread")
 
-	got := summarize([]float64{2, 4, 4, 4, 5, 5, 7, 9})
+	got := Summarize([]float64{2, 4, 4, 4, 5, 5, 7, 9})
 	assert.Equal(t, 9.0, got.Max)
 	assert.InDelta(t, 4.5, got.Median, 1e-9)
 	assert.InDelta(t, 42.76, got.CV, 0.01) // sample standard deviation 2.138 over the mean 5

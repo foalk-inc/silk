@@ -202,6 +202,7 @@ type Network struct {
 // may put content there before its scripts run, so the load event, which waits
 // for the module scripts and what they import, counts too.
 const readyScript = `
+performance.setResourceTimingBufferSize(1e6); // the default, 250, cuts a large app's count
 window.__ready = null;
 new MutationObserver((_, o) => {
   const r = document.querySelector('#root');
@@ -225,33 +226,117 @@ const collectScript = `(() => {
   });
 })()`
 
-// Load loads url in a new context with an empty cache, and waits for content in #root.
-func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
+// Page is a tab in a browser context of its own, so it shares no cache or
+// storage with another page.
+type Page struct {
+	b       *Browser
+	context string
+	session string
+}
+
+// newPage opens about:blank in a new context.
+func (b *Browser) newPage(ctx context.Context) (*Page, error) {
 	var created struct {
 		ID string `json:"browserContextId"`
 	}
 	if err := b.call(ctx, "", "Target.createBrowserContext", nil, &created); err != nil {
-		return Sample{}, err
+		return nil, err
 	}
-	defer func() {
-		// not actionable: the context only holds this load, and the browser ends with the run
-		_ = b.call(context.WithoutCancel(ctx), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": created.ID}, nil)
-	}()
+	p := &Page{b: b, context: created.ID}
 	var target struct {
 		ID string `json:"targetId"`
 	}
 	if err := b.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": created.ID}, &target); err != nil {
-		return Sample{}, err
+		p.Close()
+		return nil, err
 	}
 	var attached struct {
 		Session string `json:"sessionId"`
 	}
 	if err := b.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": target.ID, "flatten": true}, &attached); err != nil {
+		p.Close()
+		return nil, err
+	}
+	p.session = attached.Session
+	return p, nil
+}
+
+// Open opens url in a new page and waits for #root to have content.
+func (b *Browser) Open(ctx context.Context, url string) (*Page, error) {
+	p, err := b.newPage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range []struct {
+		method string
+		params any
+	}{
+		{"Page.enable", nil},
+		{"Page.navigate", map[string]any{"url": url}},
+	} {
+		if err := b.call(ctx, p.session, step.method, step.params, nil); err != nil {
+			p.Close()
+			return nil, err
+		}
+	}
+	if err := p.Wait(ctx, `document.querySelector('#root')?.childElementCount > 0`); err != nil {
+		p.Close()
+		return nil, fmt.Errorf("%s never showed content: %w", url, err)
+	}
+	return p, nil
+}
+
+// Close closes the page and its context.
+func (p *Page) Close() {
+	// not actionable: the context only holds this page, and the browser ends with the run
+	_ = p.b.call(context.Background(), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": p.context}, nil)
+}
+
+// Eval evaluates the JavaScript expr in the page and returns its value as a
+// string.
+func (p *Page) Eval(ctx context.Context, expr string) (string, error) {
+	var out struct {
+		Result struct {
+			Value any `json:"value"`
+		} `json:"result"`
+		Exception *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := p.b.call(ctx, p.session, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &out); err != nil {
+		return "", err
+	}
+	if out.Exception != nil {
+		return "", fmt.Errorf("%s: %s", expr, out.Exception.Text)
+	}
+	return fmt.Sprint(out.Result.Value), nil
+}
+
+// Wait polls until the JavaScript expression cond is true, or ctx is done.
+// A page that is navigating fails to evaluate for a moment; that counts as
+// not yet.
+func (p *Page) Wait(ctx context.Context, cond string) error {
+	for {
+		if v, err := p.Eval(ctx, "Boolean("+cond+")"); err == nil && v == "true" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+}
+
+// Load loads url in a new context with an empty cache, and waits for content in #root.
+func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	p, err := b.newPage(ctx)
+	if err != nil {
 		return Sample{}, err
 	}
-	s := attached.Session
+	defer p.Close()
 	for _, step := range []struct {
 		method string
 		params any
@@ -265,33 +350,17 @@ func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, erro
 		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": readyScript}},
 		{"Page.navigate", map[string]any{"url": url}},
 	} {
-		if err := b.call(ctx, s, step.method, step.params, nil); err != nil {
+		if err := b.call(ctx, p.session, step.method, step.params, nil); err != nil {
 			return Sample{}, err
 		}
 	}
-	eval := func(expr string) (string, error) {
-		var out struct {
-			Result struct {
-				Value string `json:"value"`
-			} `json:"result"`
-			Exception *struct{} `json:"exceptionDetails"`
-		}
-		err := b.call(ctx, s, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &out)
-		return out.Result.Value, err
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return Sample{}, fmt.Errorf("%s never showed content: %w", url, ctx.Err())
-		case <-time.After(25 * time.Millisecond):
-		}
-		if ready, err := eval(`String(document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0)`); err == nil && ready == "true" {
-			break
-		}
+	err = p.Wait(ctx, `document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0`)
+	if err != nil {
+		return Sample{}, fmt.Errorf("%s never showed content: %w", url, err)
 	}
 	// The largest paint may still come; the last requests too.
 	time.Sleep(500 * time.Millisecond)
-	raw, err := eval(fmt.Sprintf(collectScript, n.Latency))
+	raw, err := p.Eval(ctx, fmt.Sprintf(collectScript, n.Latency))
 	if err != nil {
 		return Sample{}, err
 	}
