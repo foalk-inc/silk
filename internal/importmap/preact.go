@@ -1,6 +1,7 @@
 package importmap
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -45,11 +46,13 @@ func preactCompat(specifier string) string {
 // toPreactCompat resolves what preact/compat stands in for as preact/compat.
 func toPreactCompat(b api.PluginBuild) func(api.OnResolveArgs) (api.OnResolveResult, error) {
 	return func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-		result := b.Resolve(preactCompat(args.Path), api.ResolveOptions{
+		target := preactCompat(args.Path)
+		result := b.Resolve(target, api.ResolveOptions{
 			Importer: args.Importer, ResolveDir: args.ResolveDir, Kind: args.Kind,
 		})
 		if len(result.Errors) > 0 {
-			return api.OnResolveResult{Errors: result.Errors}, nil
+			return api.OnResolveResult{}, fmt.Errorf("%q: with the %s plugin it is %q, which cannot be resolved: %s",
+				args.Path, PreactCompatPlugin, target, result.Errors[0].Text)
 		}
 		return api.OnResolveResult{Path: result.Path, External: result.External, Namespace: result.Namespace}, nil
 	}

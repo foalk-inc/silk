@@ -273,6 +273,25 @@ func TestMake_PreactCompat(t *testing.T) {
 	}, made.Imports)
 }
 
+func TestMake_PreactCompat_MissingSubpath(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	preact, _ := npmtest.Package(t, "preact", "11.0.0", map[string]string{
+		"package.json":    `{"name":"preact","version":"11.0.0","type":"module","exports":{".":"./index.js","./compat":"./compat/index.js"}}`,
+		"index.js":        `export const h = 1;`,
+		"compat/index.js": `export const h = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{preact}))
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import "react-dom/profiling";`})
+
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{preact}, []string{importmap.PreactCompatPlugin})
+
+	assert.ErrorContains(t, err, `"react-dom/profiling": with the preact-compat plugin it is "preact/compat/profiling"`,
+		"the error names what the app wrote")
+}
+
 func TestProvided(t *testing.T) {
 	compat := []string{importmap.PreactCompatPlugin}
 	tests := map[string]struct {

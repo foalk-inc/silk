@@ -35,6 +35,9 @@ func TestCompilerFor(t *testing.T) {
 			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat"},
 			want: jsx.Compiler{ImportSource: "preact"},
 		},
+		"preact-compat with solid": {
+			deps: map[string]string{"preact": "^11", "solid-js": "^2"}, plugins: []string{"preact-compat"}, wantErr: "declares solid-js",
+		},
 		"preact-compat without preact": {
 			deps: map[string]string{"react": "^19"}, plugins: []string{"preact-compat"}, wantErr: "needs preact",
 		},

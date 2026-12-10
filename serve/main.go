@@ -234,12 +234,15 @@ type compiler interface {
 
 // compilerFor picks the TSX compiler for the framework that m declares, for
 // production or development. With none, TSX is only stripped of its types.
-// With the preact-compat plugin the framework is Preact, whatever else m
-// declares for packages that ask for React.
+// With the preact-compat plugin the framework is Preact, even if m declares
+// react too for packages that ask for it.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
 	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
 		if !m.Declares("preact") {
 			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
+		}
+		if m.Declares("solid-js") {
+			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
 		}
 		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
 	}
