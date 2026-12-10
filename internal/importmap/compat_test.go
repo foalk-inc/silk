@@ -65,10 +65,10 @@ func TestMake_UnknownPlugin(t *testing.T) {
 	app, pkgDir := bundlerApp(t)
 	c := jsx.Compiler{ImportSource: "react"}
 
-	_, err := Make(t.Context(), c, c, app, pkgDir, nil, []string{"ts-compat"})
+	_, err := Make(t.Context(), c, c, app, pkgDir, nil, []string{"tailwindcss"})
 
-	assert.ErrorContains(t, err, `unknown plugin "ts-compat" in udone.plugins; the plugins are:`)
-	assert.ErrorContains(t, err, "\n  ts-resolve     import as TypeScript resolves")
+	assert.ErrorContains(t, err, `unknown plugin "tailwindcss" in udone.plugins; the plugins are:`)
+	assert.ErrorContains(t, err, "\n  tailwind       compile Tailwind CSS 4")
 }
 
 // A package's style sheet is not a module, with the plugins or without.
