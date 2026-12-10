@@ -96,6 +96,31 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot load as written")
 }
 
+func TestMake_IgnoresTsconfig(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const hello = "locked";`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
+	// The editor's paths lead elsewhere; resolving must keep to the lock.
+	app := apptest.App(t, map[string]string{
+		"index.html":           mainPage,
+		"src/main.tsx":         `import { hello } from "greet"; console.log(hello);`,
+		"tsconfig.json":        `{"compilerOptions": {"paths": {"*": ["./elsewhere/*"]}}}`,
+		"elsewhere/greet.ts":   `export const hello = "elsewhere";`,
+		"elsewhere/index.d.ts": ``,
+	})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "greet@1.0.0/index.js", made.Imports["greet"])
+}
+
 func TestMake_Entry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

@@ -50,6 +50,25 @@ func TestClient_Fetch_Types(t *testing.T) {
 	assert.EqualValues(t, 0, downloads2.Load()+downloads3.Load())
 }
 
+func TestClient_FetchTypes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, downloads := npmtest.Package(t, "greet", "1.0.0", map[string]string{"index.js": "export {};"})
+	unist2, _ := npmtest.Package(t, "@types/unist", "2.0.11", map[string]string{"index.d.ts": "export type V2 = 2;"})
+	unist3, _ := npmtest.Package(t, "@types/unist", "3.0.3", map[string]string{"index.d.ts": "export type V3 = 3;"})
+	cache := t.TempDir()
+	types := filepath.Join(cache, "types")
+
+	err := npmtest.Client(t, "").FetchTypes(ctx, cache, types, []npm.Package{unist3, greet, unist2})
+
+	require.NoError(t, err)
+	content, err := os.ReadFile(filepath.Join(types, "@types", "unist", "index.d.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "export type V3 = 3;", string(content), "of two versions the newest is kept")
+	assert.NoDirExists(t, filepath.Join(types, "greet"), "only packages of types")
+	assert.EqualValues(t, 0, downloads.Load())
+}
+
 func TestClient_Fetch_Integrity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

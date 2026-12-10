@@ -21,6 +21,11 @@
 // With the preact-compat plugin, code written for React runs on Preact instead:
 // react and react-dom resolve to preact/compat, and no CommonJS is involved.
 //
+// With -cache, install, update, tidy, new and dev also keep .udone in the app
+// (see package editor): links to the unpacked packages and their types, and a
+// tsconfig.json for the app's own to extend, so that an editor's TypeScript
+// finds them without node_modules.
+//
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
 // Only Solid has HMR; for React and Preact, an edit reloads the page.
@@ -44,6 +49,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
@@ -216,6 +222,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		var pkgDir string
 		if cacheDir != "" {
 			pkgDir = treeDir(cacheDir, lockID)
+			if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared); err != nil {
+				return err
+			}
 		}
 		ln, err := net.Listen("tcp", cfg.addr)
 		if err != nil {
@@ -228,7 +237,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 
 	pkgDir := treeDir(cacheDir, lockID)
-	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+	if err := forEditor(ctx, client, cacheDir, appDir, lockID, packages, declared); err != nil {
 		return err
 	}
 	made, err := importmap.Make(ctx, development, production, appDir, pkgDir, packages, declared.Udone.Plugins)
@@ -263,38 +272,66 @@ type compiler interface {
 // With the preact-compat plugin the framework is Preact, even if m declares
 // react too for packages that ask for it.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
+	name, err := framework(m)
+	if err != nil {
+		return nil, err
+	}
+	switch name {
+	case "solid-js":
+		if production {
+			return h.Production(), nil
+		}
+		return h, nil
+	case "react", "preact":
+		return jsx.Compiler{ImportSource: name, Production: production}, nil
+	}
+	return jsx.Compiler{Production: production}, nil
+}
+
+// framework is the package whose JSX the app writes, as m declares it:
+// "solid-js", "react", "preact", or empty for none. With the preact-compat
+// plugin it is Preact, even if m declares react too for packages that ask for
+// it.
+func framework(m npm.Manifest) (string, error) {
 	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
 		if !m.Declares("preact") {
-			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
+			return "", fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
 		}
 		if m.Declares("solid-js") {
-			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
+			return "", fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
 		}
-		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
-	}
-	var solid compiler = h
-	if production {
-		solid = h.Production()
-	}
-	compilers := map[string]compiler{
-		"solid-js": solid,
-		"react":    jsx.Compiler{ImportSource: "react", Production: production},
-		"preact":   jsx.Compiler{ImportSource: "preact", Production: production},
+		return "preact", nil
 	}
 	var found []string
-	for name := range compilers {
+	for _, name := range []string{"preact", "react", "solid-js"} {
 		if m.Declares(name) {
 			found = append(found, name)
 		}
 	}
 	switch len(found) {
 	case 0:
-		return jsx.Compiler{Production: production}, nil
+		return "", nil
 	case 1:
-		return compilers[found[0]], nil
+		return found[0], nil
 	}
-	slices.Sort(found)
-	return nil, fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
+	return "", fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
+}
+
+// forEditor unpacks the packages and their types into the cache, and lets the
+// editor of appDir find them (see package editor).
+func forEditor(ctx context.Context, client *npm.Client, cacheDir, appDir, lockID string, packages []npm.Package, declared npm.Manifest) error {
+	name, err := framework(declared)
+	if err != nil {
+		return err
+	}
+	pkgDir, typesDir := treeDir(cacheDir, lockID), filepath.Join(cacheDir, "types", lockID)
+	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+		return err
+	}
+	if err := client.FetchTypes(ctx, cacheDir, typesDir, packages); err != nil {
+		return err
+	}
+	return editor.Write(appDir, editor.Config{Packages: pkgDir, Types: typesDir, Framework: name})
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

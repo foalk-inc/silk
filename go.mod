@@ -12,5 +12,6 @@ require (
 
 require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/sys v0.44.0 // indirect
 )

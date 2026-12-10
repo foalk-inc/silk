@@ -12,11 +12,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 // Fetch unpacks the verified packages into pkgDir, once: an existing pkgDir is
@@ -31,12 +34,36 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		}
 		seen[p.Name] = p.ID
 	}
-	if _, err := os.Stat(pkgDir); err == nil {
+	return c.unpackAll(ctx, cacheDir, pkgDir, packages)
+}
+
+// FetchTypes unpacks the verified packages of types into typesDir, as
+// typesDir/@types/<name>, once: an existing typesDir is taken to hold them.
+// They are for editors, which read declarations; the browser never loads them.
+// Of two versions of one name, the newest is kept.
+func (c *Client) FetchTypes(ctx context.Context, cacheDir, typesDir string, packages []Package) error {
+	newest := map[string]Package{}
+	for _, p := range packages {
+		if !types(p) {
+			continue
+		}
+		if old, ok := newest[p.Name]; !ok || semver.Compare("v"+p.Version, "v"+old.Version) > 0 {
+			newest[p.Name] = p
+		}
+	}
+	keep := slices.SortedFunc(maps.Values(newest), func(a, b Package) int { return strings.Compare(a.ID, b.ID) })
+	return c.unpackAll(ctx, cacheDir, typesDir, keep)
+}
+
+// unpackAll unpacks packages into dir, once: an existing dir is taken to hold
+// them. It appears all at once.
+func (c *Client) unpackAll(ctx context.Context, cacheDir, dir string, packages []Package) error {
+	if _, err := os.Stat(dir); err == nil {
 		return nil
 	}
 	tarballDir := filepath.Join(cacheDir, "tarballs")
-	for _, dir := range []string{tarballDir, pkgDir + ".tmp"} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	for _, d := range []string{tarballDir, dir + ".tmp"} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
 	}
@@ -45,12 +72,12 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		if err != nil {
 			return err
 		}
-		if err := unpack(pkgDir+".tmp", p, body); err != nil {
+		if err := unpack(dir+".tmp", p, body); err != nil {
 			return err
 		}
 		c.log.Debug("fetched", "package", p.ID)
 	}
-	return os.Rename(pkgDir+".tmp", pkgDir)
+	return os.Rename(dir+".tmp", dir)
 }
 
 // types reports whether p is a DefinitelyTyped package, which holds

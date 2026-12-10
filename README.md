@@ -74,6 +74,26 @@ React is published as CommonJS only, which a browser cannot load as a module. Wi
 
 `build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `install` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `install` records those package files under `preload`. Run `install` again after updating udone if `build` says the record does not cover an import.
 
+## Editors
+
+TypeScript in your editor needs to find the packages and their types, which usually live in `node_modules`. With `-cache`, `install`, `update`, `tidy`, `new` and `dev` keep a `.udone` directory in the app instead:
+
+- `packages` and `types`: links to the packages and the packages of types (`@types/...`) unpacked in the cache, for the current `js.lock`. Nothing is copied.
+- `tsconfig.json`: maps bare imports onto those links, and sets JSX for the framework.
+- `.gitignore`: keeps the directory out of git. After a clone, running udone makes it again.
+
+The app's own `tsconfig.json` extends it; `new` writes one, and so do the examples:
+
+```json
+{
+  "extends": "./.udone/tsconfig.json",
+  "compilerOptions": { "strict": true },
+  "include": ["src"]
+}
+```
+
+An editor that ships TypeScript, such as VS Code, then needs nothing else. Packages without types of their own need their `@types` package in `devDependencies`; the React template declares `@types/react` and `@types/react-dom`. Of two versions of one `@types` package in the lock, the editor sees the newest. On Windows, making the links needs Developer Mode.
+
 ## Testing
 
 The Go tests load the WASM, so build it first. To skip the Rust build, download one that CI built:

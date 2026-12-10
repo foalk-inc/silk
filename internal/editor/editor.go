@@ -1,0 +1,125 @@
+// Package editor lets an editor's TypeScript find the app's packages and their
+// types, with no node_modules: Write keeps a directory in the app that links
+// to the unpacked packages in the cache, and a tsconfig.json that maps bare
+// imports onto it. The app's own tsconfig.json extends that file.
+package editor
+
+import (
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/foalk-inc/udone/internal/files"
+)
+
+// Dir is the directory, inside the app, that Write keeps. It ignores itself in
+// git, so a clone never holds it and running udone makes it again.
+const Dir = ".udone"
+
+// Config is what Write needs to know.
+type Config struct {
+	Packages string // the unpacked packages of the lock
+	Types    string // the unpacked packages of types, below @types
+	// Framework is the package whose JSX the app writes: "solid-js", "react",
+	// "preact", or empty for none.
+	Framework string
+}
+
+// Write makes Dir in appDir: the links "packages" and "types" to the
+// directories of c, and tsconfig.json. A link or file already there is
+// replaced, so that the directory follows the lock.
+func Write(appDir string, c Config) error {
+	dir := filepath.Join(appDir, Dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if _, err := files.Replace(filepath.Join(dir, ".gitignore"), []byte("*\n")); err != nil {
+		return err
+	}
+	for name, target := range map[string]string{"packages": c.Packages, "types": c.Types} {
+		if err := link(filepath.Join(dir, name), target); err != nil {
+			return err
+		}
+	}
+	scoped, err := scopedTypes(c.Types)
+	if err != nil {
+		return err
+	}
+	content, err := tsconfig(c.Framework, scoped)
+	if err != nil {
+		return err
+	}
+	_, err = files.Replace(filepath.Join(dir, "tsconfig.json"), content)
+	return err
+}
+
+// link makes name a symbolic link to target, replacing what name was.
+func link(name, target string) error {
+	if old, err := os.Readlink(name); err == nil && old == target {
+		return nil
+	}
+	if err := os.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return os.Symlink(target, name)
+}
+
+// scopedTypes lists the scoped packages that typesDir holds types for:
+// DefinitelyTyped names the types of "@scope/name" "@types/scope__name",
+// which a single path pattern cannot express.
+func scopedTypes(typesDir string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Join(typesDir, "@types"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var scoped []string
+	for _, entry := range entries {
+		if scope, name, ok := strings.Cut(entry.Name(), "__"); ok {
+			scoped = append(scoped, "@"+scope+"/"+name)
+		}
+	}
+	return scoped, nil
+}
+
+// tsconfig is the configuration that Write keeps, for framework. Paths are
+// relative to it. A bare import is looked up among the packages, and then
+// among the types, where TypeScript finds what a package of JavaScript only
+// lacks.
+func tsconfig(framework string, scoped []string) ([]byte, error) {
+	paths := map[string][]string{"*": {"./packages/*", "./types/@types/*"}}
+	for _, name := range scoped {
+		mangled := strings.Replace(strings.TrimPrefix(name, "@"), "/", "__", 1)
+		paths[name] = []string{"./packages/" + name, "./types/@types/" + mangled}
+	}
+	options := map[string]any{
+		"target":                     "esnext",
+		"module":                     "esnext",
+		"moduleResolution":           "bundler",
+		"lib":                        []string{"esnext", "dom"},
+		"types":                      []string{}, // no node_modules/@types to take in
+		"paths":                      paths,
+		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
+		"isolatedModules":            true, // files are compiled one at a time
+		"noEmit":                     true,
+		"skipLibCheck":               true,
+	}
+	switch framework {
+	case "solid-js":
+		options["jsx"] = "preserve"
+		options["jsxImportSource"] = framework
+	case "react", "preact":
+		options["jsx"] = "react-jsx"
+		options["jsxImportSource"] = framework
+	}
+	content, err := json.MarshalIndent(map[string]any{"compilerOptions": options}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	header := "// Written by udone, which keeps it up to date: extend it from your own tsconfig.json.\n"
+	return append([]byte(header), append(content, '\n')...), nil
+}

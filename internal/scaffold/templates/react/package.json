@@ -2,5 +2,9 @@
   "private": true,
   "udone": {
     "plugins": ["commonjs"]
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
   }
 }

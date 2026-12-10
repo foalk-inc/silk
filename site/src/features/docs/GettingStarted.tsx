@@ -90,6 +90,16 @@ export default function GettingStarted() {
         <code>js.importmap.json</code>, and start <code>dev</code> on it:
       </p>
       <CodeBlock code={ownApp} label="Shell commands" />
+
+      <h2>Types in your editor</h2>
+      <p>
+        With <code>-cache</code>, udone keeps a <code>.udone</code> directory in the app: links to
+        the packages and their types in the cache, and a <code>tsconfig.json</code> that points
+        bare imports at them. Make your own <code>tsconfig.json</code> extend{" "}
+        <code>./.udone/tsconfig.json</code>, and an editor that ships TypeScript, such as VS Code,
+        finds every type with no <code>node_modules</code>. The directory stays out of git; after a
+        clone, running udone makes it again.
+      </p>
     </>
   );
 }
