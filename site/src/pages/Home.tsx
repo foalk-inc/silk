@@ -100,17 +100,16 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span> The no-bundle tool for the web
+            <span class="pill">Preview</span> A browser-native frontend toolchain
           </p>
           <h1 class="hero-title">
-            No Node.js.
+            Instant web apps.
             <br />
-            <span class="accent-text">Just a browser.</span>
+            <span class="accent-text">Just add code.</span>
           </h1>
           <p class="hero-lead">
-            udone is a frontend toolchain for React, Preact and Solid, built on native ES modules
-            and import maps. No node_modules, no install scripts. One binary, and the browser does
-            the rest.
+            No Node.js. udone builds React, Preact and Solid apps with native ES modules and import
+            maps: no node_modules, no install scripts, and the browser does the rest.
           </p>
           <div class="hero-actions">
             <ButtonLink variant="primary" href={docs}>
@@ -120,10 +119,15 @@ export default function Home() {
               View on GitHub
             </ButtonLink>
           </div>
+        </div>
+        <div class="hero-start">
           <Install />
+          <p class="start-or">or</p>
           <AgentPrompt />
         </div>
-        <Terminal title="~/projects" lines={session} />
+        <div class="hero-terminal">
+          <Terminal title="~/projects" lines={session} />
+        </div>
       </section>
 
       <section class="frameworks" aria-label="Frameworks">
