@@ -15,8 +15,8 @@ import (
 
 const (
 	// settle is how long a scan waits after the first notification, so that
-	// the rest of one save (a truncate, then the write) is seen in the same
-	// scan rather than as a second, half-written change.
+	// it sees the rest of a save that the file named was looked at too early
+	// for, such as the write after a truncate.
 	settle = 5 * time.Millisecond
 	// pollFast is the interval when notifications cannot be had at all.
 	pollFast = 100 * time.Millisecond
@@ -26,13 +26,13 @@ const (
 )
 
 // sources follows the source files under src/ of an app: the modification
-// time of each, and the directories it has asked the system to watch.
+// time and size of each, and the directories it has asked the system to watch.
 type sources struct {
 	dir  string // the app on disk, for the watches
 	fsys fs.FS  // the same app, for reading
 	log  *slog.Logger
 
-	modified map[string]time.Time
+	modified map[string]stamp
 	notify   *fsnotify.Watcher // nil: polling only
 	watched  map[string]bool   // directories under watch, by slash name
 	failed   bool              // a directory could not be watched in the last scan
@@ -42,7 +42,7 @@ type sources struct {
 // newSources records the sources of the app in dir as they are now, so that
 // run reports only what changes afterwards. The caller closes it.
 func newSources(dir string, fsys fs.FS, log *slog.Logger) *sources {
-	s := &sources{dir: dir, fsys: fsys, log: log, modified: map[string]time.Time{}, watched: map[string]bool{}}
+	s := &sources{dir: dir, fsys: fsys, log: log, modified: map[string]stamp{}, watched: map[string]bool{}}
 	notify, err := fsnotify.NewWatcher()
 	if err != nil {
 		log.Warn("watch: no file notifications, polling", "err", err)
@@ -81,7 +81,11 @@ func (s *sources) run(ctx context.Context, changed func(name string)) {
 				events = nil
 				continue
 			}
-			if s.event(e) && due == nil {
+			if !s.event(e) {
+				continue
+			}
+			s.look(e.Name, changed)
+			if due == nil {
 				due = time.After(settle)
 			}
 			continue
@@ -134,8 +138,48 @@ func source(name string) bool {
 	return ext == ".css" || ext == ".js" || importmap.Compiled(ext)
 }
 
+// look calls changed at once if the file a notification names is a source
+// that changed, rather than after settle. An empty one is left to the scan:
+// it may be half saved, truncated and not yet written.
+func (s *sources) look(file string, changed func(name string)) {
+	rel, err := filepath.Rel(s.dir, file)
+	if err != nil {
+		return
+	}
+	name := filepath.ToSlash(rel)
+	if !source(name) {
+		return
+	}
+	info, err := fs.Stat(s.fsys, name)
+	if err != nil || info.IsDir() || info.Size() == 0 {
+		return // gone again, or for the scan
+	}
+	s.record(name, info, changed)
+}
+
+// stamp is what tells that a source changed. The size is in it as well, as
+// the rest of a save may come within the same tick of the clock that dates
+// files.
+type stamp struct {
+	modified time.Time
+	size     int64
+}
+
+// record notes the stamp of a source and calls changed, if not nil, when it
+// differs from the last.
+func (s *sources) record(name string, info fs.FileInfo, changed func(name string)) {
+	last := s.modified[name]
+	if info.ModTime().Equal(last.modified) && info.Size() == last.size {
+		return
+	}
+	s.modified[name] = stamp{info.ModTime(), info.Size()}
+	if changed != nil {
+		changed(name)
+	}
+}
+
 // scan walks src/, watches any directory not yet watched, and calls changed,
-// if not nil, for each source whose modification time differs from the last.
+// if not nil, for each source whose stamp differs from the last.
 func (s *sources) scan(changed func(name string)) {
 	s.failed = false
 	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
@@ -153,13 +197,7 @@ func (s *sources) scan(changed func(name string)) {
 		if err != nil {
 			return err
 		}
-		if info.ModTime().Equal(s.modified[name]) {
-			return nil
-		}
-		s.modified[name] = info.ModTime()
-		if changed != nil {
-			changed(name)
-		}
+		s.record(name, info, changed)
 		return nil
 	})
 	if err != nil {
