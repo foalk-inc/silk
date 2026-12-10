@@ -266,9 +266,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				if inPackage {
 					continue
 				}
-				name := file // relative to pkgDir, as esbuild writes it
-				if rel, err := filepath.Rel(appDir, filepath.Join(pkgDir, filepath.FromSlash(file))); err == nil {
-					name = filepath.ToSlash(rel)
+				name := file // as esbuild writes it
+				if !filepath.IsAbs(file) {
+					if rel, err := filepath.Rel(appDir, filepath.Join(pkgDir, filepath.FromSlash(file))); err == nil {
+						name = filepath.ToSlash(rel)
+					}
 				}
 				return nil, fmt.Errorf("%s imports %q, which no locked package provides", name, imp.Path)
 			}
@@ -308,11 +310,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if production {
 		roots := make([]string, len(starts))
 		for i, entry := range starts {
-			rel, err := filepath.Rel(pkgDir, entry)
-			if err != nil {
-				return nil, err
-			}
-			roots[i] = filepath.ToSlash(rel)
+			roots[i] = metaName(pkgDir, entry)
 		}
 		for file := range meta.static(roots) {
 			if filepath.IsLocal(file) && !isCommonJS(file) {
@@ -352,6 +350,16 @@ type metafile struct {
 // static is the set of files that roots reach through static imports, the
 // roots included. A file only an import() reaches is not in it, since the
 // page loads it later, if at all.
+// metaName is the name esbuild's metafile gives file when it runs in dir:
+// relative to dir, or the absolute path when there is none, as for a file
+// on another Windows volume than the cache. Either way with forward slashes.
+func metaName(dir, file string) string {
+	if rel, err := filepath.Rel(dir, file); err == nil {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.ToSlash(file)
+}
+
 func (m metafile) static(roots []string) map[string]bool {
 	reached := map[string]bool{}
 	stack := slices.Clone(roots)
@@ -421,11 +429,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	}
 	roots := make([]string, len(entries))
 	for i, entry := range entries {
-		rel, err := filepath.Rel(appDir, entry)
-		if err != nil {
-			return nil, err
-		}
-		roots[i] = filepath.ToSlash(rel)
+		roots[i] = metaName(appDir, entry)
 	}
 	app := &App{Imports: found}
 	for file := range meta.static(roots) {
