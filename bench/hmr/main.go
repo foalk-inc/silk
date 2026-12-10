@@ -8,6 +8,10 @@
 // clicked once; whether it still shows 1 afterwards tells if the edit kept
 // the page's state or reloaded it.
 //
+// With -modules, both edit a generated app of that many components instead
+// (see bench/internal/app): the label of the last component, a leaf of the
+// tree, and the color of all of them.
+//
 //	go build -o udone ./cmd/udone
 //	go run ./bench/hmr -udone ./udone -wasm udone-solid.wasm
 package main
@@ -37,6 +41,7 @@ func main() {
 	wasm := flag.String("wasm", "", "udone-solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 20, "edits of each kind per tool")
+	modules := flag.Int("modules", 0, "edit a generated app of this many components instead of the counter")
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
@@ -49,7 +54,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	rep, err := run(ctx, root, *bin, *wasm, *chrome, *runs)
+	rep, err := run(ctx, root, *bin, *wasm, *chrome, *runs, *modules)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -73,12 +78,13 @@ type result struct {
 	Edit string    `json:"edit"` // component or css
 	Runs int       `json:"runs"`
 	Ms   lab.Stats `json:"ms"`
-	Kept int       `json:"kept"` // runs after which the counter still showed 1
+	Kept int       `json:"kept"` // runs after which the button still showed its one click
 }
 
 type report struct {
 	Date     string   `json:"date"`
 	Commit   string   `json:"commit,omitempty"`
+	Modules  int      `json:"modules,omitempty"` // of the generated app; 0 for the counter
 	Browser  string   `json:"browser"`
 	Machine  string   `json:"machine"`
 	Results  []result `json:"results"`
@@ -92,12 +98,63 @@ type tool struct {
 	url  string
 	cmd  *exec.Cmd
 	page *browser.Page
+	app  target
+}
+
+// target is the component the edits change, and how the page shows it.
+type target struct {
+	file string // below the app
+	// edit puts mark in the component's source, in place of the last one.
+	edit func(src []byte, mark string) []byte
+	// shown is a script that tells whether the page shows mark.
+	shown func(mark string) string
+	// button is a script for the component's button, and clicked the text
+	// it shows after one click on a page just loaded.
+	button, clicked string
+	// class is what the edits of the style sheet color.
+	class string
 }
 
 var heading = regexp.MustCompile(`<h1>\{props\.title\}[^<]*</h1>`)
 
-func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report, error) {
-	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: lab.Machine()}
+// label is the label of a generated component, as its source writes it.
+var label = regexp.MustCompile(`\{props\.label \?\? "(C\d+)[^"]*"\}`)
+
+// counter is the component of the React counter.
+var counter = target{
+	file: filepath.Join("src", "Counter.tsx"),
+	edit: func(src []byte, mark string) []byte {
+		return heading.ReplaceAll(src, []byte("<h1>{props.title} "+mark+"</h1>"))
+	},
+	shown: func(mark string) string {
+		return fmt.Sprintf(`document.querySelector('h1')?.textContent.includes(%q)`, mark)
+	},
+	button:  `document.querySelector('button')`,
+	clicked: "count: 1",
+	class:   "counter",
+}
+
+// generated is the last component of a generated app of n: a leaf, whose
+// count starts at n-1.
+func generated(n int) target {
+	name := fmt.Sprintf("C%d", n-1)
+	button := fmt.Sprintf(`[...document.querySelectorAll('button')].find((b) => /^%s\b/.test(b.textContent))`, name)
+	return target{
+		file: filepath.Join("src", "c", name+".tsx"),
+		edit: func(src []byte, mark string) []byte {
+			return label.ReplaceAll(src, []byte(`{props.label ?? "${1} `+mark+`"}`))
+		},
+		shown: func(mark string) string {
+			return fmt.Sprintf(`(%s)?.textContent.includes(%q)`, button, mark)
+		},
+		button:  button,
+		clicked: fmt.Sprintf(": %d", n),
+		class:   "c",
+	}
+}
+
+func run(ctx context.Context, root, bin, wasm, chrome string, runs, modules int) (report, error) {
+	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: lab.Machine(), Modules: modules}
 	work, err := os.MkdirTemp("", "udone-hmr-*")
 	if err != nil {
 		return rep, err
@@ -105,12 +162,16 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 	defer func() { _ = os.RemoveAll(work) }() // not actionable: a temporary directory
 
 	cache := filepath.Join(work, "cache")
-	udoneApp, viteApp, err := app.Ready(ctx, root, work, bin, wasm, cache, 0)
+	udoneApp, viteApp, err := app.Ready(ctx, root, work, bin, wasm, cache, modules)
 	if err != nil {
 		return rep, err
 	}
-	udone := &tool{name: "udone", dir: udoneApp}
-	vite := &tool{name: "vite", dir: viteApp}
+	edited := counter
+	if modules > 0 {
+		edited = generated(modules)
+	}
+	udone := &tool{name: "udone", dir: udoneApp, app: edited}
+	vite := &tool{name: "vite", dir: viteApp, app: edited}
 
 	var ports [2]int
 	for i := range ports {
@@ -190,17 +251,18 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 func (t *tool) edit(ctx context.Context, kind string, i int) (ms float64, kept bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	// The count to keep: 1, after one click on a page that may have reloaded.
-	if err := t.page.Wait(ctx, `document.querySelector('button')`); err != nil {
+	// The count to keep: one click's, on a page that may have reloaded.
+	button, clicked := t.app.button, t.app.clicked
+	if err := t.page.Wait(ctx, button); err != nil {
 		return 0, false, err
 	}
-	if v, err := t.page.Eval(ctx, `document.querySelector('button').textContent`); err != nil {
+	if v, err := t.page.Eval(ctx, `(`+button+`).textContent`); err != nil {
 		return 0, false, err
-	} else if !strings.Contains(v, "count: 1") {
-		if _, err := t.page.Eval(ctx, `document.querySelector('button').click()`); err != nil {
+	} else if !strings.Contains(v, clicked) {
+		if _, err := t.page.Eval(ctx, `(`+button+`).click()`); err != nil {
 			return 0, false, err
 		}
-		if err := t.page.Wait(ctx, `document.querySelector('button').textContent.includes('count: 1')`); err != nil {
+		if err := t.page.Wait(ctx, fmt.Sprintf(`(%s).textContent.includes(%q)`, button, clicked)); err != nil {
 			return 0, false, err
 		}
 	}
@@ -210,14 +272,15 @@ func (t *tool) edit(ctx context.Context, kind string, i int) (ms float64, kept b
 	var change func([]byte) []byte
 	switch kind {
 	case "component":
-		file = filepath.Join(t.dir, "src", "Counter.tsx")
-		cond = fmt.Sprintf(`document.querySelector('h1')?.textContent.includes(%q)`, mark)
-		change = func(b []byte) []byte { return heading.ReplaceAll(b, []byte("<h1>{props.title} "+mark+"</h1>")) }
+		file = filepath.Join(t.dir, t.app.file)
+		cond = t.app.shown(mark)
+		change = func(b []byte) []byte { return t.app.edit(b, mark) }
 	case "css":
 		file = filepath.Join(t.dir, "src", "style.css")
 		color := fmt.Sprintf("rgb(%d, 59, 143)", (i+1000)%256)
-		cond = fmt.Sprintf(`document.querySelector('.counter') && getComputedStyle(document.querySelector('.counter')).color === %q`, color)
-		change = func([]byte) []byte { return []byte(".counter { font-family: system-ui; color: " + color + "; }\n") }
+		class := "." + t.app.class
+		cond = fmt.Sprintf(`document.querySelector(%[1]q) && getComputedStyle(document.querySelector(%[1]q)).color === %[2]q`, class, color)
+		change = func([]byte) []byte { return []byte(class + " { font-family: system-ui; color: " + color + "; }\n") }
 	default:
 		return 0, false, errors.New("no edit " + kind)
 	}
@@ -237,19 +300,23 @@ func (t *tool) edit(ctx context.Context, kind string, i int) (ms float64, kept b
 		return 0, false, fmt.Errorf("the page never showed it: %w", err)
 	}
 	ms = float64(time.Since(begin)) / float64(time.Millisecond)
-	v, err := t.page.Eval(ctx, `document.querySelector('button')?.textContent ?? ''`)
+	v, err := t.page.Eval(ctx, `(`+button+`)?.textContent ?? ''`)
 	if err != nil {
 		return 0, false, err
 	}
 	// Let both servers settle, and the next write get a later mtime.
 	time.Sleep(300 * time.Millisecond)
-	return ms, strings.Contains(v, "count: 1"), nil
+	return ms, strings.Contains(v, clicked), nil
 }
 
 // String is the table the command prints.
 func (r report) String() string {
 	var w strings.Builder
-	fmt.Fprintf(&w, "\n%s, %s, %s\n\n%-6s %-10s %5s %24s %8s\n", r.Machine, r.Browser, r.Date, "tool", "edit", "runs", "ms: median [p25 p75] max", "kept")
+	app := "the counter"
+	if r.Modules > 0 {
+		app = fmt.Sprintf("%d components", r.Modules)
+	}
+	fmt.Fprintf(&w, "\n%s; %s, %s, %s\n\n%-6s %-10s %5s %24s %8s\n", app, r.Machine, r.Browser, r.Date, "tool", "edit", "runs", "ms: median [p25 p75] max", "kept")
 	for _, x := range r.Results {
 		fmt.Fprintf(&w, "%-6s %-10s %5d %10.0f [%.0f %.0f] %.0f %5d/%d\n", x.Tool, x.Edit, x.Runs, x.Ms.Median, x.Ms.P25, x.Ms.P75, x.Ms.Max, x.Kept, x.Runs)
 	}

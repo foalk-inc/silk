@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vite-env` plugin: your app's modules may read `import.meta.env` as Vite defines it, with the `VITE_` variables of `.env`, `.env.local`, `.env.[mode]`, `.env.[mode].local` and the environment, and `MODE`, `DEV`, `PROD`, `SSR` and `BASE_URL`. `build` warns of a name the app reads that has no value.
 - `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
 - `build` names the files it bundles the app into by their content, as `src/main.1a2b3c4d.js`, so a host can serve them `immutable` for a year and a returning visit loads the app without asking.
+- `build` names udone's own modules (the CommonJS loader and wrappers, the barrels' wrappers) by their content too, and writes each style sheet under `src` also as `src/style.1a2b3c4d.css`, which index.html links to. A returning visit then asks the host for index.html alone.
 
 An import of a style sheet or of JSON that a browser cannot load, and a read of `import.meta.env` without the `vite-env` plugin, are now errors, where they used to build into a blank page.
 
 ### Changed
 
+- `dev` checks the import map after an edit against the module you edited instead of walking the whole app, unless the module imports something new: in an app of 1000 components an edit to a component shows in 14 ms instead of 425 (Vite: 51–73).
+- `dev` looks at the file a notification names at once instead of 5 ms later: an edit to a style sheet shows in 6 ms instead of 12, as soon as with Vite.
+- With the `react-refresh` plugin, an edit to a component shows as soon as its module arrives, not 30 ms later: in `udone dev` on the React example it now takes 18 ms instead of 45 (Vite: 23).
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
 

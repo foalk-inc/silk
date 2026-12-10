@@ -1,9 +1,12 @@
-import { For, Show } from "solid-js";
+import { Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { BarChart, GroupedBarChart } from "./components/BarChart.tsx";
 import { build, type BuildReport, type Metric, type PageLoad } from "./build.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/build -udone ./udone -wasm udone-solid.wasm -json report.json`;
+
+const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/build.data.ts";
 
 function metric(report: PageLoad, name: string): Metric {
   const found = report.metrics.find((m) => m.name === name);
@@ -11,14 +14,10 @@ function metric(report: PageLoad, name: string): Metric {
   return found;
 }
 
-function percent(n: number): string {
-  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(0)}%`;
-}
-
 function network(report: PageLoad): string {
   if (report.rttMs === 0 && report.mbps === 0) return "No emulation";
-  const network = `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms`;
-  return report.repeat ? `${network}, returning visit` : network;
+  const net = `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms`;
+  return report.repeat ? `${net}, returning` : net;
 }
 
 function value(m: Metric, side: "a" | "b"): string {
@@ -34,35 +33,32 @@ export default function Build() {
         Chrome. udone's output loads its packages from a CDN; here they come from the same local
         server as the pages, so neither side has a CDN the other lacks. Every file is served
         gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
-        load, so neither adds to a load's time. Over HTTP/2 it allows 128 requests at once on a
-        connection, as CloudFront and nginx do.
+        load, so neither adds to a load's time.
       </p>
 
       <h3>The build</h3>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Build time</th>
-            <th scope="col">Spread</th>
-            <th scope="col">Files written</th>
-            <th scope="col">Bytes written</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={build.builds}>
-            {(b) => (
-              <tr>
-                <th scope="row">{b.tool === "vite" ? "Vite" : b.tool}</th>
-                <td>{(b.medianMs / 1000).toFixed(2)} s</td>
-                <td>±{b.cv.toFixed(0)}%</td>
-                <td>{b.files}</td>
-                <td>{(b.bytes / 1000).toFixed(0)} kB</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+      <div class="chart-grid">
+        <BarChart
+          title="Build time"
+          cue="Shorter is better"
+          items={build.builds.map((b) => ({
+            label: b.tool === "vite" ? "Vite" : b.tool,
+            value: b.medianMs,
+            highlight: b.tool === "udone",
+            detail: `${(b.medianMs / 1000).toFixed(2)} s`,
+          }))}
+        />
+        <BarChart
+          title="Bytes written"
+          cue="Smaller is better"
+          items={build.builds.map((b) => ({
+            label: b.tool === "vite" ? "Vite" : b.tool,
+            value: b.bytes,
+            highlight: b.tool === "udone",
+            detail: `${(b.bytes / 1000).toFixed(0)} kB (${b.files} files)`,
+          }))}
+        />
+      </div>
       <p>
         Medians of {build.builds[0]?.runs} builds after one not counted. udone writes only the app's
         own files; React and React DOM stay on the CDN, so they are not in its bytes.
@@ -70,84 +66,98 @@ export default function Build() {
 
       <h3>Loading what each wrote</h3>
       <p>
-        Vite's output is a few files. udone's is the app's code and the packages as published, with{" "}
-        <code>modulepreload</code> links, in more requests. For this app Vite's loads faster:
-        React ships as CommonJS, which udone loads through a wrapper and unminified. On a returning
-        visit both load almost everything from the browser's cache, and Vite's is still faster.
+        Vite's output is one bundle; udone's is the app's modules and the packages as published,
+        with <code>modulepreload</code> links. For this app the bundle loads faster: React ships as
+        CommonJS, which udone loads through a wrapper and unminified, in more requests. On a
+        returning visit the packages come from the browser's cache and the gap mostly closes.
       </p>
-      <LoadTable report={build} />
+      <LoadChart report={build} />
 
       <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
-        The tool is <code>bench/build</code>; these are its <code>-json</code> output at revision{" "}
-        <code>{build.commit}</code>, with {build.versions.join(", ")}.
+        The tool is <code>bench/build</code>; the <a href={rawData}>raw numbers on GitHub</a> are
+        its <code>-json</code> output at revision <code>{build.commit}</code>, with{" "}
+        {build.versions.join(", ")}.
       </p>
     </>
   );
 }
 
 /** The page loads of one run of bench/build: Vite against udone, per network. */
-export function LoadTable(props: { readonly report: BuildReport }) {
+export function LoadChart(props: { readonly report: BuildReport }) {
+  const valid = () => props.report.pageLoads.filter((r) => r.metrics.length > 0);
+  const dropped = () => props.report.pageLoads.filter((r) => r.metrics.length === 0);
+
   return (
     <>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Network</th>
-            <th scope="col">Vite</th>
-            <th scope="col">udone</th>
-            <th scope="col">udone against Vite</th>
-            <th scope="col">Requests</th>
-            <th scope="col">Transferred</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={props.report.pageLoads}>
-            {(report) => {
-              if (report.metrics.length === 0) {
-                return (
-                  <tr>
-                    <th scope="row">{network(report)}</th>
-                    <td colspan="5">
-                      Every load of {Object.keys(report.stalled).join(" and ")} hung for over 10 s,
-                      so there is nothing to compare
-                    </td>
-                  </tr>
-                );
-              }
-              const ready = metric(report, "ready");
-              const requests = metric(report, "requests");
-              const bytes = metric(report, "transferred");
-              return (
-                <tr>
-                  <th scope="row">{network(report)}</th>
-                  <td>{value(ready, "a")}</td>
-                  <td>{value(ready, "b")}</td>
-                  <td>{percent(ready.change)}</td>
-                  <td>
-                    {value(requests, "a")} / {value(requests, "b")}
-                  </td>
-                  <td>
-                    {value(bytes, "a")} / {value(bytes, "b")}
-                  </td>
-                </tr>
-              );
-            }}
-          </For>
-        </tbody>
-      </table>
+      <GroupedBarChart
+        title="First content by network"
+        cue="Shorter is better"
+        series={[
+          { label: "udone", tone: "udone" },
+          { label: "Vite", tone: "other" },
+        ]}
+        rows={valid().map((r) => {
+          const ready = metric(r, "ready");
+          return {
+            label: network(r),
+            values: [ready.b.median, ready.a.median],
+            details: [value(ready, "b"), value(ready, "a")],
+          };
+        })}
+      />
+
+      <div class="chart-grid">
+        <GroupedBarChart
+          title="Requests per load"
+          cue="Fewer is better"
+          series={[
+            { label: "udone", tone: "udone" },
+            { label: "Vite", tone: "other" },
+          ]}
+          rows={valid().map((r) => {
+            const reqs = metric(r, "requests");
+            return {
+              label: network(r),
+              values: [reqs.b.median, reqs.a.median],
+              details: [value(reqs, "b"), value(reqs, "a")],
+            };
+          })}
+        />
+        <GroupedBarChart
+          title="Bytes transferred"
+          cue="Smaller is better"
+          series={[
+            { label: "udone", tone: "udone" },
+            { label: "Vite", tone: "other" },
+          ]}
+          rows={valid().map((r) => {
+            const bytes = metric(r, "transferred");
+            return {
+              label: network(r),
+              values: [bytes.b.median, bytes.a.median],
+              details: [value(bytes, "b"), value(bytes, "a")],
+            };
+          })}
+        />
+      </div>
+
       <p>
         First content: the median of {props.report.pageLoads[0]?.runs} loads each, in fresh browser
         contexts with caches off, the two tools alternating.
         <Show when={props.report.pageLoads.some((p) => p.repeat)}>
           {" "}The returning visit loads the page again in a context that has loaded it once, with
-          the cache on and the headers of a static host and a CDN. Files whose names carry their
-          hash, Vite's and udone's, are kept for a year, and so are udone's packages, whose URLs
-          name their versions. The rest, such as the page, is checked with the server.
+          the cache on and the headers of a static host and a CDN: every file Vite wrote, and
+          udone's, is checked with the server, and udone's packages, whose URLs name their
+          versions, are kept.
         </Show>
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
+        </Show>
+        <Show when={dropped().length > 0}>
+          {" "}Networks omitted where every load hung for over 10 s:{" "}
+          {dropped().map((r) => network(r)).join(", ")}.
         </Show>
       </p>
       <p>

@@ -137,13 +137,16 @@ export default function Commands() {
         <p>
           <code>build</code> names the files it bundles the app into by their content, as{" "}
           <code>src/main.1a2b3c4d.js</code>. With several entry scripts, that is{" "}
-          <code>@udone/app.1a2b3c4d.js</code> and a small file per entry that imports it. index.html
-          points at these names. A host can keep these files for good: serve names matching{" "}
-          <code>{".[0-9a-f]{8}.js"}</code> with{" "}
+          <code>@udone/app.1a2b3c4d.js</code> and a small file per entry that imports it. udone's
+          own modules below <code>@udone</code>, such as the CommonJS loader and wrappers, are named
+          the same way, and each style sheet under <code>src</code> is also written as{" "}
+          <code>src/style.1a2b3c4d.css</code>. index.html points at these names. A host can keep
+          these files for good: serve names matching <code>{".[0-9a-f]{8}.js"}</code> and{" "}
+          <code>{".[0-9a-f]{8}.css"}</code> with{" "}
           <code>Cache-Control: public, max-age=31536000, immutable</code>, and keep revalidating
-          index.html. A returning visitor then loads the app from the cache without asking the host.
-          The other files keep their names, since something may name them by URL: style sheets, the
-          plain <code>.js</code> files copied from <code>src</code>, and the rest.
+          index.html. A returning visitor then asks the host for index.html alone. The other files
+          keep their names, since something may name them by URL: the style sheets under their own
+          names too, the plain <code>.js</code> files copied from <code>src</code>, and the rest.
         </p>
       </div>
 

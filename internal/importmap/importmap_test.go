@@ -21,6 +21,11 @@ import (
 // mainPage loads src/main.tsx, the entry the walks start from.
 const mainPage = `<script type="module" src="/src/main.tsx"></script>`
 
+// below gives the URLs of udone's own files at dir, as Head takes them.
+func below(dir string) func(string) string {
+	return func(path string) string { return dir + path }
+}
+
 func TestRecord_Head(t *testing.T) {
 	made := importmap.Map{
 		Imports: map[string]string{
@@ -32,7 +37,7 @@ func TestRecord_Head(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
@@ -53,7 +58,7 @@ func TestRecord_Head(t *testing.T) {
 func TestRecord_Head_Process(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
@@ -111,7 +116,7 @@ func TestMap_Head_Redirects(t *testing.T) {
 		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
@@ -368,21 +373,25 @@ func TestRecord_Wrapper(t *testing.T) {
 	}
 	tests := map[string]struct {
 		specifier string
+		loader    string
 		want      []string
 	}{
-		"with names": {specifier: "old", want: []string{
+		"with names": {specifier: "old", loader: importmap.LoaderPath, want: []string{
 			`import { load } from "../cjs.js";`,
 			`const m = await load("old@1.0.0/index.js");`,
 			`const _0 = m.x;`, `const _1 = m.y;`, `export { _0 as x, _1 as y };`,
 		}},
-		"deeper, without names": {specifier: "@scope/old/client", want: []string{
+		"deeper, without names": {specifier: "@scope/old/client", loader: importmap.LoaderPath, want: []string{
 			`import { load } from "../../../cjs.js";`,
 			`const m = await load("@scope/old@1.0.0/client.js");`,
+		}},
+		"loader of another name": {specifier: "@scope/old/client", loader: "cjs.1a2b3c4d.js", want: []string{
+			`import { load } from "../../../cjs.1a2b3c4d.js";`,
 		}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, ok := made.Wrapper(tt.specifier)
+			got, ok := made.Wrapper(tt.specifier, tt.loader)
 
 			require.True(t, ok)
 			for _, line := range tt.want {
@@ -392,7 +401,7 @@ func TestRecord_Wrapper(t *testing.T) {
 		})
 	}
 
-	_, ok := made.Wrapper("greet")
+	_, ok := made.Wrapper("greet", importmap.LoaderPath)
 	assert.False(t, ok, "only CommonJS specifiers have a wrapper")
 }
 
@@ -507,7 +516,7 @@ func TestMake_CommonJSProduction(t *testing.T) {
 func TestMap_Head_ProcessEnv(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production")
+	got, err := made.Head("https://cdn.test/npm/", below("./@udone/"), "production")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)
@@ -576,4 +585,75 @@ func TestWalkApp_Static(t *testing.T) {
 	assert.Equal(t, []string{"src/a.ts", "src/deep/b.jsx", "src/plain.js"}, walked.Static,
 		"static imports only, below the entry, as written in the app")
 	assert.Equal(t, map[string]bool{"pkg": true}, walked.Imports)
+	assert.Equal(t, map[string]bool{
+		"src/main.tsx": true, "src/a.ts": true, "src/deep/b.jsx": true, "src/plain.js": true,
+		"src/Lazy.tsx": true, "src/onlyLazy.ts": true,
+	}, walked.Files, "every module read, the entry and what only an import() reaches included")
+}
+
+func TestReadModule(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"package.json":    `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`,
+		"src/main.tsx":    ``,
+		"src/a.ts":        ``,
+		"src/deep/b.ts":   ``,
+		"src/style.css":   ``,
+		"src/Lazy.tsx":    ``,
+		"src/notread.tsx": ``,
+	})
+	code := `import { a } from "./a.ts";
+import { b } from "@/deep/b.ts";
+import "./style.css";
+import { hello, other as o } from "pkg";
+import * as all from "whole";
+import "side";
+console.log(a, b, hello, o, all);
+export const lazy = () => import("./Lazy.tsx");`
+
+	got, err := importmap.ReadModule(app, "src/main.tsx", code)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/Lazy.tsx", "src/a.ts", "src/deep/b.ts", "src/style.css"}, got.Files,
+		"the files it imports, an alias of tsconfig's paths resolved, and nothing they import")
+	assert.Equal(t, map[string][]string{"pkg": {"hello", "other"}, "whole": {"*"}, "side": nil}, got.Names)
+}
+
+func TestReadModule_Unresolved(t *testing.T) {
+	tests := map[string]string{
+		"a file that is not there": `import "./gone.ts";`,
+		"a file outside the app":   `import "../../outside.ts";`,
+		"a URL":                    `import "https://example.com/x.js";`,
+	}
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.tsx": ``})
+
+			_, err := importmap.ReadModule(app, "src/main.tsx", code)
+
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestMap_Covers(t *testing.T) {
+	made := importmap.Map{
+		Imports: map[string]string{"pkg": "pkg@1.0.0/index.js", "icons": "icons@1.0.0/index.js"},
+		Barrels: map[string]importmap.Barrel{"icons": {Names: []string{"A", "B"}}},
+	}
+	tests := map[string]struct {
+		names map[string][]string
+		want  bool
+	}{
+		"nothing":                       {names: nil, want: true},
+		"what the record has":           {names: map[string][]string{"pkg": {"*"}, "icons": {"A"}}, want: true},
+		"a new specifier":               {names: map[string][]string{"pkg/sub": {"x"}}, want: false},
+		"a name the wrapper lacks":      {names: map[string][]string{"icons": {"A", "C"}}, want: false},
+		"a barrel used as a whole":      {names: map[string][]string{"icons": {"*"}}, want: false},
+		"a specifier imported for side": {names: map[string][]string{"pkg": nil}, want: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, made.Covers(&importmap.Module{Names: tt.names}))
+		})
+	}
 }

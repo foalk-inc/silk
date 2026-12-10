@@ -83,7 +83,7 @@ func TestSources_Run_IgnoredFiles(t *testing.T) {
 func TestSources_Run_Polling(t *testing.T) {
 	dir := testApp(t)
 	// No notifications, as when the system has none.
-	s := &sources{dir: dir, fsys: os.DirFS(dir), log: slog.New(slog.DiscardHandler), modified: map[string]time.Time{}, watched: map[string]bool{}}
+	s := &sources{dir: dir, fsys: os.DirFS(dir), log: slog.New(slog.DiscardHandler), modified: map[string]stamp{}, watched: map[string]bool{}}
 	s.scan(nil)
 
 	got, _ := runFor(t, s, func() {
@@ -91,6 +91,67 @@ func TestSources_Run_Polling(t *testing.T) {
 	})
 
 	assert.Equal(t, "src/a.css", got)
+}
+
+func TestSources_Look(t *testing.T) {
+	tests := map[string]struct {
+		file    string
+		content string
+		want    []string
+	}{
+		"edited source":                    {file: "src/a.css", content: "p { color: blue }", want: []string{"src/a.css"}},
+		"emptied source, maybe half saved": {file: "src/a.css", content: "", want: nil},
+		"not a source":                     {file: "src/notes.txt", content: "notes", want: nil},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dir := testApp(t)
+			s := &sources{dir: dir, fsys: os.DirFS(dir), log: slog.New(slog.DiscardHandler), modified: map[string]stamp{}, watched: map[string]bool{}}
+			s.scan(nil)
+			file := filepath.Join(dir, filepath.FromSlash(tt.file))
+			write(t, file, tt.content)
+
+			var got []string
+			s.look(file, func(name string) { got = append(got, name) })
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSources_Scan_AfterLook(t *testing.T) {
+	dir := testApp(t)
+	s := &sources{dir: dir, fsys: os.DirFS(dir), log: slog.New(slog.DiscardHandler), modified: map[string]stamp{}, watched: map[string]bool{}}
+	s.scan(nil)
+	file := filepath.Join(dir, "src", "a.css")
+	var got []string
+	changed := func(name string) { got = append(got, name) }
+
+	write(t, file, "")
+	s.look(file, changed)
+	s.scan(changed) // the scan reports what the look left
+	write(t, file, "p {}")
+	s.look(file, changed)
+	s.scan(changed) // and not again what it reported
+
+	assert.Equal(t, []string{"src/a.css", "src/a.css"}, got)
+}
+
+func TestSources_Scan_SameTimeOtherSize(t *testing.T) {
+	dir := testApp(t)
+	s := &sources{dir: dir, fsys: os.DirFS(dir), log: slog.New(slog.DiscardHandler), modified: map[string]stamp{}, watched: map[string]bool{}}
+	s.scan(nil)
+	file := filepath.Join(dir, "src", "a.css")
+	info, err := os.Stat(file)
+	require.NoError(t, err)
+	// The rest of a save, within the tick of the clock of the first part.
+	write(t, file, "p { color: blue }")
+	require.NoError(t, os.Chtimes(file, info.ModTime(), info.ModTime()))
+
+	var got []string
+	s.scan(func(name string) { got = append(got, name) })
+
+	assert.Equal(t, []string{"src/a.css"}, got)
 }
 
 // testApp makes an app whose sources were last modified an hour ago, so that

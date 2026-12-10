@@ -8,12 +8,14 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -36,6 +38,17 @@ type mapping struct {
 
 	mu   sync.Mutex
 	made importmap.Record
+	// walked is what the last walk of the app saw, so that an edit that
+	// imports nothing new need not walk it again. It is nil before the first
+	// walk and after one that failed, when only a walk can tell.
+	walked *walked
+}
+
+// walked is what a walk of the app saw.
+type walked struct {
+	entries  []string
+	tsconfig string
+	files    map[string]bool // the files of the app it read, relative to it
 }
 
 func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
@@ -69,7 +82,7 @@ func (m *mapping) size() (imports, hashed int) {
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	head, err := m.made.Head(prefix, udone, "development")
+	head, err := m.made.Head(prefix, func(path string) string { return udone + path }, "development")
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +105,7 @@ func (m *mapping) loader(prefix string) (string, error) {
 func (m *mapping) wrapper(specifier string) (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Wrapper(specifier)
+	return m.made.Wrapper(specifier, importmap.LoaderPath)
 }
 
 func (m *mapping) barrel(specifier string) (string, bool) {
@@ -107,15 +120,90 @@ func (m *mapping) barrel(specifier string) (string, bool) {
 func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.walk(ctx)
+}
 
+// edited is refresh after an edit of the app file named name, whose module,
+// compiled, is code. It walks the app only if the edit can have changed
+// what the record must cover.
+func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.covers(name, code) {
+		return false, nil
+	}
+	return m.walk(ctx)
+}
+
+// covers reports whether the record still covers the app after an edit of
+// the file named name, without a walk: the last walk read the file and
+// succeeded, and the module imports no package, name of a barrel or file of
+// the app that the record and that walk do not have. What the edit removed
+// changes nothing then, unless it ends the use of a slow barrel as a whole
+// (Mended), which only a walk can tell.
+func (m *mapping) covers(name, code string) bool {
+	w := m.walked
+	if w == nil || !w.files[name] || slices.ContainsFunc(m.made.Slow, func(s importmap.Slow) bool { return s.App != "" }) {
+		return false
+	}
+	entries, err := importmap.Entries(m.appDir)
+	if err != nil || !slices.Equal(entries, w.entries) || compat.Tsconfig(m.appDir) != w.tsconfig {
+		return false
+	}
+	module, err := importmap.ReadModule(m.appDir, name, code)
+	if err != nil || !m.made.Covers(module) {
+		return false
+	}
+	for _, file := range module.Files {
+		if !w.files[file] {
+			return false
+		}
+	}
+	return present(m.appDir, w.files)
+}
+
+// present reports whether the files, relative to appDir, are all still
+// there, since the walk would fail at an import of one that is gone.
+func present(appDir string, files map[string]bool) bool {
+	listed := map[string]map[string]bool{} // the names in each directory
+	for file := range files {
+		dir, base := path.Split(file)
+		names, ok := listed[dir]
+		if !ok {
+			entries, err := os.ReadDir(filepath.Join(appDir, filepath.FromSlash(dir)))
+			if err != nil {
+				return false
+			}
+			names = make(map[string]bool, len(entries))
+			for _, e := range entries {
+				names[e.Name()] = true
+			}
+			listed[dir] = names
+		}
+		if !names[base] {
+			return false
+		}
+	}
+	return true
+}
+
+// walk is refresh with mu held.
+func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
+	m.walked = nil
 	entries, err := importmap.Entries(m.appDir)
 	if err != nil {
 		return false, err
 	}
+	tsconfig := compat.Tsconfig(m.appDir)
 	app, err := importmap.WalkApp(ctx, m.c, m.appDir, entries)
 	if err != nil {
 		return false, err
 	}
+	defer func() {
+		if err == nil {
+			m.walked = &walked{entries: entries, tsconfig: tsconfig, files: app.Files}
+		}
+	}()
 	var missing []string
 	for specifier := range app.Imports {
 		if _, ok := m.made.Imports[specifier]; !ok {
