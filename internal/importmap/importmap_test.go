@@ -238,6 +238,81 @@ func TestMake_CommonJS(t *testing.T) {
 	})
 }
 
+func TestMake_PreactCompat(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	preact, _ := npmtest.Package(t, "preact", "11.0.0", map[string]string{
+		"package.json": `{"name":"preact","version":"11.0.0","type":"module","exports":{
+			".":"./index.js","./compat":"./compat/index.js","./compat/client":"./compat/client.js",
+			"./compat/jsx-runtime":"./compat/jsx-runtime.js"}}`,
+		"index.js":              `export const h = 1;`,
+		"compat/index.js":       `import { h } from "preact"; export const useState = h; export const useSyncExternalStore = h;`,
+		"compat/client.js":      `export const createRoot = 1;`,
+		"compat/jsx-runtime.js": `export const jsx = 1;`,
+	})
+	store, _ := npmtest.Package(t, "store", "1.0.0", map[string]string{
+		"package.json": `{"name":"store","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `import { useSyncExternalStore } from "use-sync-external-store/shim/index.js"; import { useState } from "react"; export const use = [useSyncExternalStore, useState];`,
+	})
+	packages := []npm.Package{preact, store}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { createRoot } from "react-dom/client"; import { jsx } from "react/jsx-runtime"; import { use } from "store"; console.log(createRoot, jsx, use);`})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.PreactCompatPlugin})
+
+	require.NoError(t, err, "react need not be locked: preact/compat stands in for it")
+	assert.Equal(t, map[string]string{
+		"react":                                 "preact@11.0.0/compat/index.js",
+		"react-dom/client":                      "preact@11.0.0/compat/client.js",
+		"react/jsx-runtime":                     "preact@11.0.0/compat/jsx-runtime.js",
+		"use-sync-external-store/shim/index.js": "preact@11.0.0/compat/index.js",
+		"preact":                                "preact@11.0.0/index.js",
+		"store":                                 "store@1.0.0/index.js",
+	}, made.Imports)
+}
+
+func TestMake_PreactCompat_MissingSubpath(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	preact, _ := npmtest.Package(t, "preact", "11.0.0", map[string]string{
+		"package.json":    `{"name":"preact","version":"11.0.0","type":"module","exports":{".":"./index.js","./compat":"./compat/index.js"}}`,
+		"index.js":        `export const h = 1;`,
+		"compat/index.js": `export const h = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{preact}))
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import "react-dom/profiling";`})
+
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{preact}, []string{importmap.PreactCompatPlugin})
+
+	assert.ErrorContains(t, err, `"react-dom/profiling": with the preact-compat plugin it is "preact/compat/profiling"`,
+		"the error names what the app wrote")
+}
+
+func TestProvided(t *testing.T) {
+	compat := []string{importmap.PreactCompatPlugin}
+	tests := map[string]struct {
+		plugins   []string
+		specifier string
+		want      bool
+	}{
+		"react":                    {plugins: compat, specifier: "react", want: true},
+		"react-dom subpath":        {plugins: compat, specifier: "react-dom/client", want: true},
+		"the shim":                 {plugins: compat, specifier: "use-sync-external-store/shim", want: true},
+		"with-selector is not":     {plugins: compat, specifier: "use-sync-external-store/shim/with-selector"},
+		"a name that starts alike": {plugins: compat, specifier: "react-router"},
+		"without the plugin":       {plugins: []string{importmap.CommonJSPlugin}, specifier: "react"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, importmap.Provided(tt.plugins, tt.specifier))
+		})
+	}
+}
+
 func TestRecord_Wrapper(t *testing.T) {
 	made := importmap.Map{
 		Imports:  map[string]string{"old": "old@1.0.0/index.js", "@scope/old/client": "@scope/old@1.0.0/client.js"},

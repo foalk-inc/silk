@@ -54,6 +54,19 @@ func TestTidy_Add(t *testing.T) {
 		"installing the result must give the declared versions")
 }
 
+func TestTidy_PreactCompat(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testApp(t, map[string]string{"main.tsx": `import "preact"; import { useState } from "react"; import "react-dom/client"; console.log(useState);`})
+	content := []byte(`{"dependencies":{"preact":"1"},"udone":{"plugins":["preact-compat"]}}`)
+
+	got, err := Tidy(ctx, wasmtest.Helper(t), npmtest.Client(t, npmtest.Registry(t, nil, nil)), app, content, nil)
+
+	require.NoError(t, err)
+	assert.Empty(t, got.Added, "preact/compat provides react and react-dom")
+	assert.Empty(t, got.Removed)
+}
+
 func TestTidy_Remove(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

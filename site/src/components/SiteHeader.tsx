@@ -1,15 +1,16 @@
-export default function SiteHeader(props: { path: string }) {
+export default function SiteHeader() {
   return (
     <header class="site-header">
       <nav class="site-nav" aria-label="Site">
-        <a class="site-logo" href="#/" aria-current={props.path === "/" ? "page" : undefined}>
+        <a class="site-logo" href="/">
           udone
         </a>
         <ul class="site-nav-links">
           <li>
-            <a href="#/docs" aria-current={props.path.startsWith("/docs") ? "true" : undefined}>
-              Docs
-            </a>
+            <a href="https://docs.udone.dev/">Docs</a>
+          </li>
+          <li>
+            <a href="#demos">Demos</a>
           </li>
           <li>
             <a href="https://github.com/foalk-inc/udone">GitHub</a>

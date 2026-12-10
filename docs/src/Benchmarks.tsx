@@ -1,5 +1,5 @@
 import { For, Show } from "solid-js";
-import CodeBlock from "../../components/CodeBlock.tsx";
+import CodeBlock from "./components/CodeBlock.tsx";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
 
 const reproduce = `udone -cdn https://127.0.0.1:8443/npm/ -out dist build

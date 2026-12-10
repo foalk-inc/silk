@@ -2,48 +2,53 @@ import { For } from "solid-js";
 import CodeBlock from "../components/CodeBlock.tsx";
 import StatusNote from "../components/StatusNote.tsx";
 
-const goals = [
-  "A single binary, with nothing else to install",
-  "No Node.js, and no other JavaScript runtime",
-  "No node_modules",
-  "Serve what the browser understands as it is, wherever possible",
-  "Versions change only when you update them explicitly",
+const repo = "https://github.com/foalk-inc/udone";
+
+const points = [
+  {
+    title: "No node_modules",
+    body: "An app is its own files and nothing else. A new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, with no install step, so agents working side by side never wait for one.",
+  },
+  {
+    title: "No install scripts, ever",
+    body: "Package code never runs on your machine: there is no postinstall, and nothing is evaluated to resolve or build. The browser checks every file it loads against a hash taken from the npm package itself.",
+  },
+  {
+    title: "One binary",
+    body: "Resolving, locking, the dev server with HMR, compiling TSX and building for production are one Go program. The Solid compiler runs inside it as WASM. No Node.js, Deno or Bun.",
+  },
+  {
+    title: "React, Preact and Solid",
+    body: "Real React runs as npm publishes it, through a small loader. Preact runs React code with preact-compat. Solid 2.0 compiles with its official compiler. Your TSX, unchanged.",
+  },
+  {
+    title: "Serve, don't bundle",
+    body: "Saving a file is all a preview needs: modules are compiled as the browser asks for them, and packages load through an import map. That suits apps an AI writes and you look at right away.",
+  },
+  {
+    title: "Static output",
+    body: "build writes plain files for any host and any path: minified, with every module the page needs declared up front with modulepreload, and packages served from the CDN with their hashes.",
+  },
 ] as const;
 
-const steps = [
-  {
-    title: "Compile with the official compiler",
-    body: "TSX is compiled by the official Solid 2.0 compiler, which udone runs itself. No Babel, no JavaScript runtime.",
-  },
-  {
-    title: "Resolve once, lock it",
-    body: "Dependencies are declared in package.json and locked in js.lock. dev and build never change a version; only install, update and tidy do.",
-  },
-  {
-    title: "Let the browser load packages",
-    body: "Nothing is bundled. A generated import map points each package at its files, from the local cache when it has them and otherwise straight from a CDN.",
-  },
-  {
-    title: "Verify every file",
-    body: "Packages are checked against their sha512 integrity when fetched, and the browser checks each file against a sha384 hash in the import map.",
-  },
-  {
-    title: "Edit without losing state",
-    body: "Components you did not edit keep their state, CSS swaps without a reload, and compile errors show in the page.",
-  },
-  {
-    title: "Ship static files",
-    body: "build writes the app as static files that work on any host and under any path, loading packages from the CDN.",
-  },
+const demos = [
+  { name: "Solid", path: "/demo/solid/", source: `${repo}/tree/main/examples/solid`, body: "Solid 2.0, compiled by the official compiler running as WASM inside udone." },
+  { name: "React", path: "/demo/react/", source: `${repo}/tree/main/examples/react`, body: "React 19 as npm publishes it, run by the commonjs plugin's loader. Nothing converted." },
+  { name: "Preact", path: "/demo/preact/", source: `${repo}/tree/main/examples/preact`, body: "Preact, with its ES modules loaded straight from the CDN." },
 ] as const;
+
+const commands = `udone new my-app     # a React app, packages at their newest versions
+cd my-app
+udone dev            # http://127.0.0.1:5199/
+udone build          # static files in dist/`;
 
 const importMap = `<script type="importmap">
 {
   "imports": {
-    "solid-js": "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js"
+    "solid-js": "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js"
   },
   "integrity": {
-    "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js": "sha384-…"
+    "https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js": "sha384-…"
   }
 }
 </script>`;
@@ -52,58 +57,73 @@ export default function Home() {
   return (
     <>
       <section class="hero">
-        <p class="hero-eyebrow">A browser-native frontend toolchain.</p>
+        <p class="hero-eyebrow">A frontend toolchain built on what browsers already do.</p>
         <h1 class="hero-title">No Node.js. Just Web.</h1>
         <p class="hero-lead">
-          udone develops frontend apps without Node.js or node_modules, using what browsers
-          already provide: native ES modules and import maps. Solid 2.0 is the first target.
+          udone develops and builds React, Preact and Solid apps with native ES modules and import
+          maps. No node_modules, no install scripts, no bundler in the way: one binary, and the
+          browser does the rest.
         </p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="#/docs/getting-started">
+          <a class="btn btn-primary" href="https://docs.udone.dev/">
             Get started
           </a>
-          <a class="btn btn-secondary" href="https://github.com/foalk-inc/udone">
-            View on GitHub
+          <a class="btn btn-secondary" href="#demos">
+            See the demos
           </a>
         </div>
       </section>
 
-      <section class="section">
-        <StatusNote>
-          There is no <code>udone</code> command to install yet. The repository holds a working
-          prototype that you build and run from source.
-        </StatusNote>
-      </section>
-
-      <section class="section" aria-labelledby="goals">
-        <h2 id="goals">Goals</h2>
-        <ul class="goal-list">
-          <For each={goals}>{(goal) => <li class="goal-item">{goal}</li>}</For>
-        </ul>
-      </section>
-
-      <section class="section" aria-labelledby="how">
-        <h2 id="how">How it works</h2>
-        <ol class="card-grid">
-          <For each={steps}>
-            {(step) => (
+      <section class="section" aria-labelledby="why">
+        <h2 id="why">Why udone</h2>
+        <ul class="card-grid">
+          <For each={points}>
+            {(point) => (
               <li class="card">
-                <h3 class="card-title">{step.title}</h3>
-                <p>{step.body}</p>
+                <h3 class="card-title">{point.title}</h3>
+                <p>{point.body}</p>
               </li>
             )}
           </For>
-        </ol>
+        </ul>
       </section>
 
-      <section class="section" aria-labelledby="map">
-        <h2 id="map">The browser is the runtime</h2>
+      <section class="section" aria-labelledby="demos">
+        <h2 id="demos">Demos</h2>
+        <p>Each demo is built by udone from the example in the repository, and loads its packages from the CDN.</p>
+        <ul class="card-grid">
+          <For each={demos}>
+            {(demo) => (
+              <li class="card">
+                <h3 class="card-title">{demo.name}</h3>
+                <p>{demo.body}</p>
+                <p class="card-links">
+                  <a href={demo.path}>Open the demo</a> · <a href={demo.source}>Source</a>
+                </p>
+              </li>
+            )}
+          </For>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="use">
+        <h2 id="use">Four commands</h2>
+        <CodeBlock code={commands} label="Shell commands" />
+        <StatusNote>
+          The <code>udone</code> binary and its installer come with the first release. Until then
+          the same commands run from a checkout of the repository, as the{" "}
+          <a href="https://docs.udone.dev/">docs</a> show.
+        </StatusNote>
+      </section>
+
+      <section class="section" aria-labelledby="how">
+        <h2 id="how">The browser is the runtime</h2>
         <p>
-          Your own modules are compiled on request by the dev server. Packages are loaded as the
-          plain files of the npm package, from the local cache or from the CDN, through an import
-          map that udone inserts into <code>index.html</code>.
+          Your modules are compiled as the browser asks for them. Packages are the plain files of
+          the npm package, loaded through an import map that udone writes into{" "}
+          <code>index.html</code>, each with the hash the browser checks it against.
         </p>
-        <CodeBlock code={importMap} label="Import map that udone inserts into index.html" />
+        <CodeBlock code={importMap} label="Import map that udone writes into index.html" />
       </section>
     </>
   );

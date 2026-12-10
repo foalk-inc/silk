@@ -1,5 +1,5 @@
-import CodeBlock from "../../components/CodeBlock.tsx";
-import StatusNote from "../../components/StatusNote.tsx";
+import CodeBlock from "./components/CodeBlock.tsx";
+import StatusNote from "./components/StatusNote.tsx";
 
 const urls = `cached:     /@udone/npm/solid-js@2.0.5/dist/solid.dev.js
 not cached: https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js`;

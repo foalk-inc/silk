@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path"
 	"strings"
@@ -115,7 +116,16 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		}
 		module(w, code)
 	})
-	mux.HandleFunc("GET /{$}", s.page(prefix))
+	page := s.page(prefix)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// A path with no extension is a route of the app, as static hosts such
+		// as Cloudflare Pages treat it: the app reads location to show it.
+		if path.Ext(r.URL.Path) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		page(w, r)
+	})
 	mux.HandleFunc("GET /src/", s.source)
 
 	o.Log.Info("ready", "url", "http://"+ln.Addr().String()+"/")
@@ -123,6 +133,13 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			o.Log.Debug("request", "method", r.Method, "path", r.URL.Path)
+			if !localHost(r.Host) {
+				// DNS rebinding: a site the user has open points its own name at
+				// this server to read the app's source. The Origin check on the HMR
+				// socket does not stop it, as Origin and Host then agree.
+				http.Error(w, "udone dev answers only to localhost or an IP address, not "+r.Host, http.StatusForbidden)
+				return
+			}
 			mux.ServeHTTP(w, r)
 		}),
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends HMR connections too
@@ -145,6 +162,21 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		return nil
 	})
 	return g.Wait()
+}
+
+// localHost reports whether a request's Host names this machine in a way no
+// other site can claim: localhost, a name under .localhost, or an IP address.
+// A DNS name could be pointed here by whoever owns it.
+func localHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	_, err := netip.ParseAddr(strings.Trim(host, "[]"))
+	return err == nil
 }
 
 // page is index.html with the import map and the HMR client.

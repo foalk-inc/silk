@@ -4,6 +4,7 @@ import Commands from "./Commands.tsx";
 import PackageManagement from "./PackageManagement.tsx";
 import DevServer from "./DevServer.tsx";
 import Benchmarks from "./Benchmarks.tsx";
+import Plugins from "./Plugins.tsx";
 import Decisions from "./Decisions.tsx";
 
 export interface DocsPage {
@@ -19,11 +20,12 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "packages", title: "Package management", view: PackageManagement },
   { slug: "dev-server", title: "Dev server and HMR", view: DevServer },
   { slug: "benchmarks", title: "Benchmarks", view: Benchmarks },
+  { slug: "plugins", title: "Plugins", view: Plugins },
   { slug: "decisions", title: "Design decisions", view: Decisions },
 ];
 
-// docsPage finds the page for a route; "/docs" opens the first one.
+// docsPage finds the page for a route; "/" opens the first one.
 export function docsPage(path: string): DocsPage | undefined {
-  if (path === "/docs") return docsPages[0];
-  return docsPages.find((page) => path === `/docs/${page.slug}`);
+  if (path === "/") return docsPages[0];
+  return docsPages.find((page) => path === `/${page.slug}`);
 }

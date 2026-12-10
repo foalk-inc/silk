@@ -58,6 +58,9 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	}
 	used := map[string]bool{}
 	for specifier := range walked.Imports {
+		if importmap.Provided(m.Udone.Plugins, specifier) {
+			continue
+		}
 		if name := importmap.PackageName(specifier); npmName.MatchString(name) {
 			used[name] = true
 		}
