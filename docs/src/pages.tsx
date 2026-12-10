@@ -12,6 +12,9 @@ export interface DocsPage {
   readonly slug: string;
   readonly title: string;
   readonly view: Component;
+  // The version a new page's subject came in. Until it is released, the page is
+  // left out of the table of contents.
+  readonly since?: string;
 }
 
 // docsPages is the table of contents, in reading order.
