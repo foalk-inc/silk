@@ -1,9 +1,11 @@
-import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { BarChart, ChartBadges } from "./components/BarChart.tsx";
 import { footprint } from "./footprint.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/footprint -udone ./udone -wasm udone-solid.wasm -json report.json`;
+
+const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/footprint.data.ts";
 
 const names: Record<string, string> = {
   udone: "udone",
@@ -24,34 +26,66 @@ export default function Footprint() {
         browser. For Vite the tool is the <code>node</code> binary, and the packages are what npm
         installs into the app's <code>node_modules</code>, Vite among them.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Tool size</th>
-            <th scope="col">Packages</th>
-            <th scope="col">Files installed</th>
-            <th scope="col">Size installed</th>
-            <th scope="col">In the app</th>
-            <th scope="col">Install scripts</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={footprint.tools}>
-            {(t) => (
-              <tr>
-                <th scope="row">{names[t.name] ?? t.name}</th>
-                <td>{megabytes(t.toolBytes)}</td>
-                <td>{t.packages}</td>
-                <td>{t.installFiles}</td>
-                <td>{megabytes(t.installBytes)}</td>
-                <td>{t.inApp ? "yes" : "no"}</td>
-                <td>{t.installScripts.length === 0 ? "none" : t.installScripts.join(", ")}</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+
+      <div class="chart-grid">
+        <BarChart
+          title="Tool size"
+          cue="Smaller is better"
+          items={footprint.tools.map((t) => ({
+            label: names[t.name] ?? t.name,
+            value: t.toolBytes,
+            highlight: t.name === "udone",
+            detail: megabytes(t.toolBytes),
+          }))}
+        />
+        <BarChart
+          title="Size installed"
+          cue="Smaller is better"
+          items={footprint.tools.map((t) => ({
+            label: names[t.name] ?? t.name,
+            value: t.installBytes,
+            highlight: t.name === "udone",
+            detail: megabytes(t.installBytes),
+          }))}
+        />
+        <BarChart
+          title="Packages"
+          cue="Fewer is better"
+          items={footprint.tools.map((t) => ({
+            label: names[t.name] ?? t.name,
+            value: t.packages,
+            highlight: t.name === "udone",
+            detail: `${t.packages} packages`,
+          }))}
+        />
+        <BarChart
+          title="Files installed"
+          cue="Fewer is better"
+          items={footprint.tools.map((t) => ({
+            label: names[t.name] ?? t.name,
+            value: t.installFiles,
+            highlight: t.name === "udone",
+            detail: `${t.installFiles} files`,
+          }))}
+        />
+      </div>
+
+      <ChartBadges
+        title="Install traits"
+        items={footprint.tools.flatMap((t) => [
+          {
+            label: `${names[t.name] ?? t.name} · in the app`,
+            value: t.inApp ? "yes" : "no",
+            highlight: t.name === "udone",
+          },
+          {
+            label: `${names[t.name] ?? t.name} · install scripts`,
+            value: t.installScripts.length === 0 ? "none" : t.installScripts.join(", "),
+            highlight: t.name === "udone",
+          },
+        ])}
+      />
+
       <p>
         Packages are counted from the lockfile, <code>js.lock</code> or{" "}
         <code>package-lock.json</code>, and files and bytes from the folder the install wrote:
@@ -64,8 +98,9 @@ export default function Footprint() {
       <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
-        The tool is <code>bench/footprint</code>; these are its <code>-json</code> output at
-        revision <code>{footprint.commit}</code>, with {footprint.versions.join(", ")}.
+        The tool is <code>bench/footprint</code>; the <a href={rawData}>raw numbers on GitHub</a>{" "}
+        are its <code>-json</code> output at revision <code>{footprint.commit}</code>, with{" "}
+        {footprint.versions.join(", ")}.
       </p>
     </>
   );

@@ -1,9 +1,11 @@
-import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { BarChart, GroupedBarChart, StackedBarChart } from "./components/BarChart.tsx";
 import { worktrees, type Single } from "./worktrees.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/worktree -udone ./udone -wasm udone-solid.wasm -n 15 -json report.json`;
+
+const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/worktrees.data.ts";
 
 const names: Record<string, string> = {
   udone: "udone",
@@ -27,110 +29,89 @@ function find(cache: string, tool: string): Single {
   return found;
 }
 
-function times(slow: number, fast: number): string {
-  return `${(slow / fast).toFixed(1)}×`;
-}
-
 export default function Worktrees() {
   const tools = worktrees.single.filter((s) => s.cache === "warm").map((s) => s.tool);
+
   return (
     <>
       <p>
-        Reference numbers, not a precise measurement. What a new git worktree costs before its page shows: <code>git worktree add</code>, the
+        What a new git worktree costs before its page shows: <code>git worktree add</code>, the
         install, the dev server, and the first content in a browser. The app is the same React
         counter, committed with its lockfile, in udone and in Vite 8 under npm, pnpm, Bun and Deno.
-        Tables show the median of {worktrees.single[0]?.runs} runs; <em>cold</em> means the tool's
-        cache is empty, <em>warm</em> that another worktree has filled it.
+        Each bar compares the median of {worktrees.single[0]?.runs} runs; <em>cold</em> means the
+        tool's cache is empty, <em>warm</em> that another worktree has filled it.
       </p>
 
-      <h3>Time to the first page</h3>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Cold cache</th>
-            <th scope="col">Warm cache</th>
-            <th scope="col">Warm, against udone</th>
-            <th scope="col">Spread of warm</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={tools}>
-            {(tool) => (
-              <tr>
-                <th scope="row">{names[tool]}</th>
-                <td>{seconds(find("cold", tool).median.totalMs)}</td>
-                <td>{seconds(find("warm", tool).median.totalMs)}</td>
-                <td>
-                  {tool === "udone"
-                    ? "—"
-                    : times(find("warm", tool).median.totalMs, find("warm", "udone").median.totalMs)}
-                </td>
-                <td>±{find("warm", tool).totalCV.toFixed(0)}%</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+      <GroupedBarChart
+        title="Time to the first page"
+        cue="Shorter is better"
+        series={[
+          { label: "Warm cache", tone: "udone" },
+          { label: "Cold cache", tone: "other" },
+        ]}
+        rows={tools.map((tool) => {
+          const warm = find("warm", tool).median.totalMs;
+          const cold = find("cold", tool).median.totalMs;
+          return {
+            label: names[tool] ?? tool,
+            highlight: tool === "udone",
+            values: [warm, cold],
+            details: [seconds(warm), seconds(cold)],
+          };
+        })}
+      />
 
-      <h3>Where the time goes, with a warm cache</h3>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Checkout</th>
-            <th scope="col">Install</th>
-            <th scope="col">Dev server</th>
-            <th scope="col">First content</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={tools}>
-            {(tool) => {
-              const m = find("warm", tool).median;
-              return (
-                <tr>
-                  <th scope="row">{names[tool]}</th>
-                  <td>{seconds(m.checkoutMs)}</td>
-                  <td>{m.installMs === 0 ? "none" : seconds(m.installMs)}</td>
-                  <td>{seconds(m.serverMs)}</td>
-                  <td>{seconds(m.pageMs)}</td>
-                </tr>
-              );
-            }}
-          </For>
-        </tbody>
-      </table>
+      <StackedBarChart
+        title="Where the time goes, with a warm cache"
+        cue="Shorter is better"
+        segments={[
+          { label: "Checkout", colorVar: "--chart-seg-1" },
+          { label: "Install", colorVar: "--chart-seg-2" },
+          { label: "Dev server", colorVar: "--chart-seg-3" },
+          { label: "First content", colorVar: "--chart-seg-4" },
+        ]}
+        rows={tools.map((tool) => {
+          const m = find("warm", tool).median;
+          return {
+            label: names[tool] ?? tool,
+            highlight: tool === "udone",
+            values: [m.checkoutMs, m.installMs, m.serverMs, m.pageMs],
+            detail: `checkout ${seconds(m.checkoutMs)}, install ${m.installMs === 0 ? "none" : seconds(m.installMs)}, dev server ${seconds(m.serverMs)}, first content ${seconds(m.pageMs)}`,
+          };
+        })}
+      />
 
-      <h3>What a worktree adds to the disk</h3>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Files</th>
-            <th scope="col">Disk</th>
-            <th scope="col">Shared cache</th>
-            <th scope="col">{worktrees.atOnce[0]?.worktrees} at once</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={worktrees.atOnce}>
-            {(m) => (
-              <tr>
-                <th scope="row">{names[m.tool]}</th>
-                <td>{find("warm", m.tool).median.files}</td>
-                <td>{megabytes(find("warm", m.tool).median.bytes)}</td>
-                <td>{megabytes(m.cacheBytes)}</td>
-                <td>{seconds(m.totalMs)}</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+      <div class="chart-grid">
+        <BarChart
+          title="Disk added per worktree"
+          cue="Smaller is better"
+          items={worktrees.atOnce.map((m) => {
+            const b = find("warm", m.tool).median.bytes;
+            return {
+              label: names[m.tool] ?? m.tool,
+              value: b,
+              highlight: m.tool === "udone",
+              detail: `${megabytes(b)} (${find("warm", m.tool).median.files} files)`,
+            };
+          })}
+        />
+        <BarChart
+          title={`${worktrees.atOnce[0]?.worktrees} worktrees at once`}
+          cue="Shorter is better"
+          items={worktrees.atOnce.map((m) => ({
+            label: names[m.tool] ?? m.tool,
+            value: m.totalMs,
+            highlight: m.tool === "udone",
+            detail: seconds(m.totalMs),
+          }))}
+        />
+      </div>
+
       <p>
         A file that is a hard link into a cache counts as no disk, and a file with two names counts
-        once. The last column makes that many worktrees together, {worktrees.atOnce[0]?.runs} times;
-        git cannot add worktrees at the same time, so those adds go one by one for every tool.
+        once. The right chart makes {worktrees.atOnce[0]?.worktrees} worktrees together,{" "}
+        {worktrees.atOnce[0]?.runs} times; git cannot add worktrees at the same time, so those adds
+        go one by one for every tool.
       </p>
 
       <h3>What this is not</h3>
@@ -142,8 +123,7 @@ export default function Worktrees() {
         </li>
         <li>
           The real npm registry and jsDelivr, so a cold cache depends on the network of the day.
-          Totals vary from run to run (the spread column is the standard deviation over the
-          mean), so read the ratios as approximate.
+          Totals vary from run to run, so read the bars as approximate.
         </li>
         <li>
           React with no Tailwind. A cold udone cache fills while the server runs, so its server
@@ -159,9 +139,10 @@ export default function Worktrees() {
       <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
-        The tool is <code>bench/worktree</code> in the repository, and these numbers are its{" "}
-        <code>-json</code> output from {worktrees.date}, taken at revision{" "}
-        <code>{worktrees.commit}</code> with {worktrees.versions.join(", ")}.
+        The tool is <code>bench/worktree</code> in the repository; the{" "}
+        <a href={rawData}>raw numbers on GitHub</a> are its <code>-json</code> output from{" "}
+        {worktrees.date}, taken at revision <code>{worktrees.commit}</code> with{" "}
+        {worktrees.versions.join(", ")}.
       </p>
     </>
   );
