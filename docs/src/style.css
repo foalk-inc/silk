@@ -254,12 +254,11 @@ h3 {
 }
 
 .code-block {
-  padding-right: 6rem;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding-block: var(--space-3);
-  padding-left: var(--space-3);
+  /* The right padding is room for the copy button. */
+  padding: var(--space-3) 6rem var(--space-3) var(--space-3);
   overflow-x: auto;
   line-height: 1.5;
 }
