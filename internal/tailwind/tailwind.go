@@ -54,22 +54,31 @@ func Uses(css []byte) bool {
 
 // Sheets lists the style sheets under src in app that Tailwind has to
 // compile, named from app. All of them count, since a page may link one that
-// no module imports.
+// no module imports. Like build, it leaves out names that start with a dot,
+// and a file that goes away as it is read, as an editor's do while saving.
 func Sheets(app fs.FS) ([]string, error) {
+	if _, err := fs.Stat(app, "src"); errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
 	var names []string
 	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || path.Ext(name) != ".css" {
+		switch {
+		case err != nil:
 			return err
+		case strings.HasPrefix(entry.Name(), ".") && entry.IsDir():
+			return fs.SkipDir
+		case strings.HasPrefix(entry.Name(), ".") || entry.IsDir() || path.Ext(name) != ".css":
+			return nil
 		}
 		content, err := fs.ReadFile(app, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
 		if err == nil && Uses(content) {
 			names = append(names, name)
 		}
 		return err
 	})
-	if errors.Is(err, fs.ErrNotExist) {
-		return names, nil // no src, or a file an editor renamed while saving
-	}
 	return names, err
 }
 
