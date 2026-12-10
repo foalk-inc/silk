@@ -15,6 +15,7 @@ const columns = [
     links: [
       { label: "Design decisions", href: "https://docs.udone.dev/decisions" },
       { label: "Roadmap", href: "https://github.com/foalk-inc/udone/discussions/31" },
+      { label: "Playground", href: "https://play.udone.dev/" },
       { label: "Demos", href: "/#demo" },
     ],
   },
