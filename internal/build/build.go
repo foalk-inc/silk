@@ -191,15 +191,15 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, head string, made 
 func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, *importmap.App, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, errors.New("js.importmap.json is missing; run install")
+		return nil, nil, errors.New("js.importmap.json is missing; run udone tidy")
 	} else if err != nil {
 		return nil, nil, err
 	}
 	if made.Lock != lockID {
-		return nil, nil, errors.New("js.importmap.json was made from another js.lock; run install")
+		return nil, nil, errors.New("js.importmap.json was made from another js.lock; run udone tidy")
 	}
 	if !slices.Equal(made.Plugins, plugins) {
-		return nil, nil, errors.New("js.importmap.json was made with other plugins; run install")
+		return nil, nil, errors.New("js.importmap.json was made with other plugins; run udone tidy")
 	}
 	entries, err := importmap.Entries(appDir)
 	if err != nil {
@@ -218,7 +218,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 	missing = append(missing, made.Production.Stale(app)...)
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))
+		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
 	}
 	return &made, app, nil
 }

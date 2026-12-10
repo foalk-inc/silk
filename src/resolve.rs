@@ -82,7 +82,7 @@ fn load_lock(
             let added: Vec<_> = wanted.difference(&locked).collect();
             let removed: Vec<_> = locked.difference(&wanted).collect();
             return Err(format!(
-                "js.lock does not match package.json (not locked: {added:?}, no longer declared: {removed:?}); run install"
+                "js.lock does not match package.json (not locked: {added:?}, no longer declared: {removed:?}); run udone tidy"
             ));
         }
     }
@@ -218,7 +218,7 @@ pub fn resolve(input: &str) -> Result<String, String> {
 
     let mut snapshot = match &request.lock {
         Some(content) => load_lock(content, &reqs, request.frozen)?,
-        None if request.frozen => return Err("js.lock is missing; run install".into()),
+        None if request.frozen => return Err("js.lock is missing; run udone tidy".into()),
         None => NpmResolutionSnapshot::new(Default::default()),
     };
 
@@ -371,7 +371,7 @@ mod tests {
         }))
         .unwrap_err();
 
-        assert!(err.contains("b@") && err.contains("run install"), "{err}");
+        assert!(err.contains("b@") && err.contains("run udone tidy"), "{err}");
     }
 
     // tidy relies on this to declare a package without moving its version.

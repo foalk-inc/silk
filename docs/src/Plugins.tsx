@@ -19,8 +19,8 @@ export default function Plugins() {
       <h2>commonjs</h2>
       <p>
         Runs CommonJS packages, React among them, in the browser as they are published.{" "}
-        <code>tidy</code> and <code>update</code>{" "}
-        record each CommonJS file with its hash, and where each <code>require</code>{" "}
+        <code>tidy</code>{" "}
+        records each CommonJS file with its hash, and where each <code>require</code>{" "}
         in it leads. In the page, a small loader fetches those files from the CDN or the cache with
         that integrity and runs them, giving each its <code>module</code>, <code>exports</code> and
         {" "}

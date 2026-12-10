@@ -221,7 +221,7 @@ func TestBuild_DevelopmentOnlyRecord(t *testing.T) {
 
 	err = Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", made.Lock, nil)
 
-	assert.ErrorContains(t, err, "does not cover greet; run install", "a record from before the production map must be made again")
+	assert.ErrorContains(t, err, "does not cover greet; run udone tidy", "a record from before the production map must be made again")
 }
 
 func TestBuild_Record(t *testing.T) {
