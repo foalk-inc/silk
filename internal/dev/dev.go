@@ -268,6 +268,9 @@ func (s *server) stylesheet(w http.ResponseWriter, r *http.Request, name string)
 	if s.styles != nil {
 		css, err = s.styles.Compile(r.Context(), name, false)
 	}
+	if r.Context().Err() != nil {
+		return // the page was left, which stops Tailwind
+	}
 	if err != nil {
 		s.log.Error("tailwind", "err", err) // a page does not show why a style sheet failed
 		http.Error(w, err.Error(), http.StatusInternalServerError)
