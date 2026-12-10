@@ -5,6 +5,7 @@ import PackageManagement from "./PackageManagement.tsx";
 import DevServer from "./DevServer.tsx";
 import Benchmarks from "./Benchmarks.tsx";
 import Plugins from "./Plugins.tsx";
+import Scope from "./Scope.tsx";
 import Decisions from "./Decisions.tsx";
 
 export interface DocsPage {
@@ -21,6 +22,7 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "dev-server", title: "Dev server and HMR", view: DevServer },
   { slug: "benchmarks", title: "Benchmarks", view: Benchmarks },
   { slug: "plugins", title: "Plugins", view: Plugins },
+  { slug: "scope", title: "What udone does", view: Scope },
   { slug: "decisions", title: "Design decisions", view: Decisions },
 ];
 
