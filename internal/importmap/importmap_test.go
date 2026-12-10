@@ -21,6 +21,11 @@ import (
 // mainPage loads src/main.tsx, the entry the walks start from.
 const mainPage = `<script type="module" src="/src/main.tsx"></script>`
 
+// below gives the URLs of udone's own files at dir, as Head takes them.
+func below(dir string) func(string) string {
+	return func(path string) string { return dir + path }
+}
+
 func TestRecord_Head(t *testing.T) {
 	made := importmap.Map{
 		Imports: map[string]string{
@@ -32,7 +37,7 @@ func TestRecord_Head(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
@@ -53,7 +58,7 @@ func TestRecord_Head(t *testing.T) {
 func TestRecord_Head_Process(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
@@ -111,7 +116,7 @@ func TestMap_Head_Redirects(t *testing.T) {
 		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", below("/@udone/"), "development")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
@@ -368,21 +373,25 @@ func TestRecord_Wrapper(t *testing.T) {
 	}
 	tests := map[string]struct {
 		specifier string
+		loader    string
 		want      []string
 	}{
-		"with names": {specifier: "old", want: []string{
+		"with names": {specifier: "old", loader: importmap.LoaderPath, want: []string{
 			`import { load } from "../cjs.js";`,
 			`const m = await load("old@1.0.0/index.js");`,
 			`const _0 = m.x;`, `const _1 = m.y;`, `export { _0 as x, _1 as y };`,
 		}},
-		"deeper, without names": {specifier: "@scope/old/client", want: []string{
+		"deeper, without names": {specifier: "@scope/old/client", loader: importmap.LoaderPath, want: []string{
 			`import { load } from "../../../cjs.js";`,
 			`const m = await load("@scope/old@1.0.0/client.js");`,
+		}},
+		"loader of another name": {specifier: "@scope/old/client", loader: "cjs.1a2b3c4d.js", want: []string{
+			`import { load } from "../../../cjs.1a2b3c4d.js";`,
 		}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, ok := made.Wrapper(tt.specifier)
+			got, ok := made.Wrapper(tt.specifier, tt.loader)
 
 			require.True(t, ok)
 			for _, line := range tt.want {
@@ -392,7 +401,7 @@ func TestRecord_Wrapper(t *testing.T) {
 		})
 	}
 
-	_, ok := made.Wrapper("greet")
+	_, ok := made.Wrapper("greet", importmap.LoaderPath)
 	assert.False(t, ok, "only CommonJS specifiers have a wrapper")
 }
 
@@ -507,7 +516,7 @@ func TestMake_CommonJSProduction(t *testing.T) {
 func TestMap_Head_ProcessEnv(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production")
+	got, err := made.Head("https://cdn.test/npm/", below("./@udone/"), "production")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)

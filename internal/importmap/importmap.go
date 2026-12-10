@@ -137,17 +137,18 @@ func processShim(nodeEnv string) string {
 // Head is what index.html gets in place of <!-- importmap -->: the import map
 // with every package file below prefix and the process shim if a package needs
 // it, with nodeEnv as its NODE_ENV. The CommonJS specifiers point at their
-// Wrapper below udone, which is where the page finds udone's own files.
-func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
+// Wrapper, and the barrels at theirs: udone gives the URL of each of udone's
+// own files from its path below them, such as WrapperPath.
+func (r *Map) Head(prefix string, udone func(path string) string, nodeEnv string) (string, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
 	}
 	for _, specifier := range r.CommonJS {
-		imports[specifier] = udone + WrapperPath(specifier)
+		imports[specifier] = udone(WrapperPath(specifier))
 	}
 	for specifier := range r.Barrels {
-		imports[specifier] = udone + BarrelPath(specifier)
+		imports[specifier] = udone(BarrelPath(specifier))
 	}
 	for written, file := range r.Redirects {
 		imports[prefix+written] = prefix + file

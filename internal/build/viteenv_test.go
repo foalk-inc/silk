@@ -42,7 +42,7 @@ func TestBuild_ViteEnv(t *testing.T) {
 
 		require.NoError(t, err)
 		assert.Equal(t, []string{"src/main.tsx reads import.meta.env.VITE_MISSING, which has no value; it is undefined in this build"}, warnings)
-		_, main := readHashed(t, out, "src/main")
+		_, main := readHashed(t, out, "src/main.js")
 		assert.Contains(t, main, `"https://prod.example"`)
 		assert.NotContains(t, main, "import.meta.env")
 		plain, err := os.ReadFile(filepath.Join(out, "src", "plain.js"))

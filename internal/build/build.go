@@ -64,15 +64,16 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, err
 	}
-	head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
+	own, err := writeModules(outDir, cdn, &made.Production)
 	if err != nil {
 		return nil, err
 	}
-	head += preloads(cdn, scripts, &made.Production)
-	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
+	head, err := made.Production.Head(cdn, own.url, "production")
+	if err != nil {
 		return nil, err
 	}
-	if err := writeModules(outDir, cdn, &made.Production); err != nil {
+	head += preloads(cdn, scripts, &made.Production, own)
+	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
 		return nil, err
 	}
 	return env.Unset(), nil
@@ -84,7 +85,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 // them one import at a time. That includes udone's own modules: the CommonJS
 // loader and wrappers, and the barrels' wrappers, and the CommonJS files the
 // loader fetches. The page's own scripts need no preload.
-func preloads(cdn string, scripts *bundled, made *importmap.Map) string {
+func preloads(cdn string, scripts *bundled, made *importmap.Map, own ownModules) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
 		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
@@ -97,13 +98,13 @@ func preloads(cdn string, scripts *bundled, made *importmap.Map) string {
 		link("./"+scripts.script, "")
 	}
 	if len(made.CommonJS) > 0 {
-		link("./"+udone+"/"+importmap.LoaderPath, "")
+		link(own.url(importmap.LoaderPath), "")
 		for _, specifier := range made.CommonJS {
-			link("./"+udone+"/"+importmap.WrapperPath(specifier), "")
+			link(own.url(importmap.WrapperPath(specifier)), "")
 		}
 	}
 	for _, specifier := range slices.Sorted(maps.Keys(made.Barrels)) {
-		link("./"+udone+"/"+importmap.BarrelPath(specifier), "")
+		link(own.url(importmap.BarrelPath(specifier)), "")
 	}
 	for _, file := range made.Preload {
 		link(cdn+file, made.Integrity[file])
@@ -128,38 +129,57 @@ func builtName(name string) string {
 	return name
 }
 
+// ownModules maps the path of each of udone's own modules below udone's
+// files, such as importmap.LoaderPath, to the name it is written as.
+type ownModules map[string]string
+
+// url is the URL of the module at path, relative to the page.
+func (o ownModules) url(path string) string {
+	return "./" + udone + "/" + o[path]
+}
+
 // writeModules writes udone's own modules: the loader and a wrapper per
-// CommonJS specifier, and a wrapper per barrel.
-func writeModules(outDir, cdn string, made *importmap.Map) error {
-	modules := map[string]string{}
+// CommonJS specifier, and a wrapper per barrel. Like the app's scripts, each
+// is named by its content, so that a host can keep it for good: a returning
+// visit then revalidates index.html alone. The wrappers name the loader, so
+// it is written first.
+func writeModules(outDir, cdn string, made *importmap.Map) (ownModules, error) {
+	own := ownModules{}
+	write := func(path, code string) error {
+		own[path] = contentName(path, code)
+		return writeFile(outDir, udone+"/"+own[path], code)
+	}
 	if len(made.CommonJS) > 0 {
 		loader, err := made.Loader(cdn, "production")
 		if err != nil {
-			return err
+			return nil, err
 		}
-		modules[importmap.LoaderPath] = loader
+		if err := write(importmap.LoaderPath, loader); err != nil {
+			return nil, err
+		}
 	}
 	for _, specifier := range made.CommonJS {
-		modules[importmap.WrapperPath(specifier)], _ = made.Wrapper(specifier)
+		wrapper, _ := made.Wrapper(specifier, own[importmap.LoaderPath]) // a CommonJS specifier has one
+		if err := write(importmap.WrapperPath(specifier), wrapper); err != nil {
+			return nil, err
+		}
 	}
 	for specifier, b := range made.Barrels {
-		modules[importmap.BarrelPath(specifier)] = b.Module
-	}
-	for name, code := range modules {
-		target := filepath.Join(outDir, udone, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, []byte(code), 0o644); err != nil {
-			return err
+		if err := write(importmap.BarrelPath(specifier), b.Module); err != nil {
+			return nil, err
 		}
 	}
-	return nil
+	return own, nil
 }
 
 // copyApp writes the app's files into outDir, but for the modules that bundle
 // wrote into scripts, and inserts the import map into index.html. A
 // plain .js is copied too, for a URL may name it.
+//
+// A style sheet under src is also written under a name that carries its
+// content's hash, as src/style.1a2b3c4d.css, which index.html links to, so
+// that a host can keep it for good; its own name still serves what imports
+// it by that.
 func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry := range scripts.entries {
@@ -168,7 +188,9 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		// nothing else may be written there.
 		written[filepath.Join(outDir, filepath.FromSlash(builtName(entry)))] = entry
 	}
-	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
+	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
+	var page []byte                       // index.html, written once every style sheet's name is known
+	err := filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -192,7 +214,8 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			content = []byte(builtPage(string(content), head, scripts.entries))
+			page = content
+			return nil
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") && tailwind.Uses(content):
 			if styles == nil {
 				return tailwind.NotEnabled(filepath.ToSlash(rel))
@@ -245,8 +268,18 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 				return err
 			}
 		}
+		if filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
+			hashed[filepath.ToSlash(rel)] = contentName(filepath.ToSlash(rel), string(content))
+			if err := writeFile(outDir, hashed[filepath.ToSlash(rel)], string(content)); err != nil {
+				return err
+			}
+		}
 		return os.WriteFile(target, content, 0o644)
 	})
+	if err != nil || page == nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(builtPage(string(page), head, hashed)), 0o644)
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
@@ -318,11 +351,12 @@ func clearOut(appDir, outDir string) error {
 var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 
 // builtPage inserts head and makes the page's own URLs relative, pointing
-// those of entries at the files written for them.
-func builtPage(page, head string, entries map[string]string) string {
+// those of hashed, the entries and style sheets, at the files named by their
+// content.
+func builtPage(page, head string, hashed map[string]string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
-		built, ok := entries[m[2]]
+		built, ok := hashed[m[2]]
 		if !ok {
 			built = builtName(m[2])
 		}
