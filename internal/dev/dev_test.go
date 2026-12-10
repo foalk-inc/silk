@@ -60,6 +60,47 @@ func testGet(tb testing.TB, ctx context.Context, url string) (int, string, strin
 	return res.StatusCode, res.Header.Get("Content-Type"), string(body)
 }
 
+func TestLocalHost(t *testing.T) {
+	tests := map[string]struct {
+		host string
+		want bool
+	}{
+		"localhost with a port":    {host: "localhost:5199", want: true},
+		"localhost upper case":     {host: "LOCALHOST", want: true},
+		"name under .localhost":    {host: "app.localhost:5199", want: true},
+		"IPv4 loopback":            {host: "127.0.0.1:5199", want: true},
+		"IPv4 on the LAN":          {host: "192.168.1.20:5199", want: true},
+		"IPv6 loopback":            {host: "[::1]:5199", want: true},
+		"DNS name":                 {host: "attacker.example:5199", want: false},
+		"name ending in localhost": {host: "evillocalhost:5199", want: false},
+		"empty":                    {host: "", want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, localHost(tt.host))
+		})
+	}
+}
+
+func TestServe_RefusesOtherHosts(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	base, stop, _ := testServe(t, ctx)
+	defer stop()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/src/main.tsx", nil)
+	require.NoError(t, err)
+	req.Host = "attacker.example" // as after DNS rebinding
+
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { assert.NoError(t, res.Body.Close()) }()
+	body, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusForbidden, res.StatusCode)
+	assert.NotContains(t, string(body), "greet")
+}
+
 func TestServe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
