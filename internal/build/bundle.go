@@ -17,6 +17,7 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/viteenv"
 )
 
 // appEntry is the output, relative to the output directory and without .js,
@@ -69,7 +70,7 @@ type bundled struct {
 // file. Not so the packages: they are imports of the one file, so they all
 // load and run before the app's first module, even those only an import()
 // needs.
-func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, outDir string, entries []string) (*bundled, error) {
+func bundle(ctx context.Context, c compiler, imports compat.Imports, env viteenv.Env, appDir, outDir string, entries []string) (*bundled, error) {
 	made := &bundled{entries: map[string]string{}}
 	relEntries := make([]string, len(entries))
 	for i, entry := range entries {
@@ -98,7 +99,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
 		TsconfigRaw:   compat.Tsconfig(appDir),
-		Plugins:       []api.Plugin{appModules(ctx, c, imports, appDir, relEntries)},
+		Plugins:       []api.Plugin{appModules(ctx, c, imports, env, appDir, relEntries)},
 	})
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -130,7 +131,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 
 // appModules resolves and loads the app's modules for esbuild, as the
 // browser would find them: by the exact file an import names.
-func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir string, entries []string) api.Plugin {
+func appModules(ctx context.Context, c compiler, imports compat.Imports, env viteenv.Env, appDir string, entries []string) api.Plugin {
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			if args.Kind != api.ResolveEntryPoint {
@@ -200,6 +201,9 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir 
 			code := string(source)
 			if importmap.Compiled(filepath.Ext(args.Path)) {
 				code, err = c.Compile(ctx, filepath.Base(args.Path), source)
+			}
+			if err == nil {
+				code, err = env.Module(filepath.ToSlash(rel), code)
 			}
 			if err == nil {
 				code, err = ownURL(code, builtName(filepath.ToSlash(rel)))

@@ -121,6 +121,33 @@ export default function Plugins() {
         those from <code>index.html</code>, or <code>@import</code> them from your CSS with the{" "}
         <code>tailwind</code> plugin.
       </p>
+
+      <h2 data-since="0.4.0">vite-env</h2>
+      <p data-since="0.4.0">
+        Gives your modules <code>import.meta.env</code>{" "}
+        as Vite defines it; a browser has none. <code>dev</code> and <code>build</code>{" "}
+        write in the values of the variables whose names start with <code>VITE_</code>, from{" "}
+        <code>.env</code>, <code>.env.local</code>, <code>.env.[mode]</code> and{" "}
+        <code>.env.[mode].local</code>, a later file winning, and from the environment, which wins
+        over them all. The mode is <code>development</code> in <code>dev</code> and{" "}
+        <code>production</code> in <code>build</code>, and <code>MODE</code>, <code>DEV</code>,{" "}
+        <code>PROD</code>, <code>SSR</code> and <code>BASE_URL</code>{" "}
+        are there too. Only your app's modules are rewritten; packages are served as published.
+      </p>
+      <p data-since="0.4.0">
+        The values end up in code that anyone can read, so put no secret in a <code>VITE_</code>
+        {" "}
+        variable. <code>build</code>{" "}
+        warns of a name your app reads that has no value. <code>${"{NAME}"}</code>{" "}
+        is not expanded in <code>.env</code> files.
+      </p>
+      <p data-since="0.4.0">
+        Without the plugin, a module that reads <code>import.meta.env</code>{" "}
+        is an error. The web's own ways need no plugin: settings that never change can be the
+        exports of a module of your own, such as <code>src/config.ts</code>, and settings that
+        change with where the app runs can be fetched when it starts, from a file such as{" "}
+        <code>/config.json</code>, which lets one build serve them all.
+      </p>
     </>
   );
 }

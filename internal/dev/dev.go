@@ -22,6 +22,7 @@ import (
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -64,6 +65,7 @@ type server struct {
 	dir     string         // the app on disk
 	app     fs.FS          // the same app
 	compat  compat.Imports // the imports the app's plugins allow
+	plugins []string       // as package.json turns them on
 	imports *mapping
 	clients *hub
 	refresh bool // the react-refresh plugin is on
@@ -101,6 +103,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	s := &server{
 		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
 		compat:  compat.Of(o.Declared.Udone.Plugins),
+		plugins: o.Declared.Udone.Plugins,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
@@ -269,7 +272,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		code, err = s.c.Compile(r.Context(), path.Base(name), source)
 	}
 	if err == nil {
-		code, err = s.compat.Rewrite(s.dir, name, code, false)
+		code, err = s.module(name, code)
 	}
 	if err != nil {
 		s.log.Error("module", "file", name, "err", err)
@@ -278,6 +281,21 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	_, _ = io.WriteString(w, withHotContext("/"+name, code)) // not actionable: the page has gone
+}
+
+// module readies code, the compiled module of the app file named name, for
+// the page: it gets import.meta.env, and its imports are rewritten as the
+// plugins allow. The .env files are read each time, so that a reload picks up
+// an edit.
+func (s *server) module(name, code string) (string, error) {
+	env, err := viteenv.New(s.plugins, s.dir, "development")
+	if err == nil {
+		code, err = env.Module(name, code)
+	}
+	if err == nil {
+		code, err = s.compat.Rewrite(s.dir, name, code, false)
+	}
+	return code, err
 }
 
 // stylesheet serves what Tailwind makes of a style sheet.

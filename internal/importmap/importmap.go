@@ -26,6 +26,7 @@ import (
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 )
 
 type compiler interface {
@@ -416,6 +417,17 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		ofApp = ofApp && !inPackage
 		if ofApp && path.Ext(file) == ".css" {
 			continue // the browser, or Tailwind, loads what it refers to
+		}
+		if ofApp && !slices.Contains(plugins, viteenv.Plugin) {
+			source, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(importer)))
+			if err != nil {
+				return nil, err
+			}
+			if reads, err := viteenv.Reads(importer, source); err != nil {
+				return nil, err
+			} else if reads {
+				need(viteenv.Plugin, importer+" reads import.meta.env")
+			}
 		}
 		if inPackage {
 			_, body, err := hash(file)
