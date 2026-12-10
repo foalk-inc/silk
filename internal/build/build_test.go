@@ -56,6 +56,7 @@ func TestBuild(t *testing.T) {
 		"src/main.tsx":          `import { hello } from "greet"; import Counter from "./parts/Counter"; console.log(hello, Counter);`,
 		"src/parts/Counter.tsx": `export default function Counter() { return <p>1</p>; }`,
 		"src/style.css":         `p { color: red; }`,
+		"vendor/vendor.css":     `a { color: blue; }`,
 	})
 	out := filepath.Join(app, "dist")
 
@@ -69,7 +70,7 @@ func TestBuild(t *testing.T) {
 		}
 		return err
 	}))
-	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/parts/Counter.js", "src/style.css"}, built)
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/parts/Counter.js", "src/style.css", "vendor/vendor.css"}, built)
 
 	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
 	require.NoError(t, err)
@@ -81,6 +82,9 @@ func TestBuild(t *testing.T) {
 	style, err := os.ReadFile(filepath.Join(out, "src", "style.css"))
 	require.NoError(t, err)
 	assert.Equal(t, "p{color:red}\n", string(style))
+	vendor, err := os.ReadFile(filepath.Join(out, "vendor", "vendor.css"))
+	require.NoError(t, err)
+	assert.Equal(t, "a { color: blue; }", string(vendor), "CSS outside src is copied as it is")
 
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)

@@ -31,7 +31,7 @@ type compiler interface {
 // through the production import map recorded in js.importmap.json, which
 // Build only reads; it must have been made from the js.lock named lockID.
 //
-// c must compile for production, and the app's own CSS is minified here.
+// c must compile for production, and CSS under src is minified here.
 // Packages are served as published, so their files are not minified, except
 // the CommonJS packages: they cannot load from the CDN as they are, so they
 // are converted into ES modules in the converted directory of outDir. Only
@@ -90,7 +90,7 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 				return err
 			}
 			content = []byte(builtPage(string(content), string(mapJSON)))
-		case filepath.Ext(rel) == ".css":
+		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			minified := api.Transform(string(content), api.TransformOptions{
 				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
 				MinifyWhitespace: true, MinifySyntax: true,

@@ -40,8 +40,9 @@ type mapping struct {
 
 func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
 
-// load reads the record. A missing or outdated one is left empty, so that the
-// next refresh makes it again.
+// load reads the record. A missing or outdated one, or one made before the
+// production map existed, is left empty, so that the next refresh makes it
+// again.
 func (m *mapping) load() error {
 	made, err := importmap.Read(m.path())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -49,7 +50,7 @@ func (m *mapping) load() error {
 	} else if err != nil {
 		return err
 	}
-	if made.Lock == m.lockID {
+	if made.Lock == m.lockID && made.Production.Imports != nil {
 		m.made = made
 	}
 	return nil

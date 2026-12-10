@@ -23,7 +23,7 @@ const commands = [
   },
   {
     name: "build",
-    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with your own JavaScript and CSS minified. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
 ] as const;
 

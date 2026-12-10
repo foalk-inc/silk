@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
@@ -146,6 +147,24 @@ func TestMapping_Load(t *testing.T) {
 			assert.Len(t, reopened.made.Imports, tt.want)
 		})
 	}
+}
+
+func TestMapping_Load_BeforeProductionMap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	m, _ := testMapping(t, importsGreet)
+	_, err := m.refresh(ctx)
+	require.NoError(t, err)
+	record, err := importmap.Read(m.path())
+	require.NoError(t, err)
+	record.Production = importmap.Map{}
+	_, err = importmap.Write(m.path(), &record)
+	require.NoError(t, err)
+	reopened := &mapping{appDir: m.appDir, lockID: "lock-1"}
+
+	require.NoError(t, reopened.load())
+
+	assert.Empty(t, reopened.made.Imports, "build would fail on it, so dev must make the record again")
 }
 
 func TestMapping_Refresh_CommonJS(t *testing.T) {
