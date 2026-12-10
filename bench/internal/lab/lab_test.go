@@ -125,10 +125,12 @@ func testSite(tb testing.TB) (root, tree string) {
 	tb.Helper()
 	root, tree = tb.TempDir(), tb.TempDir()
 	files := map[string]string{
-		filepath.Join(root, "vite", "index.html"):            "<!doctype html><script type=module src=./assets/a.js></script>",
-		filepath.Join(root, "vite", "assets", "a.js"):        script,
-		filepath.Join(tree, "react", "index.js"):             "export default 'react';",
-		filepath.Join(tree, "@scope", "pkg", "dist", "m.js"): "export const m = 1;",
+		filepath.Join(root, "vite", "index.html"):               "<!doctype html><script type=module src=./assets/a.js></script>",
+		filepath.Join(root, "vite", "assets", "a.js"):           script,
+		filepath.Join(root, "udone", "src", "main.1a2b3c4d.js"): script,
+		filepath.Join(root, "udone", "src", "plain.js"):         script,
+		filepath.Join(tree, "react", "index.js"):                "export default 'react';",
+		filepath.Join(tree, "@scope", "pkg", "dist", "m.js"):    "export const m = 1;",
 	}
 	for name, body := range files {
 		require.NoError(tb, os.MkdirAll(filepath.Dir(name), 0o755))
@@ -154,10 +156,14 @@ func TestSite_ServeHTTP(t *testing.T) {
 		typ    string
 		cache  string
 	}{
-		"app script, gzipped": {path: "/vite/assets/a.js", gzip: true, status: http.StatusOK,
+		"app script, gzipped": {path: "/udone/src/plain.js", gzip: true, status: http.StatusOK,
 			body: script, typ: js, cache: app},
-		"app script, plain": {path: "/vite/assets/a.js", status: http.StatusOK,
+		"app script, plain": {path: "/udone/src/plain.js", status: http.StatusOK,
 			body: script, typ: js, cache: app},
+		"script named by its hash": {path: "/udone/src/main.1a2b3c4d.js", gzip: true, status: http.StatusOK,
+			body: script, typ: js, cache: year},
+		"vite asset": {path: "/vite/assets/a.js", gzip: true, status: http.StatusOK,
+			body: script, typ: js, cache: year},
 		"page by name, with no redirect": {path: "/vite/index.html", gzip: true, status: http.StatusOK,
 			body: "<!doctype html><script type=module src=./assets/a.js></script>", typ: "text/html", cache: app},
 		"page by its directory": {path: "/vite/", gzip: true, status: http.StatusOK,
@@ -168,7 +174,7 @@ func TestSite_ServeHTTP(t *testing.T) {
 			body: "export const m = 1;", typ: js, cache: year},
 		"missing page":    {path: "/vite/assets/b.js", gzip: true, status: http.StatusNotFound},
 		"missing package": {path: "/npm/react@19.2.0/missing.js", gzip: true, status: http.StatusNotFound},
-		"dot-dot stays inside root": {path: "/../vite/assets/a.js", gzip: true, status: http.StatusOK,
+		"dot-dot stays inside root": {path: "/../udone/src/plain.js", gzip: true, status: http.StatusOK,
 			body: script, typ: js, cache: app},
 	}
 	for name, tt := range tests {
@@ -206,11 +212,11 @@ func TestSite_ServeHTTP_NotModified(t *testing.T) {
 	require.NoError(t, err)
 
 	first := httptest.NewRecorder()
-	s.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/vite/assets/a.js", nil))
+	s.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/udone/src/plain.js", nil))
 	modified := first.Header().Get("Last-Modified")
 	require.NotEmpty(t, modified, "a no-cache file is revalidated by its date")
 
-	req := httptest.NewRequest(http.MethodGet, "/vite/assets/a.js", nil)
+	req := httptest.NewRequest(http.MethodGet, "/udone/src/plain.js", nil)
 	req.Header.Set("If-Modified-Since", modified)
 	req.Header.Set("Accept-Encoding", "gzip")
 	again := httptest.NewRecorder()

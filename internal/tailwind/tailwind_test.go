@@ -3,11 +3,13 @@ package tailwind
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/stretchr/testify/assert"
@@ -164,4 +166,58 @@ func TestOpen_HashFromRecordIsChecked(t *testing.T) {
 	_, err := Open(t.Context(), Options{Pin: pin, CacheDir: t.TempDir()})
 
 	assert.ErrorContains(t, err, "not a SHA-256")
+}
+
+func TestSheets(t *testing.T) {
+	tests := map[string]struct {
+		app  fs.FS
+		want []string
+	}{
+		"linked or imported, all under src": {
+			app: fstest.MapFS{
+				"src/app.css":        {Data: []byte(`@import "tailwindcss";`)},
+				"src/parts/more.css": {Data: []byte(`@reference "../app.css";`)},
+				"src/plain.css":      {Data: []byte(`p {}`)},
+				"src/main.ts":        {Data: []byte(`@import "tailwindcss";`)},
+				"other/x.css":        {Data: []byte(`@import "tailwindcss";`)},
+				"src/.old/theme.css": {Data: []byte(`@import "tailwindcss";`)},
+				"src/.#app.css":      {Data: []byte(`@import "tailwindcss";`)},
+			},
+			want: []string{"src/app.css", "src/parts/more.css"},
+		},
+		"no src": {app: fstest.MapFS{"index.html": {}}},
+		"a file gone as it is read": {
+			app:  gone{fstest.MapFS{"src/a.css": {}, "src/b.css": {Data: []byte(`@import "tailwindcss";`)}}, "src/a.css"},
+			want: []string{"src/b.css"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := Sheets(tt.app)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// gone is app with the file name listed but not there to open, as when an
+// editor removes it during a walk.
+type gone struct {
+	fstest.MapFS
+	name string
+}
+
+func (g gone) Open(name string) (fs.File, error) {
+	if name == g.name {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return g.MapFS.Open(name)
+}
+
+func (g gone) ReadFile(name string) ([]byte, error) {
+	if name == g.name {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return g.MapFS.ReadFile(name)
 }

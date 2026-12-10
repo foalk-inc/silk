@@ -42,9 +42,10 @@ const maxStreams = 128
 
 // Serve serves the directories below root at /<name>/ and the packages of
 // tree at /npm/<name>@<version>/, over HTTP/2 (or only HTTP/1.1), with no
-// delay of its own. It caches as a static host's defaults and a CDN do: the
-// pages' files are revalidated on every use, and a package, whose URL names
-// its version, is kept for a year. Text is gzipped when the browser accepts
+// delay of its own. It caches as a static host and a CDN commonly do: the
+// pages' files are revalidated on every use, but a file whose name carries
+// its hash (see hashed) and a package, whose URL names its version, are kept
+// for a year. Text is gzipped when the browser accepts
 // it. It answers over TLS with cert, which the browser must trust: see
 // Certificate.
 //
@@ -89,6 +90,11 @@ type file struct {
 type site struct {
 	pages, packages map[string]file
 }
+
+// hashed matches the paths of files named by their content, which a host can
+// keep for good: udone's scripts (main.1a2b3c4d.js) and whatever Vite writes
+// below assets/, whose names all carry a hash.
+var hashed = regexp.MustCompile(`(/assets/[^/]+|\.[0-9a-f]{8}\.js)$`)
 
 var packageURL = regexp.MustCompile(`^/npm/((?:@[^/]+/)?[^/@]+)@[^/]+/(.*)$`)
 
@@ -167,6 +173,9 @@ func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	if strings.HasSuffix(p, "/") {
 		p += "index.html"
+	}
+	if hashed.MatchString(p) {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	}
 	f, ok := s.pages[path.Clean(p)]
 	if m := packageURL.FindStringSubmatch(p); m != nil && len(s.packages) > 0 {

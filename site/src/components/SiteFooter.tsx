@@ -37,7 +37,7 @@ export default function SiteFooter() {
           <Logo />
         </span>
         <p>
-          In preview and MIT licensed. This site, the docs and the demos are built with udone.
+          In preview and MIT licensed. This site, the docs, the playground and the demos are built with udone.
         </p>
       </div>
       <For each={columns}>

@@ -10,8 +10,11 @@ import (
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
-// builtIn are the plugins udone has, with what each lets an app do.
-var builtIn = []struct{ name, does string }{
+// builtInPlugin is a plugin udone has, with what it lets an app do.
+type builtInPlugin struct{ name, does string }
+
+// builtIn are the plugins udone has.
+var builtIn = []builtInPlugin{
 	{CommonJSPlugin, "run CommonJS packages, React among them"},
 	{compat.CSSPlugin, `import a style sheet from a module: import "./index.css"`},
 	{PreactCompatPlugin, "load preact/compat where an import names React"},
@@ -41,8 +44,9 @@ func needPlugins(plugins []string, needed map[string]string) error {
 			fmt.Fprintf(&b, "\n  %-14s %s, to %s", p.name, why, p.does)
 		}
 	}
-	all := slices.Sorted(maps.Keys(needed))
-	all = slices.Compact(slices.Sorted(slices.Values(append(all, plugins...))))
+	all := append(slices.Collect(maps.Keys(needed)), plugins...)
+	slices.Sort(all)
+	all = slices.Compact(all) // package.json may name a plugin twice
 	quoted := make([]string, len(all))
 	for i, name := range all {
 		quoted[i] = fmt.Sprintf("%q", name)
