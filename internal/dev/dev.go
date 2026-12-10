@@ -149,15 +149,14 @@ func (s *server) page(prefix string) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		mapJSON, err := s.imports.browserMap(prefix, "/@udone/esm/")
+		head, err := s.imports.head(prefix, "/@udone/esm/")
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		tag := `<script type="importmap">` + string(mapJSON) + `</script>` +
-			`<script type="module" src="/@udone/client"></script>`
+		tag := head + `<script type="module" src="/@udone/client"></script>`
 		_, _ = io.WriteString(w, strings.Replace(string(page), "<!-- importmap -->", tag, 1)) // not actionable: the page has gone
 	}
 }
