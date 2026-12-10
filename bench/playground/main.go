@@ -27,6 +27,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/foalk-inc/udone/bench/internal/browser"
+	"github.com/foalk-inc/udone/bench/internal/lab"
 )
 
 type config struct {
@@ -40,7 +41,9 @@ type config struct {
 	edits         int
 	only          string
 	timeout       time.Duration
+	commit        string
 	jsonPath      string
+	verbose       bool
 }
 
 type sample struct {
@@ -72,7 +75,10 @@ type engineReport struct {
 }
 
 type report struct {
+	Date      string         `json:"date"`
+	Commit    string         `json:"commit,omitempty"`
 	Browser   string         `json:"browser"`
+	Machine   string         `json:"machine"`
 	Runs      int            `json:"runs"`
 	Edits     int            `json:"edits"`
 	Timestamp string         `json:"timestamp"`
@@ -91,7 +97,9 @@ func main() {
 	flag.IntVar(&cfg.edits, "edits", 5, "live edits per run")
 	flag.StringVar(&cfg.only, "only", "udone,udone-solid,webcontainer,sandpack", "comma-separated engines")
 	flag.DurationVar(&cfg.timeout, "timeout", 120*time.Second, "per-run timeout")
+	flag.StringVar(&cfg.commit, "commit", "", "revision of udone, for the report")
 	flag.StringVar(&cfg.jsonPath, "json", "", "write JSON report to path")
+	flag.BoolVar(&cfg.verbose, "v", false, "print per-stage progress")
 	flag.Parse()
 
 	if cfg.chromePath == "" {
@@ -147,11 +155,15 @@ func run(ctx context.Context, cfg config) error {
 		}
 	}
 
+	now := time.Now().UTC()
 	rep := report{
+		Date:      now.Format(time.DateOnly),
+		Commit:    cfg.commit,
 		Browser:   chrome.product,
+		Machine:   lab.Machine(),
 		Runs:      cfg.runs,
 		Edits:     cfg.edits,
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
+		Timestamp: now.Format(time.RFC3339),
 	}
 
 	for _, eng := range allEngines {
@@ -161,9 +173,7 @@ func run(ctx context.Context, cfg config) error {
 		fmt.Printf("Benchmarking %s (%d runs, %d edits)...\n", eng.name, cfg.runs, cfg.edits)
 		er := engineReport{Name: eng.name, COOPCOEP: eng.coopCoep}
 		for i := range cfg.runs {
-			runCtx, cancel := context.WithTimeout(ctx, cfg.timeout)
-			s, err := measureRun(runCtx, chrome, baseURL+eng.path, eng.expect, cfg.edits)
-			cancel()
+			s, err := measureRun(ctx, chrome, baseURL+eng.path, eng.expect, cfg.edits, cfg.timeout, cfg.verbose)
 			if err != nil {
 				er.Error = err.Error()
 				fmt.Printf("  run %d error: %v\n", i+1, err)
@@ -339,14 +349,35 @@ type chromeClient struct {
 	conn    *websocket.Conn
 	product string
 	next    atomic.Int64
+	done    chan struct{}
 
 	mu   sync.Mutex
 	wait map[int64]chan cdpMsg
+
+	attachMu sync.Mutex
+	attached map[string]string // targetID -> sessionID
+
+	logMu       sync.Mutex
+	consoleLogs []string
 
 	netMu    sync.Mutex
 	counting bool
 	reqs     int
 	bytes    int64
+}
+
+func (c *chromeClient) appendConsoleLog(msg string) {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return
+	}
+	c.logMu.Lock()
+	if len(c.consoleLogs) >= 15 {
+		c.consoleLogs = append(c.consoleLogs[1:], msg)
+	} else {
+		c.consoleLogs = append(c.consoleLogs, msg)
+	}
+	c.logMu.Unlock()
 }
 
 func startChrome(ctx context.Context, chromePath string) (*chromeClient, error) {
@@ -415,7 +446,14 @@ func startChrome(ctx context.Context, chromePath string) (*chromeClient, error) 
 		return nil, err
 	}
 	conn.SetReadLimit(64 << 20)
-	c := &chromeClient{cmd: cmd, dir: dir, conn: conn, wait: map[int64]chan cdpMsg{}}
+	c := &chromeClient{
+		cmd:      cmd,
+		dir:      dir,
+		conn:     conn,
+		done:     make(chan struct{}),
+		wait:     map[int64]chan cdpMsg{},
+		attached: map[string]string{},
+	}
 	go c.readLoop()
 
 	var ver struct {
@@ -441,6 +479,7 @@ func (c *chromeClient) close() {
 }
 
 func (c *chromeClient) readLoop() {
+	defer close(c.done)
 	for {
 		var m cdpMsg
 		if err := wsjson.Read(context.Background(), c.conn, &m); err != nil {
@@ -459,18 +498,78 @@ func (c *chromeClient) readLoop() {
 		switch m.Method {
 		case "Target.attachedToTarget":
 			var p struct {
-				SessionID string `json:"sessionId"`
+				SessionID  string `json:"sessionId"`
+				TargetInfo struct {
+					TargetID string `json:"targetId"`
+				} `json:"targetInfo"`
 			}
-			if json.Unmarshal(m.Params, &p) == nil {
+			if json.Unmarshal(m.Params, &p) == nil && p.SessionID != "" {
+				if p.TargetInfo.TargetID != "" {
+					c.attachMu.Lock()
+					c.attached[p.TargetInfo.TargetID] = p.SessionID
+					c.attachMu.Unlock()
+				}
 				go func(sid string) {
-					_ = c.call(context.Background(), sid, "Network.enable", nil, nil)
-					_ = c.call(context.Background(), sid, "Runtime.enable", nil, nil)
-					_ = c.call(context.Background(), sid, "Target.setAutoAttach", map[string]any{
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = c.call(ctx, sid, "Network.enable", nil, nil)
+					_ = c.call(ctx, sid, "Runtime.enable", nil, nil)
+					_ = c.call(ctx, sid, "Target.setAutoAttach", map[string]any{
 						"autoAttach":             true,
 						"waitForDebuggerOnStart": false,
 						"flatten":                true,
 					}, nil)
 				}(p.SessionID)
+			}
+		case "Target.detachedFromTarget":
+			var p struct {
+				SessionID string `json:"sessionId"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil && p.SessionID != "" {
+				c.attachMu.Lock()
+				for tid, sid := range c.attached {
+					if sid == p.SessionID {
+						delete(c.attached, tid)
+					}
+				}
+				c.attachMu.Unlock()
+			}
+		case "Runtime.exceptionThrown":
+			var p struct {
+				ExceptionDetails struct {
+					Text      string `json:"text"`
+					Exception *struct {
+						Description string `json:"description"`
+					} `json:"exception"`
+				} `json:"exceptionDetails"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil {
+				msg := p.ExceptionDetails.Text
+				if p.ExceptionDetails.Exception != nil && p.ExceptionDetails.Exception.Description != "" {
+					msg = p.ExceptionDetails.Exception.Description
+				}
+				c.appendConsoleLog("exception: " + msg)
+			}
+		case "Runtime.consoleAPICalled":
+			var p struct {
+				Type string `json:"type"`
+				Args []struct {
+					Value       any    `json:"value"`
+					Description string `json:"description"`
+				} `json:"args"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil && (p.Type == "error" || p.Type == "warning") {
+				parts := make([]string, 0, len(p.Args))
+				for _, a := range p.Args {
+					if a.Description != "" {
+						parts = append(parts, a.Description)
+					} else if a.Value != nil {
+						parts = append(parts, fmt.Sprintf("%v", a.Value))
+					}
+				}
+				if len(parts) > 0 {
+					c.appendConsoleLog(p.Type + ": " + strings.Join(parts, " "))
+				}
 			}
 		case "Network.loadingFinished":
 			var p struct {
@@ -503,6 +602,9 @@ func (c *chromeClient) call(ctx context.Context, sessionID, method string, param
 		req["params"] = params
 	}
 	if err := wsjson.Write(ctx, c.conn, req); err != nil {
+		c.mu.Lock()
+		delete(c.wait, id)
+		c.mu.Unlock()
 		return err
 	}
 	select {
@@ -514,7 +616,15 @@ func (c *chromeClient) call(ctx context.Context, sessionID, method string, param
 			return json.Unmarshal(resp.Result, out)
 		}
 		return nil
+	case <-c.done:
+		c.mu.Lock()
+		delete(c.wait, id)
+		c.mu.Unlock()
+		return errors.New("cdp connection closed")
 	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.wait, id)
+		c.mu.Unlock()
 		return ctx.Err()
 	}
 }
@@ -546,29 +656,53 @@ func (c *chromeClient) eval(ctx context.Context, sessionID, expr string) (string
 }
 
 func (c *chromeClient) findIframeText(ctx context.Context, expect string) (bool, string) {
+	listCtx, cancelList := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelList()
 	var targets struct {
 		TargetInfos []struct {
 			TargetID string `json:"targetId"`
 			Type     string `json:"type"`
 		} `json:"targetInfos"`
 	}
-	if err := c.call(ctx, "", "Target.getTargets", nil, &targets); err == nil {
+	if err := c.call(listCtx, "", "Target.getTargets", nil, &targets); err == nil {
 		for i := len(targets.TargetInfos) - 1; i >= 0; i-- {
 			ti := targets.TargetInfos[i]
 			if ti.Type != "iframe" {
 				continue
 			}
-			var attached struct {
-				SessionID string `json:"sessionId"`
+			c.attachMu.Lock()
+			sid := c.attached[ti.TargetID]
+			c.attachMu.Unlock()
+
+			if sid == "" {
+				attachCtx, cancelAttach := context.WithTimeout(ctx, 2*time.Second)
+				var attached struct {
+					SessionID string `json:"sessionId"`
+				}
+				err := c.call(attachCtx, "", "Target.attachToTarget", map[string]any{
+					"targetId": ti.TargetID,
+					"flatten":  true,
+				}, &attached)
+				cancelAttach()
+				if err != nil || attached.SessionID == "" {
+					continue
+				}
+				sid = attached.SessionID
+				c.attachMu.Lock()
+				c.attached[ti.TargetID] = sid
+				c.attachMu.Unlock()
 			}
-			if err := c.call(ctx, "", "Target.attachToTarget", map[string]any{
-				"targetId": ti.TargetID,
-				"flatten":  true,
-			}, &attached); err != nil {
+
+			evalCtx, cancelEval := context.WithTimeout(ctx, 2*time.Second)
+			txt, err := c.eval(evalCtx, sid, `(document.getElementById("root")||document.body)?.innerText || ""`)
+			cancelEval()
+			if err != nil {
+				c.attachMu.Lock()
+				delete(c.attached, ti.TargetID)
+				c.attachMu.Unlock()
 				continue
 			}
-			txt, err := c.eval(ctx, attached.SessionID, `(document.getElementById("root")||document.body)?.innerText || ""`)
-			if err == nil && strings.Contains(txt, expect) {
+			if strings.Contains(txt, expect) {
 				return true, txt
 			}
 		}
@@ -576,25 +710,15 @@ func (c *chromeClient) findIframeText(ctx context.Context, expect string) (bool,
 	return false, ""
 }
 
-func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits int) (sample, error) {
-	var bctx struct {
-		ID string `json:"browserContextId"`
-	}
-	if err := c.call(ctx, "", "Target.createBrowserContext", nil, &bctx); err != nil {
-		return sample{}, err
-	}
-	defer func() {
-		_ = c.call(context.WithoutCancel(ctx), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": bctx.ID}, nil)
-	}()
-
+func openTab(ctx context.Context, c *chromeClient, bctxID string) (string, string, error) {
 	var target struct {
 		ID string `json:"targetId"`
 	}
 	if err := c.call(ctx, "", "Target.createTarget", map[string]any{
 		"url":              "about:blank",
-		"browserContextId": bctx.ID,
+		"browserContextId": bctxID,
 	}, &target); err != nil {
-		return sample{}, err
+		return "", "", err
 	}
 	var attached struct {
 		SessionID string `json:"sessionId"`
@@ -603,12 +727,12 @@ func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits 
 		"targetId": target.ID,
 		"flatten":  true,
 	}, &attached); err != nil {
-		return sample{}, err
+		return "", "", err
 	}
 	sid := attached.SessionID
 	for _, m := range []string{"Page.enable", "Runtime.enable", "Network.enable", "Performance.enable"} {
 		if err := c.call(ctx, sid, m, nil, nil); err != nil {
-			return sample{}, err
+			return "", "", err
 		}
 	}
 	if err := c.call(ctx, sid, "Target.setAutoAttach", map[string]any{
@@ -616,20 +740,66 @@ func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits 
 		"waitForDebuggerOnStart": false,
 		"flatten":                true,
 	}, nil); err != nil {
+		return "", "", err
+	}
+	return target.ID, sid, nil
+}
+
+func measureRun(parentCtx context.Context, c *chromeClient, url, expect string, edits int, timeout time.Duration, verbose bool) (sample, error) {
+	c.logMu.Lock()
+	c.consoleLogs = nil
+	c.logMu.Unlock()
+	c.attachMu.Lock()
+	c.attached = map[string]string{}
+	c.attachMu.Unlock()
+
+	coldCtx, cancelCold := context.WithTimeout(parentCtx, timeout)
+	defer cancelCold()
+
+	var bctx struct {
+		ID string `json:"browserContextId"`
+	}
+	if err := c.call(coldCtx, "", "Target.createBrowserContext", nil, &bctx); err != nil {
 		return sample{}, err
 	}
+	defer func() {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = c.call(cleanupCtx, "", "Target.disposeBrowserContext", map[string]any{"browserContextId": bctx.ID}, nil)
+	}()
 
-	waitPreview := func(marker string) error {
+	targetID, sid, err := openTab(coldCtx, c, bctx.ID)
+	if err != nil {
+		return sample{}, fmt.Errorf("open tab: %w", err)
+	}
+
+	waitPreview := func(ctx context.Context, curSID, marker string) error {
 		for {
 			if ok, _ := c.findIframeText(ctx, marker); ok {
 				return nil
 			}
-			if errMsg, err := c.eval(ctx, sid, `window.__benchError || ""`); err == nil && errMsg != "" {
+			if errMsg, err := c.eval(ctx, curSID, `window.__benchError || ""`); err == nil && errMsg != "" {
 				return errors.New(errMsg)
 			}
 			select {
 			case <-ctx.Done():
-				phase, _ := c.eval(context.WithoutCancel(ctx), sid, `window.__benchPhase || ""`)
+				diagCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				phase, _ := c.eval(diagCtx, curSID, `window.__benchPhase || ""`)
+				benchLog, _ := c.eval(diagCtx, curSID, `window.__benchLog || ""`)
+				cancel()
+				c.logMu.Lock()
+				consoleTail := strings.Join(c.consoleLogs, " | ")
+				c.logMu.Unlock()
+				var extra []string
+				if benchLog != "" {
+					extra = append(extra, fmt.Sprintf("log=%q", strings.TrimSpace(benchLog)))
+				}
+				if consoleTail != "" {
+					extra = append(extra, fmt.Sprintf("console=%q", consoleTail))
+				}
+				if len(extra) > 0 {
+					return fmt.Errorf("timeout waiting for %q (phase=%q, %s): %w", marker, phase, strings.Join(extra, ", "), ctx.Err())
+				}
 				return fmt.Errorf("timeout waiting for %q (phase=%q): %w", marker, phase, ctx.Err())
 			case <-time.After(30 * time.Millisecond):
 			}
@@ -643,18 +813,21 @@ func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits 
 	c.netMu.Unlock()
 
 	coldStart := time.Now()
-	if err := c.call(ctx, sid, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
-		return sample{}, err
+	if err := c.call(coldCtx, sid, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+		return sample{}, fmt.Errorf("cold load: %w", err)
 	}
-	if err := waitPreview("count is 0"); err != nil {
-		return sample{}, err
+	if err := waitPreview(coldCtx, sid, "count is 0"); err != nil {
+		return sample{}, fmt.Errorf("cold load: %w", err)
 	}
-	if ok, _ := c.findIframeText(ctx, expect); !ok {
-		if err := waitPreview(expect); err != nil {
-			return sample{}, err
+	if ok, _ := c.findIframeText(coldCtx, expect); !ok {
+		if err := waitPreview(coldCtx, sid, expect); err != nil {
+			return sample{}, fmt.Errorf("cold load: %w", err)
 		}
 	}
 	coldMS := float64(time.Since(coldStart).Microseconds()) / 1000.0
+	if verbose {
+		fmt.Printf("  [stage] cold=%.0fms\n", coldMS)
+	}
 
 	c.netMu.Lock()
 	c.counting = false
@@ -669,7 +842,7 @@ func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits 
 		} `json:"metrics"`
 	}
 	var heap float64
-	if err := c.call(ctx, sid, "Performance.getMetrics", nil, &metrics); err == nil {
+	if err := c.call(coldCtx, sid, "Performance.getMetrics", nil, &metrics); err == nil {
 		for _, m := range metrics.Metrics {
 			if m.Name == "JSHeapUsedSize" {
 				heap = m.Value
@@ -682,28 +855,48 @@ func measureRun(ctx context.Context, c *chromeClient, url, expect string, edits 
 	for i := 1; i <= edits; i++ {
 		marker := fmt.Sprintf("BenchEdit-%d", i)
 		editStart := time.Now()
-		if _, err := c.eval(ctx, sid, fmt.Sprintf(`window.__benchEdit(%q)`, marker)); err != nil {
-			return sample{}, err
+		if _, err := c.eval(coldCtx, sid, fmt.Sprintf(`window.__benchEdit(%q)`, marker)); err != nil {
+			return sample{}, fmt.Errorf("edit %d: %w", i, err)
 		}
-		if err := waitPreview(marker); err != nil {
-			return sample{}, err
+		if err := waitPreview(coldCtx, sid, marker); err != nil {
+			return sample{}, fmt.Errorf("edit %d: %w", i, err)
 		}
-		editMS = append(editMS, float64(time.Since(editStart).Microseconds())/1000.0)
+		ms := float64(time.Since(editStart).Microseconds()) / 1000.0
+		editMS = append(editMS, ms)
+		if verbose {
+			fmt.Printf("  [stage] edit %d=%.0fms\n", i, ms)
+		}
 	}
 
-	if err := c.call(ctx, sid, "Page.navigate", map[string]any{"url": "about:blank"}, nil); err != nil {
-		return sample{}, err
+	teardownCtx, cancelTeardown := context.WithTimeout(context.Background(), 3*time.Second)
+	_, _ = c.eval(teardownCtx, sid, `window.__benchTeardown ? window.__benchTeardown() : null`)
+	_ = c.call(teardownCtx, "", "Target.closeTarget", map[string]any{"targetId": targetID}, nil)
+	cancelTeardown()
+
+	c.attachMu.Lock()
+	c.attached = map[string]string{}
+	c.attachMu.Unlock()
+	time.Sleep(250 * time.Millisecond)
+
+	warmCtx, cancelWarm := context.WithTimeout(parentCtx, timeout)
+	defer cancelWarm()
+
+	_, warmSID, err := openTab(warmCtx, c, bctx.ID)
+	if err != nil {
+		return sample{}, fmt.Errorf("warm reload: open tab: %w", err)
 	}
-	time.Sleep(150 * time.Millisecond)
 
 	warmStart := time.Now()
-	if err := c.call(ctx, sid, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
-		return sample{}, err
+	if err := c.call(warmCtx, warmSID, "Page.navigate", map[string]any{"url": url}, nil); err != nil {
+		return sample{}, fmt.Errorf("warm reload: %w", err)
 	}
-	if err := waitPreview(expect); err != nil {
-		return sample{}, err
+	if err := waitPreview(warmCtx, warmSID, expect); err != nil {
+		return sample{}, fmt.Errorf("warm reload: %w", err)
 	}
 	warmMS := float64(time.Since(warmStart).Microseconds()) / 1000.0
+	if verbose {
+		fmt.Printf("  [stage] warm=%.0fms\n", warmMS)
+	}
 
 	return sample{
 		ColdMS:        math.Round(coldMS*10) / 10,
@@ -800,7 +993,23 @@ const webcontainerPageHTML = `<!doctype html>
 <iframe id="preview" style="width:100%;height:400px;border:0"></iframe>
 <script type="module">
 let wc;
+let devProc;
 let appTSX = "import { Counter } from './components/Counter.tsx';\nexport default function App() {\n  return <main className='app'><h1>udone + React</h1><Counter /></main>;\n}\n";
+window.__benchLog = "";
+function appendLog(chunk) {
+  window.__benchLog = (window.__benchLog + chunk).slice(-1500);
+}
+function drainOutput(proc) {
+  if (!proc?.output) return;
+  proc.output.pipeTo(new WritableStream({ write(chunk) { appendLog(chunk); } })).catch(() => {});
+}
+window.addEventListener("unhandledrejection", (e) => {
+  window.__benchError = "rejection: " + String(e.reason);
+});
+window.__benchTeardown = async () => {
+  try { devProc?.kill(); } catch {}
+  try { wc?.teardown(); } catch {}
+};
 async function start() {
   window.__benchPhase = "importing";
   const { WebContainer } = await import("https://cdn.jsdelivr.net/npm/@webcontainer/api/+esm");
@@ -821,6 +1030,9 @@ const counterTSX = "import { useState } from 'react';\nexport function Counter()
 
   window.__benchPhase = "booting";
   wc = await WebContainer.boot();
+  wc.on("error", (err) => {
+    window.__benchError = "wc error: " + (err?.message || String(err));
+  });
   window.__benchPhase = "mounting";
   await wc.mount({
     "package.json": { file: { contents: pkg } },
@@ -841,14 +1053,19 @@ const counterTSX = "import { useState } from 'react';\nexport function Counter()
   });
   window.__benchPhase = "npm-install";
   const install = await wc.spawn("npm", ["install", "--no-audit", "--no-fund"]);
+  drainOutput(install);
   const code = await install.exit;
-  if (code !== 0) { window.__benchError = "npm install exited " + code; return; }
+  if (code !== 0) { window.__benchError = "npm install exited " + code + ": " + window.__benchLog.slice(-500); return; }
   window.__benchPhase = "vite-dev";
   wc.on("server-ready", (_port, url) => {
-    window.__benchPhase = "server-ready";
+    window.__benchPhase = "server-ready:" + url;
     document.getElementById("preview").src = url;
   });
-  await wc.spawn("npm", ["run", "dev"]);
+  devProc = await wc.spawn("npm", ["run", "dev"]);
+  drainOutput(devProc);
+  devProc.exit.then((c) => {
+    if (c !== 0) window.__benchError = "vite exited " + c + ": " + window.__benchLog.slice(-500);
+  });
 }
 window.__benchEdit = async (marker) => {
   appTSX = appTSX.replace(/<h1>[^<]*<\/h1>/, "<h1>" + marker + "</h1>");
