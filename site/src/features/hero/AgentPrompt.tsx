@@ -6,15 +6,19 @@ const prompt = "Set up a new app with https://udone.dev";
 // that copies them.
 export default function AgentPrompt() {
   const [label, setLabel] = createSignal("Copy");
-  const copy = () =>
-    navigator.clipboard.writeText(prompt).then(
-      () => setLabel("Copied"),
-      () => setLabel("Copy failed"),
-    );
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setLabel("Copied");
+    } catch {
+      setLabel("Copy failed");
+    }
+    setTimeout(() => setLabel("Copy"), 2000);
+  };
   return (
-    <div class="agent">
-      <h2 class="agent-title">Or let your agent do it</h2>
-      <div class="agent-box">
+    <div class="start">
+      <h2 class="start-title">Let your agent do it</h2>
+      <div class="start-box">
         <div class="agent-bar">
           <p>Paste this into any coding agent.</p>
           <button type="button" class="agent-copy" onClick={copy} aria-live="polite">

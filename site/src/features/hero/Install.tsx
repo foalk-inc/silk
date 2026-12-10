@@ -12,21 +12,24 @@ const ways: readonly Way[] = [
 export default function Install() {
   const [current, setCurrent] = createSignal<Way>(ways[0]);
   return (
-    <div class="install">
-      <Tabs
-        label="System"
-        tone="dark"
-        items={ways}
-        current={current()}
-        name={(way) => way.name}
-        onSelect={setCurrent}
-      />
-      <pre class="install-command">
-        <code>
-          <span class="prompt">$ </span>
-          {current().command}
-        </code>
-      </pre>
+    <div class="start">
+      <h2 class="start-title">Install it yourself</h2>
+      <div class="start-box">
+        <Tabs
+          label="System"
+          tone="dark"
+          items={ways}
+          current={current()}
+          name={(way) => way.name}
+          onSelect={setCurrent}
+        />
+        <pre class="install-command">
+          <code>
+            <span class="prompt">$ </span>
+            {current().command}
+          </code>
+        </pre>
+      </div>
     </div>
   );
 }
