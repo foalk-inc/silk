@@ -1,72 +1,78 @@
 /* ---------- Tokens ----------
-   The palette is a bowl of udon: noodle cream, dashi amber, lacquer,
-   scallion green and kamaboko pink. Light by default, lacquer in the dark. */
+   The palette is a white porcelain bowl of kake udon: porcelain white, an
+   indigo band, clear dashi gold, scallion green and kamaboko pink. Light by
+   default; indigo ink in the dark. */
 :root {
   color-scheme: light dark;
-  --bg: #fbf6ec;
-  --bg-raised: #f4ead8;
-  --panel: #fffdf8;
-  --line: #e6d8bf;
-  --line-strong: #d6c19c;
-  --text: #2a1d14;
-  --text-dim: #6b5644;
-  --text-faint: #957f69;
-  --dashi: #c96a1b;
-  --dashi-soft: #e9a447;
+  --bg: #fcfcfa;
+  --bg-raised: #f3f4f1;
+  --panel: #ffffff;
+  --line: #e6e8e4;
+  --line-strong: #d3d7d2;
+  --text: #1d2330;
+  --text-dim: #555d6e;
+  --text-faint: #8a91a0;
+  --accent: #2c5aa0;
+  --accent-soft: #e9b44c;
   --negi: #4f9a3a;
   --kamaboko: #e46f86;
-  --lacquer: #2b1712;
-  --lacquer-2: #4a231a;
-  --noodle: #f7e6bd;
-  --on-accent: #fffaf0;
+  --noodle: #fbf1d6;
+  --on-accent: #ffffff;
   --fw-react: #1f8fb0;
   --fw-preact: #7a5be0;
   --fw-solid: #3c6ed6;
-  /* Code, terminal and browser frames are lacquer in either theme. */
-  --code-bg: #2b1712;
-  --code-text: #fff4e2;
-  --code-dim: #cdb79b;
-  --code-faint: #a08870;
+  /* Code, terminal and browser frames are indigo ink in either theme. */
+  --code-bg: #1c2433;
+  --code-text: #eef2f8;
+  --code-dim: #aeb8ca;
+  --code-faint: #7f8aa0;
   --code-green: #9bd77e;
   --code-pink: #f29aab;
-  --code-gold: #f6c26f;
-  --code-amber: #f0a24a;
+  --code-gold: #f3cd7a;
+  --code-amber: #f0c062;
   --code-line: rgb(255 255 255 / 0.08);
   --code-tint: rgb(255 255 255 / 0.05);
   --code-tint-strong: rgb(255 255 255 / 0.12);
   --code-dot: rgb(255 255 255 / 0.18);
-  /* The bowl in the hero. */
-  --broth: #d98f3c;
-  --chopstick: #b9824d;
-  --kamaboko-core: #fff6ec;
-  --bowl-band: #e9a447;
+  /* The bowl in the hero: white porcelain with an indigo band. */
+  --bowl: #ffffff;
+  --bowl-edge: #cfd5df;
+  --bowl-foot: #e7eaf0;
+  --bowl-band: #2c5aa0;
+  --broth: #efcf8a;
+  --chopstick: #c9a073;
+  --kamaboko-core: #fff8f2;
   --radius: 16px;
   --content: 72rem;
   --font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
-  --shadow: 0 30px 70px -35px rgb(74 35 26 / 0.45);
-  --shadow-small: 0 2px 8px -2px rgb(74 35 26 / 0.2);
-  --shadow-bowl: 0 30px 40px rgb(74 35 26 / 0.25);
+  --shadow: 0 24px 60px -36px rgb(29 35 48 / 0.35);
+  --shadow-small: 0 2px 8px -2px rgb(29 35 48 / 0.15);
+  --shadow-bowl: 0 24px 32px rgb(29 35 48 / 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #140d0a;
-    --bg-raised: #1d1310;
-    --panel: #241713;
-    --line: #3a2620;
-    --line-strong: #553a2f;
-    --text: #f8ecd8;
-    --text-dim: #cdb79b;
-    --text-faint: #957f69;
-    --dashi: #f0a24a;
-    --dashi-soft: #f6c26f;
+    --bg: #0f141c;
+    --bg-raised: #151b25;
+    --panel: #19202b;
+    --line: #253041;
+    --line-strong: #364258;
+    --text: #eef2f8;
+    --text-dim: #aab3c4;
+    --text-faint: #7d879a;
+    --accent: #8fb4ff;
+    --accent-soft: #f0c062;
     --negi: #8ccf6e;
     --kamaboko: #f29aab;
-    --on-accent: #1d120c;
+    --on-accent: #0f141c;
     --fw-react: #61d0ea;
     --fw-preact: #b59cff;
     --fw-solid: #7ea6f5;
+    --bowl: #e9edf3;
+    --bowl-edge: #aeb7c6;
+    --bowl-foot: #c9d0dc;
+    --bowl-band: #3d6cb8;
     --shadow: 0 30px 80px -35px rgb(0 0 0 / 0.8);
     --shadow-small: 0 2px 8px -2px rgb(0 0 0 / 0.5);
     --shadow-bowl: 0 30px 40px rgb(0 0 0 / 0.45);
@@ -94,7 +100,7 @@ body {
 }
 
 a {
-  color: var(--dashi);
+  color: var(--accent);
   text-decoration: none;
 }
 
@@ -104,7 +110,7 @@ a:hover {
 }
 
 :focus-visible {
-  outline: 2px solid var(--dashi);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 6px;
 }
@@ -154,11 +160,11 @@ code {
 }
 
 .logo-bowl {
-  fill: var(--lacquer-2);
+  fill: var(--bowl-band);
 }
 
 .logo-noodles {
-  stroke: var(--dashi-soft);
+  stroke: var(--accent-soft);
 }
 
 .logo-steam {
@@ -239,7 +245,7 @@ code {
 }
 
 .footer-column a:hover {
-  color: var(--dashi);
+  color: var(--accent);
 }
 
 /* ---------- Buttons ---------- */
@@ -259,12 +265,12 @@ code {
 
 .btn-primary {
   color: var(--on-accent);
-  background: var(--dashi);
-  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--dashi) 70%, transparent);
+  background: var(--accent);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .btn-primary:hover {
-  background: color-mix(in srgb, var(--dashi) 88%, var(--text));
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
 }
 
 .btn-ghost {
@@ -317,7 +323,7 @@ code {
 }
 
 .accent-text {
-  color: var(--dashi);
+  color: var(--accent);
 }
 
 .hero-lead {
@@ -419,7 +425,7 @@ code {
   overflow: visible;
   padding: 1rem;
   border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--dashi-soft) 30%, transparent),
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-soft) 30%, transparent),
     transparent);
   filter: drop-shadow(var(--shadow-bowl));
 }
@@ -478,7 +484,9 @@ code {
 }
 
 .bowl-body {
-  fill: var(--lacquer-2);
+  fill: var(--bowl);
+  stroke: var(--bowl-edge);
+  stroke-width: 2;
 }
 
 .bowl-band {
@@ -487,11 +495,13 @@ code {
 }
 
 .bowl-rim {
-  stroke: var(--lacquer);
+  stroke: var(--bowl-edge);
 }
 
 .bowl-foot {
-  fill: var(--lacquer);
+  fill: var(--bowl-foot);
+  stroke: var(--bowl-edge);
+  stroke-width: 2;
 }
 
 /* ---------- Frameworks ---------- */
@@ -561,7 +571,7 @@ code {
 
 .kicker {
   margin: 0 0 0.75rem;
-  color: var(--dashi);
+  color: var(--accent);
   font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -625,11 +635,11 @@ code {
   padding: 0.6rem;
   border-radius: 0.9rem;
   fill: none;
-  stroke: var(--dashi);
+  stroke: var(--accent);
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
-  background: color-mix(in srgb, var(--dashi) 12%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* ---------- Window (terminal, browser) ---------- */
@@ -743,14 +753,14 @@ code {
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background:
-    radial-gradient(14rem 8rem at 100% 0%, color-mix(in srgb, var(--dashi-soft) 18%, transparent),
+    radial-gradient(14rem 8rem at 100% 0%, color-mix(in srgb, var(--accent-soft) 18%, transparent),
     transparent 70%),
     var(--panel);
 }
 
 .step-ja {
   margin: 0;
-  color: var(--dashi);
+  color: var(--accent);
   font-size: 2rem;
   font-weight: 800;
   line-height: 1.2;

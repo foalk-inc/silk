@@ -7,7 +7,7 @@ type TabsProps<T> = {
   current: T;
   name: (item: T) => string;
   onSelect: (item: T) => void;
-  // dark sits on a lacquer surface, light on the page.
+  // dark sits on an ink surface, light on the page.
   tone: "light" | "dark";
   children?: JSX.Element;
 };
