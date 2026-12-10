@@ -42,6 +42,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -57,6 +58,7 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/scaffold"
 	"github.com/foalk-inc/udone/internal/tidy"
+	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
 )
 
@@ -79,6 +81,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
   udone update [flags] [DIR] resolve every package again
+  udone upgrade              replace udone with the latest release
   udone version              print the version
 
 DIR is the app, the current directory by default. Flags come before it.
@@ -123,11 +126,49 @@ func cli(args []string) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, cfg, log); err != nil {
+	if cfg.command == "upgrade" {
+		err = upgradeSelf(ctx, os.Getenv("UDONE_VERSION"))
+	} else {
+		err = run(ctx, cfg, log)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
 		return 1
 	}
 	return 0
+}
+
+// upgradeSelf replaces this binary with the release of wanted, or the latest
+// when it is empty.
+func upgradeSelf(ctx context.Context, wanted string) error {
+	if version == "dev" {
+		return errors.New("this udone was built from source; upgrade replaces released binaries only")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return err
+	}
+	gh, err := exec.LookPath("gh")
+	if err != nil {
+		gh = "" // without it the checksum is what is checked, as the installers do
+	}
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe, GH: gh})
+	if err != nil {
+		return err
+	}
+	if !replaced {
+		fmt.Printf("%s is up to date\n", versionLine())
+		return nil
+	}
+	installed, err := exec.CommandContext(ctx, exe, "version").Output()
+	if err != nil {
+		return fmt.Errorf("the new udone does not run: %w", err)
+	}
+	fmt.Printf("upgraded from %s to %s", versionLine(), installed)
+	return nil
 }
 
 func versionLine() string {
@@ -148,6 +189,11 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return config{command: "help"}, nil
 	case "version", "-version", "--version":
 		return config{command: "version"}, nil
+	case "upgrade":
+		if len(args) > 1 {
+			return config{}, errors.New("udone upgrade takes no arguments; set UDONE_VERSION for a particular version")
+		}
+		return config{command: "upgrade"}, nil
 	}
 	if !slices.Contains(commands, cfg.command) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage, "\n"))

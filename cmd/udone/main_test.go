@@ -72,6 +72,7 @@ func TestParse(t *testing.T) {
 		"no command":   {args: nil, wantErr: "Usage:"},
 		"help":         {args: []string{"--help"}, want: config{command: "help"}},
 		"version":      {args: []string{"version"}, want: config{command: "version"}},
+		"upgrade":      {args: []string{"upgrade"}, want: config{command: "upgrade"}},
 		"version flag": {args: []string{"-version"}, want: config{command: "version"}},
 		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
 		"dev here": {

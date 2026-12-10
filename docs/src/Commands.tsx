@@ -6,6 +6,7 @@ udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone tidy [flags] [DIR]
 udone update [flags] [DIR]
+udone upgrade
 udone version`;
 
 const commands = [
@@ -28,6 +29,11 @@ const commands = [
     name: "tidy",
     body:
       "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "upgrade",
+    body:
+      "Replaces udone itself with the latest release, or the one UDONE_VERSION names. The download is checked against the release's SHA256SUMS, and with gh installed its build provenance is verified too. update, above, is for your app's packages.",
   },
   {
     name: "version",
@@ -126,7 +132,6 @@ export default function Commands() {
         <li>
           Hashed file names and source maps in the output of <code>build</code>
         </li>
-        <li>A single udone binary</li>
       </ul>
     </>
   );
