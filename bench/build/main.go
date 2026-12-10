@@ -94,14 +94,6 @@ type report struct {
 	Versions  []string     `json:"versions"`
 }
 
-// networks are the connections the outputs load over.
-var networks = []lab.Network{
-	{RTT: 50, Mbps: 20},
-	{RTT: 100, Mbps: 20},
-	{RTT: 100, Mbps: 20, HTTP1: true},
-	{RTT: 0, Mbps: 0},
-}
-
 func run(ctx context.Context, cfg config) (report, error) {
 	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: machine()}
 	work, err := os.MkdirTemp("", "udone-build-*")
@@ -139,12 +131,12 @@ func run(ctx context.Context, cfg config) (report, error) {
 		cmd  func(out string) *exec.Cmd
 	}{
 		{"vite", func(out string) *exec.Cmd {
-			cmd := exec.Command("node", filepath.Join("node_modules", "vite", "bin", "vite.js"), "build", "--base", "./", "--outDir", out, "--emptyOutDir", "--logLevel", "warn")
+			cmd := exec.CommandContext(ctx, "node", filepath.Join("node_modules", "vite", "bin", "vite.js"), "build", "--base", "./", "--outDir", out, "--emptyOutDir", "--logLevel", "warn")
 			cmd.Dir = viteApp
 			return cmd
 		}},
 		{"udone", func(out string) *exec.Cmd {
-			return exec.Command(cfg.bin, "build", "-wasm", cfg.wasm, "-cache", cache, "-cdn", cdn, "-out", out, udoneApp)
+			return exec.CommandContext(ctx, cfg.bin, "build", "-wasm", cfg.wasm, "-cache", cache, "-cdn", cdn, "-out", out, udoneApp)
 		}},
 	}
 	for _, t := range tools {
@@ -175,6 +167,13 @@ func run(ctx context.Context, cfg config) (report, error) {
 	defer b.Close()
 	url := func(name string) lab.Variant {
 		return lab.Variant{Name: name, URL: fmt.Sprintf("https://127.0.0.1:%d/%s/index.html", cfg.port, name)}
+	}
+	// The connections the outputs load over.
+	networks := []lab.Network{
+		{RTT: 50, Mbps: 20},
+		{RTT: 100, Mbps: 20},
+		{RTT: 100, Mbps: 20, HTTP1: true},
+		{RTT: 0, Mbps: 0},
 	}
 	for _, n := range networks {
 		// The protocol is the server's, so each network has its own.
@@ -268,7 +267,7 @@ func versions(ctx context.Context, viteApp string) []string {
 	} {
 		v, err := output(ctx, viteApp, "node", c.args...)
 		if err != nil {
-			v = "unknown"
+			v = "unknown" // a label in the report; the benchmark itself has run
 		}
 		out = append(out, c.name+" "+v)
 	}

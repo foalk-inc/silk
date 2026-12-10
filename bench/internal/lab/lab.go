@@ -126,8 +126,8 @@ func certificate() (tls.Certificate, error) {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
 }
 
-// Stalled is how long a load may take before it counts as stuck, not slow.
-const Stalled = 10 * time.Second
+// stalled is how long a load may take before it counts as stuck, not slow.
+const stalled = 10 * time.Second
 
 // Variant is one of the two pages compared.
 type Variant struct {
@@ -180,7 +180,7 @@ type Network struct {
 
 // Compare loads a and b runs times each, in fresh contexts and in an order
 // that alternates at random, so slow drifts of the machine hit both. A load
-// that takes longer than Stalled, or never ends, is counted and left out.
+// that takes longer than stalled, or never ends, is counted and left out.
 func Compare(ctx context.Context, b *browser.Browser, a, other Variant, runs int, n Network) (Report, error) {
 	emulation := browser.Network{Latency: n.RTT, BytesPerSecond: n.Mbps * 1e6 / 8}
 	if n.Mbps == 0 {
@@ -209,7 +209,7 @@ func Compare(ctx context.Context, b *browser.Browser, a, other Variant, runs int
 			if err != nil {
 				return Report{}, fmt.Errorf("%s: %w", v.Name, err)
 			}
-			if time.Duration(s.Ready*float64(time.Millisecond)) > Stalled {
+			if time.Duration(s.Ready*float64(time.Millisecond)) > stalled {
 				stuck[v.Name]++
 				continue
 			}
