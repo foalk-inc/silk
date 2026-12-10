@@ -152,7 +152,7 @@ func TestBuild_Entries(t *testing.T) {
 	app := testBuildApp(t, map[string]string{
 		"index.html": `<!-- importmap --><script type="module" src="/src/a.tsx"></script>` +
 			`<script type="module" src="/src/b/b.ts"></script>`,
-		"src/a.tsx":     `import { count } from "./shared.ts"; console.log("a", count());`,
+		"src/a.tsx":     `import { count } from "./shared.ts"; console.log("a", count()); await new Promise(() => {});`,
 		"src/b/b.ts":    `import { count } from "../shared.ts"; console.log("b", count());`,
 		"src/shared.ts": `let n = 0; export const count = () => ++n;`,
 	})
@@ -164,6 +164,8 @@ func TestBuild_Entries(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(joined), "++"), "the shared module is there once")
 	assert.Less(t, strings.Index(string(joined), `"a"`), strings.Index(string(joined), `"b"`), "the entries run in the page's order")
+	assert.Equal(t, 2, strings.Count(string(joined), ".catch(reportError)"),
+		"each entry starts as its script would, though the one before awaits forever")
 	a, err := os.ReadFile(filepath.Join(out, "src", "a.js"))
 	require.NoError(t, err)
 	assert.Equal(t, `import "../@udone/app.js";`, string(a))
@@ -217,6 +219,35 @@ func TestBuild_Modules(t *testing.T) {
 				"parts/logo.ts": `export const logo = new URL("./logo.svg", import.meta.url).href;`,
 			},
 			want: []string{`new URL("./main.js",import.meta.url)`, `new URL("./parts/logo.js",import.meta.url)`},
+		},
+		"modules without import or export": {
+			files: map[string]string{
+				"main.tsx":      `import "./vendor/umd.js"; import("./side.js");`,
+				"vendor/umd.js": `(function (root, f) { if (typeof module === "object" && module.exports) module.exports = f(); else root.Lib = f(); })(globalThis, () => 1);`,
+				"side.js":       `console.log("side", this);`,
+			},
+			// Modules, as the browser runs them: module is a global, and this
+			// is undefined.
+			want:    []string{`typeof module=="object"`, `console.log("side",void 0)`},
+			wantNot: []string{"exports:{}"},
+		},
+		"import.meta.resolve": {
+			files: map[string]string{
+				"main.tsx":       `import { data, pkg } from "./parts/where.ts"; console.log(data, pkg);`,
+				"parts/where.ts": `export const data = import.meta.resolve("./x.json"); export const pkg = import.meta.resolve("greet");`,
+			},
+			// Against the module's own URL, but for a bare specifier, which
+			// the import map resolves.
+			want:    []string{`new URL("./parts/where.js",import.meta.url)`, `import.meta.resolve(`},
+			wantNot: []string{`import.meta.resolve("./x.json")`},
+		},
+		"file names that are not ASCII": {
+			files: map[string]string{
+				"main.tsx": `import "./部品/a.ts"; import data from "./データ.json" with { type: "json" }; console.log(data);`,
+				"部品/a.ts":  `console.log(import.meta.url);`,
+				"データ.json": `{}`,
+			},
+			want: []string{`new URL("./部品/a.js",import.meta.url)`, `from"./データ.json"with{type:"json"}`},
 		},
 		"import.meta.url in a string": {
 			files: map[string]string{"main.tsx": `console.log("import.meta.url", import.meta.url);`},

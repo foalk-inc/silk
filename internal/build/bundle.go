@@ -53,11 +53,16 @@ type bundled struct {
 // One entry is written where its own module would be: src/main.tsx as
 // src/main.js. Several entries are joined in @udone/app.js, and each one's
 // own file only imports it: modules run once, in the order of the entries.
+// The join starts each entry with import(), so that, as with separate
+// scripts, one that awaits at the top or throws does not hold up the next.
 //
 // esbuild keeps what the browser would do with the separate files: every
-// module keeps its own scope, they run in the same order, circular imports
-// and live bindings work, and a module that an import() reaches runs only
-// when that import() does, though its code is in the same file.
+// module keeps its own scope, the app's modules run in the same order,
+// circular imports and live bindings work, and a module that an import()
+// reaches runs only when that import() does, though its code is in the same
+// file. Not so the packages: they are imports of the one file, so they all
+// load and run before the app's first module, even those only an import()
+// needs.
 func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, outDir string, entries []string) (*bundled, error) {
 	made := &bundled{entries: map[string]string{}}
 	relEntries := make([]string, len(entries))
@@ -80,6 +85,9 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 		Outdir:              outDir,
 		Bundle:              true, Write: false,
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
+		// Unescaped, so that relativePaths reads app files' names as they are;
+		// a module script is always UTF-8.
+		Charset:          api.CharsetUTF8,
 		MinifyWhitespace: true, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
@@ -122,7 +130,7 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir 
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: joinNamespace}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
 			var code strings.Builder
 			for _, entry := range entries {
-				code.WriteString(`import "./` + entry + "\";\n")
+				code.WriteString(`import("./` + entry + `").catch(reportError);` + "\n")
 			}
 			joined := code.String()
 			return api.OnLoadResult{Contents: &joined, ResolveDir: appDir, Loader: api.LoaderJS}, nil
@@ -188,27 +196,36 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir 
 			if err != nil {
 				return api.OnLoadResult{}, fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
+			// It is a module, as the browser runs it, though it has no import
+			// or export: else esbuild takes one that names module or exports,
+			// or that only import() reaches, for CommonJS and wraps it.
+			code += "\nexport {};"
 			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
 		})
 	}}
 }
 
 // ownURL keeps import.meta.url in code the URL of the module's own file,
-// built, rather than of the file it is bundled into. esbuild replaces the
-// expression, not text in strings or comments.
+// built, rather than of the file it is bundled into, and has
+// import.meta.resolve resolve a relative URL against it. esbuild replaces the
+// expressions, not text in strings or comments.
 func ownURL(code, built string) (string, error) {
-	if !strings.Contains(code, "import.meta.url") {
+	if !strings.Contains(code, "import.meta.url") && !strings.Contains(code, "import.meta.resolve") {
 		return code, nil
 	}
-	const name = "__udoneModuleURL" // the bundle renames it apart in each module
+	// The bundle renames them apart in each module, and drops what is unused.
+	const url, resolve = "__udoneModuleURL", "__udoneResolve"
 	result := api.Transform(code, api.TransformOptions{
 		Loader: api.LoaderJS, Format: api.FormatDefault,
-		Define: map[string]string{"import.meta.url": name},
+		Define: map[string]string{"import.meta.url": url, "import.meta.resolve": resolve},
 	})
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
 	}
-	return `const ` + name + `=new URL("` + pathMark + built + `",import.meta.url).href;` + string(result.Code), nil
+	// A bare specifier is the import map's to resolve.
+	return `const ` + url + `=new URL("` + pathMark + built + `",import.meta.url).href;` +
+		`const ` + resolve + `=s=>/^\.{0,2}\//.test(s)?new URL(s,` + url + `).href:import.meta.resolve(s);` +
+		string(result.Code), nil
 }
 
 // module reports whether the app file is a module that is bundled.
