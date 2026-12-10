@@ -3,6 +3,7 @@ import GettingStarted from "./GettingStarted.tsx";
 import Commands from "./Commands.tsx";
 import PackageManagement from "./PackageManagement.tsx";
 import DevServer from "./DevServer.tsx";
+import Benchmarks from "./Benchmarks.tsx";
 import Plugins from "./Plugins.tsx";
 import Decisions from "./Decisions.tsx";
 
@@ -18,6 +19,7 @@ export const docsPages: readonly DocsPage[] = [
   { slug: "commands", title: "Commands", view: Commands },
   { slug: "packages", title: "Package management", view: PackageManagement },
   { slug: "dev-server", title: "Dev server and HMR", view: DevServer },
+  { slug: "benchmarks", title: "Benchmarks", view: Benchmarks },
   { slug: "plugins", title: "Plugins", view: Plugins },
   { slug: "decisions", title: "Design decisions", view: Decisions },
 ];
