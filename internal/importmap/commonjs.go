@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/evanw/esbuild/pkg/api"
 )
 
 // The commonjs plugin runs CommonJS package files in the browser as they are
@@ -131,6 +133,86 @@ func exportNames(pkgDir string, requires map[string]map[string]string, file stri
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// forwarding matches a CommonJS file, minified, that does nothing but hand on
+// the exports of the one file it requires.
+var forwarding = regexp.MustCompile(`^(?:"use strict";)?module\.exports=require\("([^"\\]+)"\);?\n?$`)
+
+// skipForwarders has whatever loads a CommonJS file that only forwards to
+// another, with define applied, load that other file instead, and drops the
+// forwarder from made. React's entries are such files once NODE_ENV is
+// settled: if (process.env.NODE_ENV === "production") module.exports =
+// require("./cjs/react.production.js"). The exports are the same object
+// either way, and the page fetches and runs one file less for each. entries,
+// the CommonJS files that specifiers load, follows. It returns the files
+// skipped, each with the file loaded in its place.
+func skipForwarders(pkgDir string, define map[string]string, made *Map, entries map[string]bool) (map[string]string, error) {
+	next := map[string]string{} // forwarder → the CommonJS file it requires
+	for file, requires := range made.Requires {
+		if len(requires) != 1 {
+			continue
+		}
+		source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(unversioned(file))))
+		if err != nil {
+			return nil, err
+		}
+		out := api.Transform(string(source), api.TransformOptions{Define: define, MinifySyntax: true, MinifyWhitespace: true})
+		m := forwarding.FindStringSubmatch(string(out.Code))
+		if len(out.Errors) > 0 || m == nil {
+			continue
+		}
+		if target, ok := requires[m[1]]; ok {
+			if _, commonJS := made.Requires[target]; commonJS {
+				next[file] = target
+			}
+		}
+	}
+	// end is where file's forwarding ends, or false for a ring of them, which
+	// is left as published.
+	end := func(file string) (string, bool) {
+		seen := map[string]bool{}
+		for {
+			to, ok := next[file]
+			if !ok {
+				return file, true
+			}
+			if seen[file] {
+				return "", false
+			}
+			seen[file] = true
+			file = to
+		}
+	}
+	skipped := map[string]string{}
+	for file := range next {
+		if to, ok := end(file); ok {
+			skipped[file] = to
+		}
+	}
+	for _, specifier := range made.CommonJS {
+		if to, ok := skipped[made.Imports[specifier]]; ok {
+			made.Imports[specifier] = to
+		}
+	}
+	for file := range entries {
+		if to, ok := skipped[file]; ok {
+			delete(entries, file)
+			entries[to] = true
+		}
+	}
+	for _, requires := range made.Requires {
+		for specifier, target := range requires {
+			if to, ok := skipped[target]; ok {
+				requires[specifier] = to
+			}
+		}
+	}
+	for file := range skipped {
+		delete(made.Requires, file)
+		delete(made.Integrity, file)
+	}
+	return skipped, nil
 }
 
 // unversioned is the path in the unpacked tree of a file written as

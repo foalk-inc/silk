@@ -522,6 +522,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if made.Slow, err = slow(pkgDir, app, fromPackages, slices.Collect(maps.Keys(meta.Inputs)), conditions, define); err != nil {
 		return nil, err
 	}
+	var skipped map[string]string // forwarders, by the file loaded instead
+	if production && commonJS {
+		if skipped, err = skipForwarders(pkgDir, define, made, entries); err != nil {
+			return nil, err
+		}
+	}
 	if production {
 		roots := make([]string, len(starts))
 		for i, entry := range starts {
@@ -535,6 +541,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			name, err := versioned(file)
 			if err != nil {
 				return nil, err
+			}
+			if to, ok := skipped[name]; ok {
+				name = to
 			}
 			if isCommonJS(file) {
 				stack = append(stack, name)

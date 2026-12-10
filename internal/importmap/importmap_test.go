@@ -484,24 +484,49 @@ func TestPackageName(t *testing.T) {
 func TestMake_CommonJSProduction(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	p, _ := npmtest.Package(t, "picky", "1.0.0", map[string]string{
-		"package.json": `{"name":"picky","version":"1.0.0","main":"index.js"}`,
-		"index.js":     `if (process.env.NODE_ENV === "production") { module.exports = require("./prod.js"); } else { module.exports = require("./dev.js"); }`,
-		"prod.js":      `exports.mode = "production";`,
-		"dev.js":       `exports.mode = "development";`,
-	})
-	cache := t.TempDir()
-	tree := filepath.Join(cache, "tree")
-	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "picky"; console.log(mode);`})
+	tests := map[string]struct {
+		before       string // what index.js does besides picking its file
+		wantImport   string
+		wantRequires map[string]map[string]string
+	}{
+		"an index that only forwards is skipped": {
+			wantImport:   "picky@1.0.0/prod.js",
+			wantRequires: map[string]map[string]string{"picky@1.0.0/prod.js": {}},
+		},
+		"an index that does more is kept": {
+			before:     `globalThis.seen = true;`,
+			wantImport: "picky@1.0.0/index.js",
+			wantRequires: map[string]map[string]string{
+				"picky@1.0.0/index.js": {"./prod.js": "picky@1.0.0/prod.js"},
+				"picky@1.0.0/prod.js":  {},
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, "picky", "1.0.0", map[string]string{
+				"package.json": `{"name":"picky","version":"1.0.0","main":"index.js"}`,
+				"index.js":     `"use strict"; ` + tt.before + ` if (process.env.NODE_ENV === "production") { module.exports = require("./prod.js"); } else { module.exports = require("./dev.js"); }`,
+				"prod.js":      `exports.mode = "production";`,
+				"dev.js":       `exports.mode = "development";`,
+			})
+			cache := t.TempDir()
+			tree := filepath.Join(cache, "tree")
+			require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+			app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "picky"; console.log(mode);`})
 
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, []string{importmap.CommonJSPlugin})
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, []string{importmap.CommonJSPlugin})
 
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{"./prod.js": "picky@1.0.0/prod.js"}, made.Production.Requires["picky@1.0.0/index.js"],
-		"build loads the production file only")
-	assert.NotContains(t, made.Production.Integrity, "picky@1.0.0/dev.js")
-	assert.Contains(t, made.Production.Integrity, "picky@1.0.0/prod.js")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRequires, made.Production.Requires, "build loads the production file only")
+			assert.Equal(t, tt.wantImport, made.Production.Imports["picky"])
+			assert.Equal(t, slices.Sorted(maps.Keys(tt.wantRequires)), made.Production.Fetch)
+			assert.Equal(t, []string{"mode"}, made.Production.Exports[tt.wantImport])
+			assert.Equal(t, slices.Sorted(maps.Keys(tt.wantRequires)), slices.Sorted(maps.Keys(made.Production.Integrity)),
+				"no hash for the development file, nor for a skipped one")
+			assert.Equal(t, "picky@1.0.0/index.js", made.Imports["picky"], "the development map is as before")
+		})
+	}
 }
 
 func TestMap_Head_ProcessEnv(t *testing.T) {
