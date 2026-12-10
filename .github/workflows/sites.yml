@@ -29,6 +29,11 @@ on:
 permissions:
   contents: read
 
+# udone sends no telemetry (ADR 0008), and its own deploys keep to that:
+# wrangler would otherwise report usage to Cloudflare.
+env:
+  WRANGLER_SEND_METRICS: "false"
+
 # One deployment at a time; a newer push waits for the one running.
 concurrency:
   group: sites
