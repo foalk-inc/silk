@@ -14,6 +14,7 @@ func TestCompilerFor(t *testing.T) {
 	tests := map[string]struct {
 		deps       map[string]string
 		dev        map[string]string
+		plugins    []string
 		production bool
 		want       compiler
 		wantErr    string
@@ -30,10 +31,19 @@ func TestCompilerFor(t *testing.T) {
 		},
 		"none, production": {production: true, want: jsx.Compiler{Production: true}},
 		"two of them":      {deps: map[string]string{"solid-js": "^2", "react": "^19"}, wantErr: "react, solid-js"},
+		"preact-compat, with react declared too": {
+			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat"},
+			want: jsx.Compiler{ImportSource: "preact"},
+		},
+		"preact-compat without preact": {
+			deps: map[string]string{"react": "^19"}, plugins: []string{"preact-compat"}, wantErr: "needs preact",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := compilerFor(npm.Manifest{Dependencies: tt.deps, DevDependencies: tt.dev}, h, tt.production)
+			m := npm.Manifest{Dependencies: tt.deps, DevDependencies: tt.dev}
+			m.Udone.Plugins = tt.plugins
+			got, err := compilerFor(m, h, tt.production)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)

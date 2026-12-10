@@ -92,7 +92,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	var missing []string
 	for specifier := range wanted {
 		if _, ok := m.made.Imports[specifier]; !ok {
-			if name := importmap.PackageName(specifier); !m.declared.Declares(name) {
+			if name := importmap.PackageName(specifier); !m.declared.Declares(name) && !importmap.Provided(m.declared.Udone.Plugins, specifier) {
 				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, name)
 			}
 			missing = append(missing, specifier)
