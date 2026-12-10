@@ -1,0 +1,306 @@
+// Package browser drives a headless Chrome over the DevTools protocol, to time
+// how a page loads. It is for the benchmarks only.
+package browser
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+)
+
+// DefaultPath finds an installed Chrome, or returns "".
+func DefaultPath() string {
+	for _, name := range []string{
+		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+		"/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+	} {
+		if _, err := os.Stat(name); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
+// Sample is one load.
+type Sample struct {
+	Ready    float64 `json:"ready"` // ms from navigation until the load event has ended and #root has content
+	LCP      float64 `json:"lcp"`   // ms to the largest contentful paint
+	Requests int     `json:"requests"`
+	Bytes    float64 `json:"bytes"` // transferred
+	Waves    int     `json:"waves"` // round trips in a row, by when requests start
+}
+
+// Browser is a headless Chrome, driven over the DevTools protocol.
+type Browser struct {
+	cmd  *exec.Cmd
+	conn *websocket.Conn
+	// Version is the product, such as Chrome/158.0.8127.108.
+	Version string
+	dir     string
+
+	next    atomic.Int64
+	mu      sync.Mutex
+	waiting map[int64]chan json.RawMessage
+}
+
+// Launch starts the browser at the path chrome.
+func Launch(ctx context.Context, chrome string) (*Browser, error) {
+	dir, err := os.MkdirTemp("", "udone-chrome-*")
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(chrome, "--headless=new", "--remote-debugging-port=0", "--user-data-dir="+dir,
+		"--ignore-certificate-errors", // the throwaway certificate; this profile is used for nothing else
+		"--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+		"--disable-component-update", "--disable-sync", "--mute-audio", "--window-size=1280,800", "about:blank")
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	endpoint := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 0, 4096)
+		chunk := make([]byte, 1024)
+		for {
+			n, err := stderr.Read(chunk)
+			buf = append(buf, chunk[:n]...)
+			if i := strings.Index(string(buf), "ws://"); i >= 0 {
+				if j := strings.IndexAny(string(buf[i:]), "\r\n"); j > 0 {
+					endpoint <- string(buf[i : i+j])
+					break
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		go func() { _, _ = io.Copy(io.Discard, stderr) }() // not actionable: keeps Chrome from blocking on a full pipe
+	}()
+	b := &Browser{cmd: cmd, dir: dir, waiting: map[int64]chan json.RawMessage{}}
+	var url string
+	select {
+	case url = <-endpoint:
+	case <-time.After(30 * time.Second):
+		b.Close()
+		return nil, errors.New("the browser did not start")
+	}
+	b.conn, _, err = websocket.Dial(ctx, url, nil)
+	if err != nil {
+		b.Close()
+		return nil, err
+	}
+	b.conn.SetReadLimit(64 << 20)
+	go b.read()
+	var v struct {
+		Product string `json:"product"`
+	}
+	if err := b.call(ctx, "", "Browser.getVersion", nil, &v); err != nil {
+		b.Close()
+		return nil, err
+	}
+	b.Version = v.Product
+	return b, nil
+}
+
+// Close ends the browser and removes its profile.
+func (b *Browser) Close() {
+	if b.conn != nil {
+		_ = b.conn.CloseNow() // not actionable: closing
+	}
+	if b.cmd.Process != nil {
+		_ = b.cmd.Process.Kill() // not actionable: it may have exited already
+		_ = b.cmd.Wait()         // not actionable: reports the kill
+	}
+	_ = os.RemoveAll(b.dir) // not actionable: a temporary directory
+}
+
+// read hands each answer to the call that waits for it; events are ignored.
+func (b *Browser) read() {
+	for {
+		var m struct {
+			ID     int64           `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := wsjson.Read(context.Background(), b.conn, &m); err != nil {
+			return
+		}
+		if m.ID == 0 {
+			continue
+		}
+		b.mu.Lock()
+		ch := b.waiting[m.ID]
+		delete(b.waiting, m.ID)
+		b.mu.Unlock()
+		if ch == nil {
+			continue
+		}
+		if m.Error != nil {
+			ch <- json.RawMessage(`{"error":` + fmt.Sprintf("%q", m.Error.Message) + `}`)
+			continue
+		}
+		ch <- m.Result
+	}
+}
+
+func (b *Browser) call(ctx context.Context, session, method string, params, result any) error {
+	id := b.next.Add(1)
+	ch := make(chan json.RawMessage, 1)
+	b.mu.Lock()
+	b.waiting[id] = ch
+	b.mu.Unlock()
+	msg := map[string]any{"id": id, "method": method}
+	if params != nil {
+		msg["params"] = params
+	}
+	if session != "" {
+		msg["sessionId"] = session
+	}
+	if err := wsjson.Write(ctx, b.conn, msg); err != nil {
+		return err
+	}
+	select {
+	case raw := <-ch:
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			return fmt.Errorf("%s: %s", method, e.Error)
+		}
+		if result != nil {
+			return json.Unmarshal(raw, result)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Network is the connection to emulate.
+type Network struct {
+	Latency        int     // round trip time, ms
+	BytesPerSecond float64 // -1 for no limit
+}
+
+// Records, from the start of the page, when #root first has content. A page
+// may put content there before its scripts run, so the load event, which waits
+// for the module scripts and what they import, counts too.
+const readyScript = `
+window.__ready = null;
+new MutationObserver((_, o) => {
+  const r = document.querySelector('#root');
+  if (r && r.childElementCount > 0) { window.__ready = performance.now(); o.disconnect(); }
+}).observe(document, {childList: true, subtree: true});
+window.__lcp = 0;
+new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lcp = e.startTime; })
+  .observe({type: 'largest-contentful-paint', buffered: true});
+`
+
+const collectScript = `(() => {
+  const res = performance.getEntriesByType('resource');
+  const starts = res.map(e => e.startTime).sort((a, b) => a - b);
+  let waves = 0, last = -1e9;
+  for (const s of starts) { if (s - last > 0.6 * ` + "%d" + `) waves++; last = s; }
+  const nav = performance.getEntriesByType('navigation')[0];
+  return JSON.stringify({
+    ready: Math.max(window.__ready, nav.loadEventEnd), lcp: window.__lcp, waves,
+    requests: res.length + 1,
+    bytes: res.reduce((n, e) => n + e.transferSize, nav.transferSize),
+  });
+})()`
+
+// Load loads url in a new context with an empty cache, and waits for content in #root.
+func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var created struct {
+		ID string `json:"browserContextId"`
+	}
+	if err := b.call(ctx, "", "Target.createBrowserContext", nil, &created); err != nil {
+		return Sample{}, err
+	}
+	defer func() {
+		// not actionable: the context only holds this load, and the browser ends with the run
+		_ = b.call(context.WithoutCancel(ctx), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": created.ID}, nil)
+	}()
+	var target struct {
+		ID string `json:"targetId"`
+	}
+	if err := b.call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank", "browserContextId": created.ID}, &target); err != nil {
+		return Sample{}, err
+	}
+	var attached struct {
+		Session string `json:"sessionId"`
+	}
+	if err := b.call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": target.ID, "flatten": true}, &attached); err != nil {
+		return Sample{}, err
+	}
+	s := attached.Session
+	for _, step := range []struct {
+		method string
+		params any
+	}{
+		{"Page.enable", nil},
+		{"Network.enable", nil},
+		{"Network.setCacheDisabled", map[string]any{"cacheDisabled": true}},
+		{"Network.emulateNetworkConditions", map[string]any{
+			"offline": false, "latency": n.Latency, "downloadThroughput": n.BytesPerSecond, "uploadThroughput": n.BytesPerSecond,
+		}},
+		{"Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": readyScript}},
+		{"Page.navigate", map[string]any{"url": url}},
+	} {
+		if err := b.call(ctx, s, step.method, step.params, nil); err != nil {
+			return Sample{}, err
+		}
+	}
+	eval := func(expr string) (string, error) {
+		var out struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+			Exception *struct{} `json:"exceptionDetails"`
+		}
+		err := b.call(ctx, s, "Runtime.evaluate", map[string]any{"expression": expr, "returnByValue": true}, &out)
+		return out.Result.Value, err
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return Sample{}, fmt.Errorf("%s never showed content: %w", url, ctx.Err())
+		case <-time.After(25 * time.Millisecond):
+		}
+		if ready, err := eval(`String(document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0)`); err == nil && ready == "true" {
+			break
+		}
+	}
+	// The largest paint may still come; the last requests too.
+	time.Sleep(500 * time.Millisecond)
+	raw, err := eval(fmt.Sprintf(collectScript, n.Latency))
+	if err != nil {
+		return Sample{}, err
+	}
+	var out Sample
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return Sample{}, fmt.Errorf("%s: %w", raw, err)
+	}
+	if out.Ready == 0 {
+		return Sample{}, errors.New("no content in #root")
+	}
+	return out, nil
+}
