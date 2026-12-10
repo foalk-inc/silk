@@ -48,11 +48,7 @@ func typePaths(appDir string, c Config) (map[string][]string, error) {
 			return
 		}
 		asked[specifier] = true
-		resolved := specifier
-		if c.Alias != nil {
-			resolved = c.Alias(specifier)
-		}
-		if file := typesOf(c.PkgDir, resolved); file != "" {
+		if file := typesOf(c.PkgDir, importmap.Aliased(c.Plugins, specifier)); file != "" {
 			paths[specifier] = []string{filepath.ToSlash(file)}
 			queue = append(queue, file)
 		}
@@ -139,17 +135,10 @@ func inPackage(dir, subpath string) string {
 	m := readManifest(dir)
 	in := func(name string) string { return declaration(filepath.Join(dir, filepath.FromSlash(name))) }
 	if len(m.Exports) == 0 || string(m.Exports) == "null" {
-		switch {
-		case subpath != "":
+		if subpath != "" {
 			return in(subpath)
-		case m.Types != "":
-			return in(m.Types)
-		case m.Typings != "":
-			return in(m.Typings)
-		case m.Main != "":
-			return in(m.Main)
 		}
-		return in("index")
+		return declaration(dir)
 	}
 	key := "."
 	if subpath != "" {

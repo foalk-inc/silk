@@ -26,8 +26,7 @@ type Config struct {
 	// JSXImportSource is the package whose JSX types the app uses, such as
 	// "react", or empty for none.
 	JSXImportSource string
-	// Alias is what the app's plugins make of a specifier. Nil changes none.
-	Alias func(specifier string) string
+	Plugins         []string // the app's, which may load one package in place of another
 	// CompilerOptions are the app's own, from package.json. Each replaces
 	// the option of that name, except paths, whose entries are added.
 	CompilerOptions map[string]json.RawMessage

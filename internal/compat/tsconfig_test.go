@@ -20,6 +20,9 @@ func TestTsconfig_Aliases(t *testing.T) {
 			"tsconfig.json": compat.Header + `{"compilerOptions":{"paths":{"@/*":["./src/*"],"greet":["./src/util.ts"]}}}`,
 		},
 		"none yet": {"package.json": manifest},
+		"relative to a baseUrl": {
+			"package.json": `{"udone":{"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]}}}}`,
+		},
 		"the app's own": {
 			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
 		},

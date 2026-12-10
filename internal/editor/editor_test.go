@@ -9,6 +9,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/apptest"
 	"github.com/foalk-inc/udone/internal/editor"
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -160,11 +161,11 @@ func TestWrite_Paths_Follows(t *testing.T) {
 	}, paths(t, app, tree))
 }
 
-func TestWrite_Alias(t *testing.T) {
+func TestWrite_PreactCompat(t *testing.T) {
 	tree := apptest.App(t, map[string]string{"preact/compat.d.ts": ""})
 	app := apptest.App(t, map[string]string{"src/main.ts": `import "react";`})
 
-	_, err := editor.Write(app, editor.Config{PkgDir: tree, Alias: func(string) string { return "preact/compat" }})
+	_, err := editor.Write(app, editor.Config{PkgDir: tree, Plugins: []string{importmap.PreactCompatPlugin}})
 
 	require.NoError(t, err)
 	assert.Equal(t, "preact/compat.d.ts", paths(t, app, tree)["react"])

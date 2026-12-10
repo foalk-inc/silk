@@ -461,9 +461,7 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 		PkgDir:          pkgDir,
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
 		JSXImportSource: jsxImportSource(c),
-		Alias: func(specifier string) string {
-			return importmap.Aliased(declared.Udone.Plugins, specifier)
-		},
+		Plugins:         declared.Udone.Plugins,
 		CompilerOptions: declared.Udone.CompilerOptions,
 	})
 	if err != nil {
