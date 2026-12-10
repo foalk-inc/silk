@@ -6,20 +6,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>udone: No Node.js. Just a browser.</title>
     <meta name="description" content="udone is a frontend toolchain for React, Preact and Solid, built on native ES modules and import maps: no node_modules, no install scripts, one binary." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="udone" />
+    <meta property="og:url" content="https://udone.dev/" />
+    <meta property="og:title" content="udone: No Node.js. Just a browser." />
+    <meta property="og:description" content="The no-bundle tool for the web" />
+    <meta property="og:image" content="https://udone.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="udone: No Node.js. Just a browser. The no-bundle tool for the web" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="udone: No Node.js. Just a browser." />
+    <meta name="twitter:description" content="The no-bundle tool for the web" />
+    <meta name="twitter:image" content="https://udone.dev/og.png" />
+    <meta name="twitter:image:alt" content="udone: No Node.js. Just a browser. The no-bundle tool for the web" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
     <!-- importmap -->
   </head>
   <body>
-    <div id="root"></div>
-    <!-- What a reader without JavaScript gets, coding agents included. -->
-    <noscript>
-      <h1>udone: a frontend toolchain in one binary, with no Node.js</h1>
-      <p>Install on macOS or Linux: <code>curl -fsSL https://udone.dev/install.sh | sh</code></p>
-      <p>Install on Windows (PowerShell): <code>irm https://udone.dev/install.ps1 | iex</code></p>
-      <p>Then: <code>udone new my-app</code>, <code>cd my-app</code>, <code>udone dev</code></p>
-      <p>Docs: <a href="https://docs.udone.dev">docs.udone.dev</a>. Source: <a href="https://github.com/foalk-inc/udone">github.com/foalk-inc/udone</a>.</p>
-    </noscript>
+    <div id="root">
+      <!-- Plain HTML for readers that run no JavaScript, coding agents
+           included: fetch tools often drop <noscript>. The app replaces it. -->
+      <main class="fallback">
+        <h1>udone: a frontend toolchain in one binary, with no Node.js</h1>
+        <p>Install on macOS or Linux: <code>curl -fsSL https://udone.dev/install.sh | sh</code></p>
+        <p>Install on Windows (PowerShell): <code>irm https://udone.dev/install.ps1 | iex</code></p>
+        <p>The binary goes to <code>~/.udone/bin</code>; use that path if <code>udone</code> is not found yet.</p>
+        <p>Then: <code>udone new my-app</code>, <code>cd my-app</code>, <code>udone dev</code>. <code>udone dev</code> keeps running until you stop it.</p>
+        <p>Docs: <a href="https://docs.udone.dev">docs.udone.dev</a>. Source: <a href="https://github.com/foalk-inc/udone">github.com/foalk-inc/udone</a>.</p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

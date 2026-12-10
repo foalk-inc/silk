@@ -1,4 +1,4 @@
-# udone
+<h1 align="center"><img src="site/logo.svg" alt="udone" width="300"></h1>
 
 **No Node.js. Just a browser.** — A browser-native frontend toolchain.
 

@@ -133,7 +133,13 @@ h3 {
 
 .site-logo-image {
   width: auto;
-  height: 2.75rem;
+  height: 2.25rem;
+}
+
+@media (min-width: 23rem) {
+  .site-logo-image {
+    height: 2.75rem;
+  }
 }
 
 .site-nav-links {
