@@ -24,7 +24,7 @@ func bundlerApp(t *testing.T) (app, pkgDir string) {
 		require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
 	}
 	write(app, "index.html", `<script type="module" src="/src/main.ts"></script>`)
-	write(app, "tsconfig.json", `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`)
+	write(app, "package.json", `{"udone": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}}`)
 	write(app, "src/main.ts", `import { a } from "@/lib/a"; import "./style.css"; console.log(a);`)
 	write(app, "src/lib/a.ts", `export { greet as a } from "greet";`)
 	write(app, "src/style.css", `@import "tailwindcss"; p { background: url("./missing.png") }`)
@@ -55,7 +55,7 @@ func TestMake_NeedPlugins(t *testing.T) {
 	assert.Equal(t, `the app needs plugins it does not have on:
   css-import     src/main.ts imports "./style.css", to import a style sheet from a module: import "./index.css"
   tailwind       src/style.css uses Tailwind, to compile Tailwind CSS 4
-  ts-resolve     src/main.ts imports "@/lib/a", to import as TypeScript resolves: without extensions, of folders, and through tsconfig.json paths
+  ts-resolve     src/main.ts imports "@/lib/a", to import as TypeScript resolves: without extensions, of folders, and through the aliases in package.json
 Turn them on in package.json:
   "udone": { "plugins": ["commonjs", "css-import", "tailwind", "ts-resolve"] }
 What each one does: https://docs.udone.dev/plugins`, err.Error())
