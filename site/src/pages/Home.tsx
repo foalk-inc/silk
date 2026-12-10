@@ -156,14 +156,15 @@ export default function Home() {
       </section>
 
       <section class="section" id="demo" aria-labelledby="demo-title">
-        <p class="kicker">Live</p>
-        <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
-        <p class="section-lead">
-          The same task app, built by <strong class="name">udone</strong> with React, Solid and
-          Preact. Each one below is the real thing, loaded from this site and the CDN as you watch.
-          Add a task.
-        </p>
-        <DemoFrame />
+        <DemoFrame>
+          <p class="kicker">Live</p>
+          <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
+          <p class="section-lead">
+            The same task app, built by <strong class="name">udone</strong> with React, Solid and
+            Preact. Each one below is the real thing, loaded from this site and the CDN as you watch.
+            Add a task.
+          </p>
+        </DemoFrame>
       </section>
 
       <section class="section" aria-labelledby="bench-title">

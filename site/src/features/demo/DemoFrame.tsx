@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, type JSX } from "solid-js";
 import Tabs from "../../components/Tabs.tsx";
 import Window from "../../components/Window.tsx";
 
@@ -13,18 +13,25 @@ const demos: readonly Demo[] = [
 ];
 
 // DemoFrame shows the same app built three ways, live, in a browser frame.
-export default function DemoFrame() {
+export default function DemoFrame(props: { children?: JSX.Element }) {
   const [current, setCurrent] = createSignal<Demo>(demos[0]);
   return (
     <div class="demo">
-      <Tabs
-        label="Framework"
-        tone="light"
-        items={demos}
-        current={current()}
-        name={(demo) => demo.name}
-        onSelect={setCurrent}
-      />
+      <div class="demo-copy">
+        {props.children}
+        <Tabs
+          label="Framework"
+          tone="light"
+          items={demos}
+          current={current()}
+          name={(demo) => demo.name}
+          onSelect={setCurrent}
+        />
+        <p class="demo-caption">
+          {current().note}. <a href={`/demo/${current().id}/`}>Open it</a> ·{" "}
+          <a href={`${source}/${current().id}`}>Source</a>
+        </p>
+      </div>
       <Window title={`udone.dev/demo/${current().id}/`} address>
         <iframe
           class="demo-frame"
@@ -33,10 +40,6 @@ export default function DemoFrame() {
           loading="lazy"
         />
       </Window>
-      <p class="demo-caption">
-        {current().note}. <a href={`/demo/${current().id}/`}>Open it</a> ·{" "}
-        <a href={`${source}/${current().id}`}>Source</a>
-      </p>
     </div>
   );
 }
