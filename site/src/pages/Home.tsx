@@ -1,6 +1,7 @@
 import { For } from "solid-js";
 import CodeBlock from "../components/CodeBlock.tsx";
 import StatusNote from "../components/StatusNote.tsx";
+import { worktrees } from "../worktrees.data.ts";
 
 const repo = "https://github.com/foalk-inc/udone";
 
@@ -53,7 +54,20 @@ const importMap = `<script type="importmap">
 }
 </script>`;
 
+function warm(tool: string) {
+  const found = worktrees.single.find((s) => s.cache === "warm" && s.tool === tool);
+  if (!found) throw new Error(`benchmark has no warm ${tool}`);
+  return found.median;
+}
+
+const others = [
+  { tool: "vite+npm", name: "Vite with npm" },
+  { tool: "vite+pnpm", name: "Vite with pnpm" },
+  { tool: "vite+bun", name: "Vite with Bun" },
+] as const;
+
 export default function Home() {
+  const own = warm("udone");
   return (
     <>
       <section class="hero">
@@ -86,6 +100,51 @@ export default function Home() {
             )}
           </For>
         </ul>
+      </section>
+
+      <section class="section" aria-labelledby="numbers">
+        <h2 id="numbers">A new worktree, running</h2>
+        <p>
+          From <code>git worktree add</code> to the first content in a browser, with the package
+          cache filled by another worktree. The same React counter, committed with its lockfile.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Tool</th>
+              <th scope="col">Time</th>
+              <th scope="col">Files added</th>
+              <th scope="col">Disk added</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">udone</th>
+              <td>{(own.totalMs / 1000).toFixed(1)} s</td>
+              <td>{own.files}</td>
+              <td>{own.bytes < 5e4 ? "0 MB" : `${(own.bytes / 1e6).toFixed(1)} MB`}</td>
+            </tr>
+            <For each={others}>
+              {(other) => {
+                const m = warm(other.tool);
+                return (
+                  <tr>
+                    <th scope="row">{other.name}</th>
+                    <td>{(m.totalMs / 1000).toFixed(1)} s</td>
+                    <td>{m.files}</td>
+                    <td>{(m.bytes / 1e6).toFixed(m.bytes < 1e7 ? 1 : 0)} MB</td>
+                  </tr>
+                );
+              }}
+            </For>
+          </tbody>
+        </table>
+        <p>
+          Reference numbers from one Windows machine over the real npm registry; the totals vary
+          by 20% or more from run to run. How it was measured, the cold-cache and ten-at-once
+          results, and how to run it:{" "}
+          <a href="https://docs.udone.dev/benchmarks">Benchmarks</a>.
+        </p>
       </section>
 
       <section class="section" aria-labelledby="demos">

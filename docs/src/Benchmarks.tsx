@@ -1,5 +1,6 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import Worktrees from "./Worktrees.tsx";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
 
 const reproduce = `udone -cdn https://127.0.0.1:8443/npm/ -out dist build
@@ -24,6 +25,10 @@ function network(report: Report): string {
 export default function Benchmarks() {
   return (
     <>
+      <h2>A new git worktree</h2>
+      <Worktrees />
+
+      <h2>Page load of a build</h2>
       <p>
         Time until the page shows its first content, and until its largest paint, for the same
         build of this site with and without the <code>modulepreload</code> links that{" "}
@@ -35,7 +40,7 @@ export default function Benchmarks() {
       <For each={results}>
         {(report) => (
           <section>
-            <h2>{network(report)}</h2>
+            <h3>{network(report)}</h3>
             <table>
               <thead>
                 <tr>
@@ -77,7 +82,7 @@ export default function Benchmarks() {
         )}
       </For>
 
-      <h2>What this is not</h2>
+      <h3>What this is not</h3>
       <ul>
         <li>
           A lab, not your users: {results[0]?.browser}, packages served from the same
@@ -87,7 +92,7 @@ export default function Benchmarks() {
         <li>One app, this site. Another with a deeper or shallower import graph moves the numbers.</li>
       </ul>
 
-      <h2>Run it yourself</h2>
+      <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
         The tool is <code>bench/pageload</code> in the repository, and the numbers above are its{" "}

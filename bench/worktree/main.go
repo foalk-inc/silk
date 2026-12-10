@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -42,6 +43,7 @@ func main() {
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	runs := flag.Int("n", 5, "runs per tool and cache state")
 	many := flag.Int("worktrees", 10, "worktrees made at once, in the last measurement")
+	manyRuns := flag.Int("many-runs", 5, "times to make them")
 	only := flag.String("only", "", "measure just these tools, separated by commas")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
@@ -49,7 +51,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	cfg := config{root: *root, bin: *bin, wasm: *wasm, chrome: *chrome, runs: *runs, many: *many}
+	cfg := config{root: *root, bin: *bin, wasm: *wasm, chrome: *chrome, runs: *runs, many: *many, manyRuns: *manyRuns, add: new(sync.Mutex)}
 	if err := run(context.Background(), cfg, *only, *jsonPath); err != nil {
 		log.Fatal(err)
 	}
@@ -57,7 +59,8 @@ func main() {
 
 type config struct {
 	root, bin, wasm, chrome string
-	runs, many              int
+	runs, many, manyRuns    int
+	add                     *sync.Mutex // orders git worktree add, which cannot run twice at once
 }
 
 // tool is one way to get an app running from a worktree.
@@ -135,6 +138,9 @@ type many struct {
 	TotalMs   float64 `json:"totalMs"`
 	Files     int     `json:"files"`
 	Bytes     int64   `json:"bytes"`
+	Runs      int     `json:"runs"`
+	CV        float64 `json:"totalCV"` // percent
+	MaxMs     float64 `json:"totalMaxMs"`
 	// CacheBytes is what the tool's cache holds, shared by all worktrees.
 	CacheBytes int64 `json:"cacheBytes"`
 }
@@ -193,7 +199,7 @@ func run(ctx context.Context, cfg config, only, jsonPath string) error {
 			warm = append(warm, r)
 		}
 		rep.Single = append(rep.Single, summarize(t.name, "cold", cold), summarize(t.name, "warm", warm))
-		m, err := atOnce(ctx, cfg, b, t, repo, cache, filepath.Join(work, t.name, "many"))
+		m, err := repeatedAtOnce(ctx, cfg, b, t, repo, cache, filepath.Join(work, t.name, "many"))
 		if err != nil {
 			return fmt.Errorf("%s at once: %w", t.name, err)
 		}
@@ -247,7 +253,12 @@ func commitFixture(ctx context.Context, cfg config, t tool, repo string) (string
 func oneWorktree(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, cache, dir string) (result, error) {
 	var r result
 	begin := time.Now()
-	if _, err := output(ctx, repo, "git", "worktree", "add", "-q", "--detach", dir); err != nil {
+	// git does not support worktrees being added at the same time (one reads
+	// the other's half-written files), so they are added one by one for every tool.
+	cfg.add.Lock()
+	_, err := output(ctx, repo, "git", "worktree", "add", "-q", "--detach", dir)
+	cfg.add.Unlock()
+	if err != nil {
 		return r, err
 	}
 	r.Checkout = ms(time.Since(begin))
@@ -293,6 +304,23 @@ func oneWorktree(ctx context.Context, cfg config, b *browser.Browser, t tool, re
 	return r, err
 }
 
+// repeatedAtOnce makes cfg.many worktrees together cfg.manyRuns times, with the
+// cache warm, removing them each time, and reports the median time.
+func repeatedAtOnce(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, cache, base string) (many, error) {
+	var m many
+	var totals []float64
+	for i := range cfg.manyRuns {
+		one, err := atOnce(ctx, cfg, b, t, repo, cache, filepath.Join(base, strconv.Itoa(i)))
+		if err != nil {
+			return m, err
+		}
+		m = one
+		totals = append(totals, one.TotalMs)
+	}
+	m.Runs, m.TotalMs, m.CV, m.MaxMs = len(totals), median(totals), cv(totals), slices.Max(totals)
+	return m, nil
+}
+
 // atOnce makes cfg.many worktrees together, with the cache warm.
 func atOnce(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, cache, base string) (many, error) {
 	m := many{Tool: t.name, Worktrees: cfg.many}
@@ -300,7 +328,7 @@ func atOnce(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, c
 	var g errgroup.Group
 	for i := range cfg.many {
 		g.Go(func() error {
-			_, err := oneWorktree(ctx, cfg, b, t, repo, cache, filepath.Join(base, strconv.Itoa(i)))
+			_, err := oneWorktree(ctx, cfg, b, t, repo, cache, base+"-"+strconv.Itoa(i))
 			return err
 		})
 	}
@@ -310,8 +338,13 @@ func atOnce(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, c
 	m.TotalMs = ms(time.Since(begin))
 	// oneWorktree stops its server but leaves the files.
 	for i := range cfg.many {
-		files, bytes, err := footprint(filepath.Join(base, strconv.Itoa(i)), cache)
+		// git names a worktree after its directory, so these must differ from run to run.
+		dir := base + "-" + strconv.Itoa(i)
+		files, bytes, err := footprint(dir, cache)
 		if err != nil {
+			return m, err
+		}
+		if err := os.RemoveAll(dir); err != nil {
 			return m, err
 		}
 		m.Files += files
@@ -360,34 +393,44 @@ func footprint(dir, cache string) (files int, bytes int64, err error) {
 	return files, bytes, err
 }
 
+// median of v, which it leaves as it is.
+func median(v []float64) float64 {
+	s := slices.Clone(v)
+	slices.Sort(s)
+	return s[len(s)/2]
+}
+
+// cv is the standard deviation of v over its mean, in percent.
+func cv(v []float64) float64 {
+	if len(v) < 2 {
+		return 0
+	}
+	mean := 0.0
+	for _, x := range v {
+		mean += x
+	}
+	mean /= float64(len(v))
+	variance := 0.0
+	for _, x := range v {
+		variance += (x - mean) * (x - mean)
+	}
+	return 100 * math.Sqrt(variance/float64(len(v)-1)) / mean
+}
+
 func summarize(name, cache string, rs []result) summary {
 	col := func(f func(result) float64) float64 {
 		v := make([]float64, len(rs))
 		for i, r := range rs {
 			v[i] = f(r)
 		}
-		slices.Sort(v)
-		return v[len(v)/2]
+		return median(v)
 	}
 	totals := make([]float64, len(rs))
 	for i, r := range rs {
 		totals[i] = r.Total
 	}
-	mean := 0.0
-	for _, x := range totals {
-		mean += x
-	}
-	mean /= float64(len(totals))
-	variance := 0.0
-	for _, x := range totals {
-		variance += (x - mean) * (x - mean)
-	}
-	cv := 0.0
-	if len(totals) > 1 {
-		cv = 100 * math.Sqrt(variance/float64(len(totals)-1)) / mean
-	}
 	return summary{
-		Tool: name, Cache: cache, Runs: len(rs), CV: cv, Max: slices.Max(totals),
+		Tool: name, Cache: cache, Runs: len(rs), CV: cv(totals), Max: slices.Max(totals),
 		Median: result{
 			Checkout: col(func(r result) float64 { return r.Checkout }),
 			Install:  col(func(r result) float64 { return r.Install }),
@@ -409,9 +452,9 @@ func (r report) String() string {
 		fmt.Fprintf(&w, "%-10s %-5s %4d %7.0fms %7.0fms %7.0fms %7.0fms %7.0fms %5.1f%% %8d %6.1f\n",
 			s.Tool, s.Cache, s.Runs, m.Checkout, m.Install, m.Server, m.Page, m.Total, s.CV, m.Files, float64(m.Bytes)/1e6)
 	}
-	fmt.Fprintf(&w, "\n%-10s %9s %9s %8s %8s %9s\n", "at once", "worktrees", "total", "files", "MB", "cache MB")
+	fmt.Fprintf(&w, "\n%-10s %9s %4s %9s %6s %8s %8s %9s\n", "at once", "worktrees", "runs", "total", "cv", "files", "MB", "cache MB")
 	for _, m := range r.AtOnce {
-		fmt.Fprintf(&w, "%-10s %9d %7.0fms %8d %8.1f %9.1f\n", m.Tool, m.Worktrees, m.TotalMs, m.Files, float64(m.Bytes)/1e6, float64(m.CacheBytes)/1e6)
+		fmt.Fprintf(&w, "%-10s %9d %4d %7.0fms %5.1f%% %8d %8.1f %9.1f\n", m.Tool, m.Worktrees, m.Runs, m.TotalMs, m.CV, m.Files, float64(m.Bytes)/1e6, float64(m.CacheBytes)/1e6)
 	}
 	fmt.Fprintf(&w, "\n%s\n", strings.Join(r.Versions, "\n"))
 	return w.String()
