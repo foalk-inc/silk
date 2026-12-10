@@ -124,33 +124,11 @@ code {
 /* ---------- Logo ---------- */
 .logo {
   display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  color: var(--text);
-  font-weight: 800;
-  font-size: 1.2rem;
-  letter-spacing: -0.02em;
 }
 
-.logo:hover {
-  text-decoration: none;
-}
-
-.logo-mark {
-  width: 1.75rem;
-  height: 1.75rem;
-}
-
-.logo-bowl {
-  fill: var(--accent);
-}
-
-.logo-noodles {
-  stroke: var(--accent-soft);
-}
-
-.logo-steam {
-  stroke: var(--text-faint);
+.logo-image {
+  width: auto;
+  height: 2.75rem;
 }
 
 /* ---------- Header and footer ---------- */

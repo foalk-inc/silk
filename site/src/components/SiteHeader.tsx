@@ -6,7 +6,6 @@ export default function SiteHeader() {
       <nav class="site-nav" aria-label="Site">
         <a class="logo" href="/">
           <Logo />
-          udone
         </a>
         <ul class="nav-links">
           <li>
