@@ -33,6 +33,7 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 
 - `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
 - `build`, `tidy` and `dev` find the files a large app imports much faster: an app of 1000 components built in 1.2 s instead of 41 s on Windows.
+- `dev` serves each module of a large app faster, so its first page shows sooner: it no longer looks for an import of a package among the app's files unless an alias or the app's own name could put it there.
 
 ## [v0.3.0] - 2026-12-10
 

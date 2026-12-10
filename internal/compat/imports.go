@@ -181,6 +181,12 @@ var moduleExts = append([]string{".js", ".mjs"}, compiledExts...)
 // is returned as it is.
 func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error) {
 	dir := filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file)))
+	tsconfig, aliases := tsconfig(appDir)
+	// Without aliases and a package.json that names itself, a bare specifier
+	// such as "react" means a package, so esbuild need not look. To find that
+	// nothing of the app is there, it lists every directory from the module's
+	// up, and the dev server asks once for each module the page loads.
+	packages := !aliases && !selfReferencing(appDir, dir)
 	result := api.Build(api.BuildOptions{
 		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: dir, Sourcefile: path.Base(file), Loader: api.LoaderJS},
 		AbsWorkingDir: appDir,
@@ -189,7 +195,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 		Platform: api.PlatformNeutral, Format: api.FormatESModule, Charset: api.CharsetUTF8,
 		MinifyWhitespace: minify, MinifySyntax: minify, MinifyIdentifiers: minify,
 		LogLevel:    api.LogLevelSilent,
-		TsconfigRaw: Tsconfig(appDir),
+		TsconfigRaw: tsconfig,
 		Plugins: []api.Plugin{{Name: "compat", Setup: func(b api.PluginBuild) {
 			resolve := Resolver(b, appDir)
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -197,6 +203,9 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 					return api.OnResolveResult{}, nil
 				}
 				asWritten := api.OnResolveResult{Path: args.Path, External: true}
+				if packages && bare(args.Path) {
+					return asWritten, nil
+				}
 				target, ok := resolve(args)
 				if !ok {
 					return asWritten, nil
@@ -243,6 +252,32 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 		return "", errors.New(result.Errors[0].Text)
 	}
 	return string(result.OutputFiles[0].Contents), nil
+}
+
+// bare reports whether specifier names a package, as it does unless an alias
+// or a package's own name maps it: not a path, a URL, or one of the "imports"
+// of package.json (#name).
+func bare(specifier string) bool {
+	return specifier != "" && !strings.ContainsAny(specifier[:1], "./#") && !strings.Contains(specifier, ":")
+}
+
+// selfReferencing reports whether the package.json nearest dir, up to the app
+// at appDir, has "exports", through which its own name maps to its files.
+func selfReferencing(appDir, dir string) bool {
+	for {
+		content, err := os.ReadFile(filepath.Join(dir, "package.json"))
+		if err == nil {
+			var manifest struct {
+				Exports json.RawMessage `json:"exports"`
+			}
+			// One that does not parse is esbuild's to report.
+			return json.Unmarshal(content, &manifest) != nil || manifest.Exports != nil
+		}
+		if dir == appDir || filepath.Dir(dir) == dir {
+			return false
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // StyleModule is the module that importing the style sheet named name loads:
