@@ -1,6 +1,8 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
 import Build from "./Build.tsx";
+import Hmr from "./Hmr.tsx";
+import Large from "./Large.tsx";
 import Worktrees from "./Worktrees.tsx";
 import { worktrees } from "./worktrees.data.ts";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
@@ -29,8 +31,8 @@ export default function Benchmarks() {
     <>
       <p>
         Measured by the <a href="https://github.com/foalk-inc/udone/blob/main/.github/workflows/bench.yml">Bench workflow</a>{" "}
-        on a GitHub Actions runner ({worktrees.machine}) at commit <code>{worktrees.commit}</code>,
-        on {worktrees.date}. A shared runner is not a quiet machine: read the numbers as reference
+        on a GitHub Actions runner ({worktrees.machine}); each section names the revision it
+        measured. A shared runner is not a quiet machine: read the numbers as reference
         values, and the spreads shown as how much to trust them.
       </p>
 
@@ -39,6 +41,12 @@ export default function Benchmarks() {
 
       <h2>A production build, against Vite</h2>
       <Build />
+
+      <h2>Edits in the dev server, against Vite</h2>
+      <Hmr />
+
+      <h2>Large apps, against Vite</h2>
+      <Large />
 
       <h2>What modulepreload does</h2>
       <p>

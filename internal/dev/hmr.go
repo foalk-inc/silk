@@ -21,6 +21,9 @@ import (
 //go:embed client.js
 var clientJS []byte
 
+//go:embed refresh.js
+var refreshJS string
+
 type message struct {
 	Type    string `json:"type"` // update, css, reload, error
 	ID      string `json:"id,omitempty"`

@@ -5,10 +5,15 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone tidy [flags] [DIR]
-udone upgrade
 udone version`;
 
-const commands = [
+interface Command {
+  readonly name: string;
+  readonly body: string;
+  readonly since?: string;
+}
+
+const commands: readonly Command[] = [
   {
     name: "new DIR",
     body:
@@ -28,6 +33,7 @@ const commands = [
     name: "upgrade",
     body:
       "Replaces udone itself with the latest release, or the one UDONE_VERSION names. The download is checked against the release's SHA256SUMS, and it prints the command that verifies where the binary was built. tidy -u is for your app's packages.",
+    since: "0.3.0",
   },
   {
     name: "version",
@@ -38,7 +44,7 @@ const commands = [
     body:
       "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js (two files that would build to the same .js are an error) and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the app's own, and the packages' with their hashes. A module only an import() reaches is left out. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
-] as const;
+];
 
 const flags = [
   {
@@ -88,6 +94,9 @@ export default function Commands() {
   return (
     <>
       <CodeBlock code={usage} label="Usage" />
+      <div data-since="0.3.0">
+        <CodeBlock code="udone upgrade" label="Usage of upgrade" />
+      </div>
       <p>
         DIR is the app, the current directory by default. Flags come after the command and before
         DIR, as in <code>udone dev -addr :3000 my-app</code>.
@@ -98,10 +107,10 @@ export default function Commands() {
         <For each={commands}>
           {(command) => (
             <>
-              <dt>
+              <dt data-since={command.since}>
                 <code>{command.name}</code>
               </dt>
-              <dd>{command.body}</dd>
+              <dd data-since={command.since}>{command.body}</dd>
             </>
           )}
         </For>

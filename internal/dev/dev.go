@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,7 @@ type server struct {
 	app     fs.FS
 	imports *mapping
 	clients *hub
+	refresh bool // the react-refresh plugin is on
 	log     *slog.Logger
 }
 
@@ -97,6 +99,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	s := &server{
 		c: o.Compiler, styles: o.Styles, app: appRoot.FS(), imports: imports,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
+		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
@@ -201,7 +204,8 @@ func localHost(host string) bool {
 	return err == nil
 }
 
-// page is index.html with the import map and the HMR client.
+// page is index.html with the import map and the HMR client, and with the
+// react-refresh plugin the script that readies React Fast Refresh.
 func (s *server) page(prefix string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		page, err := fs.ReadFile(s.app, "index.html")
@@ -216,7 +220,11 @@ func (s *server) page(prefix string) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		tag := head + `<script type="module" src="/@udone/client"></script>`
+		tag := head
+		if s.refresh {
+			tag += "<script>" + refreshJS + "</script>"
+		}
+		tag += `<script type="module" src="/@udone/client"></script>`
 		_, _ = io.WriteString(w, strings.Replace(string(page), "<!-- importmap -->", tag, 1)) // not actionable: the page has gone
 	}
 }

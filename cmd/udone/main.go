@@ -23,11 +23,13 @@
 // ("udone": {"plugins": ["commonjs"]}): a loader then runs their files in the
 // browser as published. With the preact-compat plugin, code written for React
 // runs on Preact instead: react and react-dom resolve to preact/compat, and no
-// CommonJS is involved.
+// CommonJS is involved. With the react-refresh plugin, an edit of a React
+// component keeps the page's state, as React Fast Refresh does.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs tidy and a dev restart.
-// Only Solid has HMR; for React and Preact, an edit reloads the page.
+// Solid has HMR, and React with the react-refresh plugin; otherwise, and for
+// Preact, an edit reloads the page.
 package main
 
 import (
@@ -454,9 +456,14 @@ type compiler interface {
 // compilerFor picks the TSX compiler for the framework that m declares, for
 // production or development. With none, TSX is only stripped of its types.
 // With the preact-compat plugin the framework is Preact, even if m declares
-// react too for packages that ask for it.
+// react too for packages that ask for it. With the react-refresh plugin it is
+// React, even before tidy has declared react, and the development compiler
+// registers components for Fast Refresh.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
 	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
+		if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+			return nil, fmt.Errorf("the %s plugin is for React, not Preact with %s", importmap.ReactRefreshPlugin, importmap.PreactCompatPlugin)
+		}
 		if !m.Declares("preact") {
 			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
 		}
@@ -464,6 +471,14 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
 		}
 		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+	}
+	if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+		for _, other := range []string{"preact", "solid-js"} {
+			if m.Declares(other) {
+				return nil, fmt.Errorf("the %s plugin is for React; package.json declares %s", importmap.ReactRefreshPlugin, other)
+			}
+		}
+		return jsx.Compiler{ImportSource: "react", Production: production, Refresh: !production}, nil
 	}
 	var solid compiler = h
 	if production {

@@ -151,7 +151,11 @@ func run(ctx context.Context, cfg config) (report, error) {
 		rep.Builds = append(rep.Builds, build{Tool: t.name, Runs: len(times), MedianMs: st.Median, CV: st.CV, Files: files, Bytes: bytes})
 	}
 
-	b, err := browser.Launch(ctx, cfg.chrome)
+	cert, trust, err := lab.Certificate()
+	if err != nil {
+		return rep, err
+	}
+	b, err := browser.Launch(ctx, cfg.chrome, trust)
 	if err != nil {
 		return rep, err
 	}
@@ -165,10 +169,11 @@ func run(ctx context.Context, cfg config) (report, error) {
 		{RTT: 100, Mbps: 20},
 		{RTT: 100, Mbps: 20, HTTP1: true},
 		{RTT: 0, Mbps: 0},
+		{RTT: 50, Mbps: 20, Repeat: true},
 	}
 	for _, n := range networks {
 		// The protocol is the server's, so each network has its own.
-		srv, err := lab.Serve(site, trees[0], cfg.port, n.HTTP1)
+		srv, err := lab.Serve(site, trees[0], cfg.port, n.HTTP1, cert)
 		if err != nil {
 			return rep, err
 		}
