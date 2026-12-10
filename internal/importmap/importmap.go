@@ -21,7 +21,6 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
 )
@@ -36,14 +35,26 @@ type Record struct {
 	Lock      string            `json:"lock"` // LockID of the js.lock it was made from
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
-	// CommonJS lists, sorted, the specifiers in Imports whose file is
-	// CommonJS. A browser cannot load those files, so these specifiers load
-	// the ES modules that cjs.Convert makes from them instead.
-	CommonJS []string `json:"commonjs,omitempty"`
-	// Process reports whether a package file the browser loads reads
-	// process.env, which bundlers replace and browsers do not have.
+	// Process reports whether a package file the browser loads as a module
+	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
+	// Plugins are the plugins of package.json the record was made with.
+	Plugins []string `json:"plugins,omitempty"`
+
+	// With the commonjs plugin: CommonJS lists, sorted, the specifiers in
+	// Imports whose file is CommonJS. A browser cannot load those as modules,
+	// so they load through the loader, which runs the files as published.
+	CommonJS []string `json:"commonjs,omitempty"`
+	// Requires tells the loader, for every CommonJS file, which file each
+	// require in it loads. A file not in Requires is an ES module.
+	Requires map[string]map[string]string `json:"requires,omitempty"`
+	// Exports names what the CommonJS file of each specifier in CommonJS
+	// exports, found statically, so that ES modules can import them by name.
+	Exports map[string][]string `json:"exports,omitempty"`
 }
+
+// CommonJSPlugin is the plugin that lets packages be CommonJS.
+const CommonJSPlugin = "commonjs"
 
 // LockID names a js.lock content: the package tree in the cache and the
 // record both refer to it.
@@ -84,15 +95,16 @@ func Write(name string, r *Record) (bool, error) {
 const processShim = `<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`
 
 // Head is what index.html gets in place of <!-- importmap -->: the import map
-// with every package file below prefix and every converted CommonJS module
-// below converted, and the process shim if a package needs it.
-func (r *Record) Head(prefix, converted string) (string, error) {
+// with every package file below prefix and the process shim if a package needs
+// it. The CommonJS specifiers point at their Wrapper below udone, which is
+// where the page finds udone's own files.
+func (r *Record) Head(prefix, udone string) (string, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
 	}
 	for _, specifier := range r.CommonJS {
-		imports[specifier] = converted + cjs.File(specifier)
+		imports[specifier] = udone + WrapperPath(specifier)
 	}
 	for file, hash := range r.Integrity {
 		integrity[prefix+file] = hash
@@ -113,10 +125,9 @@ func (r *Record) Head(prefix, converted string) (string, error) {
 // Every package file gets a hash, taken from the unpacked tree in pkgDir.
 // The result's Lock is left for the caller to set.
 //
-// CommonJS files get no hash and their imports are not followed, since the
-// browser never loads them: the specifiers that reach them are listed in
-// CommonJS instead.
-func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package) (*Record, error) {
+// A CommonJS package is an error unless plugins has CommonJSPlugin. With it,
+// the record also holds what the loader needs to run the CommonJS files.
+func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
 		AbsWorkingDir: pkgDir,
@@ -135,6 +146,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		Inputs map[string]struct {
 			Imports []struct {
 				Path     string `json:"path"`
+				Kind     string `json:"kind"`
 				Original string `json:"original"`
 				External bool   `json:"external"`
 			} `json:"imports"`
@@ -152,28 +164,56 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		}
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
-	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}}
+	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}, Plugins: plugins}
+	commonJS := slices.Contains(plugins, CommonJSPlugin)
 	// Only package files count: esbuild may call an app module CommonJS too.
 	isCommonJS := func(file string) bool {
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
 	}
-	commonJS := map[string]bool{}
+	hash := func(file string) (name string, body []byte, err error) {
+		if name, err = versioned(file); err != nil {
+			return "", nil, err
+		}
+		if body, err = os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(file))); err != nil {
+			return "", nil, err
+		}
+		sum := sha512.Sum384(body)
+		made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
+		return name, body, nil
+	}
+	entries := map[string]bool{} // the CommonJS files that specifiers load
 	for file, input := range meta.Inputs {
 		if isCommonJS(file) {
+			if !commonJS {
+				continue // the import that reaches it fails below
+			}
+			name, _, err := hash(file)
+			if err != nil {
+				return nil, err
+			}
+			requires := map[string]string{}
+			for _, imp := range input.Imports {
+				// An optional require that does not resolve throws in the
+				// browser too, where the package catches it.
+				if imp.Kind != "require-call" || imp.External {
+					continue
+				}
+				if requires[imp.Original], err = versioned(imp.Path); err != nil {
+					return nil, err
+				}
+			}
+			if made.Requires == nil {
+				made.Requires = map[string]map[string]string{}
+			}
+			made.Requires[name] = requires
 			continue
 		}
 		inPackage := filepath.IsLocal(file) // app files are outside pkgDir
 		if inPackage {
-			name, err := versioned(file)
+			_, body, err := hash(file)
 			if err != nil {
 				return nil, err
 			}
-			body, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(file)))
-			if err != nil {
-				return nil, err
-			}
-			sum := sha512.Sum384(body)
-			made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
 			made.Process = made.Process || bytes.Contains(body, []byte("process.env"))
 		}
 		for _, imp := range input.Imports {
@@ -200,16 +240,22 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 					return nil, fmt.Errorf("%s imports %q, which a browser cannot load as written", file, imp.Original)
 				}
 				if isCommonJS(imp.Path) {
-					return nil, fmt.Errorf("%s imports %q, which is CommonJS", file, imp.Original)
+					return nil, fmt.Errorf("%s imports %q, which is CommonJS: only a bare import can load it, through the %s plugin", file, imp.Original, CommonJSPlugin)
 				}
 				continue
-			}
-			if isCommonJS(imp.Path) {
-				commonJS[imp.Original] = true
 			}
 			target, err := versioned(imp.Path)
 			if err != nil {
 				return nil, err
+			}
+			if isCommonJS(imp.Path) {
+				if !commonJS {
+					return nil, fmt.Errorf("%s imports %q, which is CommonJS; add %q to udone.plugins in package.json to load it", file, imp.Original, CommonJSPlugin)
+				}
+				if !slices.Contains(made.CommonJS, imp.Original) {
+					made.CommonJS = append(made.CommonJS, imp.Original)
+				}
+				entries[target] = true
 			}
 			if old, ok := made.Imports[imp.Original]; ok && old != target {
 				return nil, fmt.Errorf("%q resolves to both %s and %s", imp.Original, old, target)
@@ -217,10 +263,17 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 			made.Imports[imp.Original] = target
 		}
 	}
-	for specifier := range commonJS {
-		made.CommonJS = append(made.CommonJS, specifier)
-	}
 	slices.Sort(made.CommonJS)
+	for file := range entries {
+		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
+		if err != nil {
+			return nil, err
+		}
+		if made.Exports == nil {
+			made.Exports = map[string][]string{}
+		}
+		made.Exports[file] = names
+	}
 	return made, nil
 }
 
