@@ -5,11 +5,12 @@ package jsx
 import (
 	"context"
 	"errors"
+	"path"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// Compiler compiles TSX to browser JavaScript.
+// Compiler compiles TSX, TS and JSX to browser JavaScript.
 type Compiler struct {
 	// ImportSource is the package whose jsx-runtime the automatic JSX
 	// transform imports, such as "react" or "preact". Empty keeps esbuild's
@@ -21,13 +22,14 @@ type Compiler struct {
 	Production bool
 }
 
-// Compile compiles source, named name in messages.
+// Compile compiles source, named name in messages. The extension of name
+// says which language it is: .ts has no JSX and .jsx no types.
 func (c Compiler) Compile(ctx context.Context, name string, source []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	options := api.TransformOptions{
-		Loader: api.LoaderTSX, Format: api.FormatDefault, Sourcefile: name,
+		Loader: loader(name), Format: api.FormatDefault, Sourcefile: name,
 		MinifyWhitespace: c.Production, MinifyIdentifiers: c.Production, MinifySyntax: c.Production,
 	}
 	if c.ImportSource != "" {
@@ -40,4 +42,14 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 		return "", errors.New(result.Errors[0].Text)
 	}
 	return string(result.Code), nil
+}
+
+func loader(name string) api.Loader {
+	switch path.Ext(name) {
+	case ".ts":
+		return api.LoaderTS
+	case ".jsx":
+		return api.LoaderJSX
+	}
+	return api.LoaderTSX
 }

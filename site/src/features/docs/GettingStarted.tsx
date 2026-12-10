@@ -1,5 +1,5 @@
-import CodeBlock from "../../components/CodeBlock";
-import StatusNote from "../../components/StatusNote";
+import CodeBlock from "../../components/CodeBlock.tsx";
+import StatusNote from "../../components/StatusNote.tsx";
 
 const build = `git clone https://github.com/foalk-inc/udone.git
 cd udone
@@ -75,7 +75,9 @@ export default function GettingStarted() {
       <h2>What an app looks like</h2>
       <CodeBlock code={app} label="Directory layout" />
       <p>
-        <code>src/main.tsx</code> is the entry point. In <code>index.html</code>, refer to your
+        The entry point is the module <code>index.html</code> loads, here{" "}
+        <code>src/main.tsx</code>; it may be <code>.ts</code>, <code>.jsx</code> or <code>.js</code>
+        too. In <code>index.html</code>, refer to your
         files from the app root, as in <code>/src/main.tsx</code>; <code>build</code> makes these
         URLs relative.
       </p>

@@ -18,6 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// mainPage loads src/main.tsx, the entry the walks start from.
+const mainPage = `<script type="module" src="/src/main.tsx"></script>`
+
 func TestRecord_Head(t *testing.T) {
 	made := importmap.Map{
 		Imports: map[string]string{
@@ -86,11 +89,39 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { x } from "bare"; console.log(x);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { x } from "bare"; console.log(x);`})
 
 	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
 	assert.ErrorContains(t, err, "cannot load as written")
+}
+
+func TestMake_Entry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const hello = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
+	tests := map[string]string{
+		"src/main.ts":  `import { hello } from "greet"; const n: number = hello; console.log(n);`,
+		"src/main.jsx": `import { hello } from "greet"; console.log(hello);`,
+		"src/main.js":  `import { hello } from "greet"; console.log(hello);`,
+	}
+	for file, source := range tests {
+		t.Run(file, func(t *testing.T) {
+			page := `<script type="module" src="/` + file + `"></script>`
+			app := apptest.App(t, map[string]string{"index.html": page, file: source})
+
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
+
+			require.NoError(t, err)
+			assert.Equal(t, "greet@1.0.0/index.js", made.Production.Imports["greet"])
+		})
+	}
 }
 
 func TestMake_Unresolved(t *testing.T) {
@@ -105,7 +136,7 @@ func TestMake_Unresolved(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	// The root of kit is not exported. esbuild only warns about an import()
 	// that handles its own failure, but the browser would fail all the same.
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import("kit").then(console.log, console.error);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import("kit").then(console.log, console.error);`})
 
 	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
@@ -122,7 +153,7 @@ func TestMake_OptionalImportInPackage(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { load } from "lib"; load();`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { load } from "lib"; load();`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
@@ -149,7 +180,7 @@ func TestMake_Process(t *testing.T) {
 			cache := t.TempDir()
 			tree := filepath.Join(cache, "tree")
 			require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-			app := apptest.App(t, map[string]string{"src/main.tsx": `import { dev } from "lib"; console.log(dev);`})
+			app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { dev } from "lib"; console.log(dev);`})
 
 			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
@@ -175,7 +206,7 @@ func TestMake_CommonJS(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { hello } from "greet"; console.log(hello);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { hello } from "greet"; console.log(hello);`})
 
 	t.Run("without the plugin", func(t *testing.T) {
 		_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, nil)
@@ -227,7 +258,7 @@ func TestMake_PreactCompat(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { createRoot } from "react-dom/client"; import { jsx } from "react/jsx-runtime"; import { use } from "store"; console.log(createRoot, jsx, use);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { createRoot } from "react-dom/client"; import { jsx } from "react/jsx-runtime"; import { use } from "store"; console.log(createRoot, jsx, use);`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.PreactCompatPlugin})
 
@@ -327,7 +358,7 @@ func TestMake_Production(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { mode } from "dual"; console.log(mode);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "dual"; console.log(mode);`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
@@ -355,7 +386,7 @@ func TestMake_CompilesForEachBuild(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `export {};`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `export {};`})
 	development := fakeCompiler{code: `import "tool/dev-runtime";`}
 	production := fakeCompiler{code: `import "tool/runtime";`}
 
@@ -396,7 +427,7 @@ func TestMake_CommonJSProduction(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { mode } from "picky"; console.log(mode);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "picky"; console.log(mode);`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, []string{importmap.CommonJSPlugin})
 
@@ -414,4 +445,61 @@ func TestMap_Head_ProcessEnv(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)
+}
+
+func TestMake_Preload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	eager, _ := npmtest.Package(t, "eager", "1.0.0", map[string]string{
+		"package.json": `{"name":"eager","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `import "./inner.js"; export const a = 1;`,
+		"inner.js":     `export const b = 1;`,
+		"unused.js":    `export const c = 1;`,
+	})
+	lazy, _ := npmtest.Package(t, "lazy", "1.0.0", map[string]string{
+		"package.json": `{"name":"lazy","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `import "./deep.js"; export const l = 1;`,
+		"deep.js":      `export const d = 1;`,
+	})
+	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
+		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.x = 1;`,
+	})
+	packages := []npm.Package{eager, lazy, old}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
+	app := apptest.App(t, map[string]string{
+		"index.html":   mainPage,
+		"src/main.tsx": `import "eager"; import "old"; import("lazy");`,
+	})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.CommonJSPlugin})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"eager@1.0.0/index.js", "eager@1.0.0/inner.js"}, made.Production.Preload,
+		"the files static imports reach, not what only an import() or nobody reaches, and not CommonJS")
+	assert.Empty(t, made.Preload, "only build declares preloads, so the development map has none")
+	assert.Contains(t, made.Production.Integrity, "lazy@1.0.0/deep.js", "the page may still load it, so it has its hash")
+}
+
+func TestWalkApp_Static(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"index.html":      mainPage,
+		"src/main.tsx":    `import "./a.ts"; import "./plain.js"; import "pkg"; import("./Lazy.tsx");`,
+		"src/a.ts":        `import "./deep/b.jsx"; export const a = 1;`,
+		"src/deep/b.jsx":  `export const b = 1;`,
+		"src/plain.js":    `export const plain = 1;`,
+		"src/Lazy.tsx":    `import "./onlyLazy.ts"; export const lazy = 1;`,
+		"src/onlyLazy.ts": `export const x = 1;`,
+	})
+	entries, err := importmap.Entries(app)
+	require.NoError(t, err)
+
+	walked, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), app, entries)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/a.ts", "src/deep/b.jsx", "src/plain.js"}, walked.Static,
+		"static imports only, below the entry, as written in the app")
+	assert.Equal(t, map[string]bool{"pkg": true}, walked.Imports)
 }

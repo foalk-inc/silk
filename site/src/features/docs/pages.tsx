@@ -1,9 +1,9 @@
 import type { Component } from "solid-js";
-import GettingStarted from "./GettingStarted";
-import Commands from "./Commands";
-import PackageManagement from "./PackageManagement";
-import DevServer from "./DevServer";
-import Decisions from "./Decisions";
+import GettingStarted from "./GettingStarted.tsx";
+import Commands from "./Commands.tsx";
+import PackageManagement from "./PackageManagement.tsx";
+import DevServer from "./DevServer.tsx";
+import Decisions from "./Decisions.tsx";
 
 export interface DocsPage {
   readonly slug: string;

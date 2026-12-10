@@ -1,0 +1,54 @@
+package importmap
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// compiledExts are the extensions of app files that are compiled. A plain .js
+// is served and built as it is. Every import names its file with the
+// extension, so these are never guessed.
+var compiledExts = []string{".tsx", ".ts", ".jsx"}
+
+// compiledFilter matches the files that are compiled, as an esbuild filter.
+var compiledFilter = `\.(` + strings.ReplaceAll(strings.Join(compiledExts, "|"), ".", "") + `)$`
+
+// Compiled reports whether a file with this extension is compiled, and so is
+// built as a .js file.
+func Compiled(ext string) bool { return slices.Contains(compiledExts, ext) }
+
+var (
+	scriptTag = regexp.MustCompile(`<script\b[^>]*>`)
+	moduleTag = regexp.MustCompile(`\btype="module"`)
+	srcAttr   = regexp.MustCompile(`\bsrc="/([^"/][^"]*)"`)
+)
+
+// Entries lists the modules index.html loads itself: the root-relative src of
+// its module scripts. The app's imports are followed from them.
+func Entries(appDir string) ([]string, error) {
+	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	for _, tag := range scriptTag.FindAllString(string(page), -1) {
+		src := srcAttr.FindStringSubmatch(tag)
+		if src == nil || !moduleTag.MatchString(tag) {
+			continue
+		}
+		if !filepath.IsLocal(src[1]) || path.Ext(src[1]) == "" {
+			return nil, fmt.Errorf("index.html loads %q, which is not a file of the app", "/"+src[1])
+		}
+		entries = append(entries, filepath.Join(appDir, filepath.FromSlash(src[1])))
+	}
+	if len(entries) == 0 {
+		return nil, errors.New(`index.html has no <script type="module" src="/...">`)
+	}
+	return entries, nil
+}

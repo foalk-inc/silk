@@ -56,7 +56,7 @@ On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the 
 
 The framework is the one `package.json` declares; declaring more than one is an error.
 
-| Declared | TSX compiled by | HMR |
+| Declared | TSX and JSX compiled by | HMR |
 |---|---|---|
 | `solid-js` | the official Solid compiler (WASM) | yes, keeping component state |
 | `react` | esbuild, automatic JSX runtime | no: an edit reloads the page |
@@ -65,7 +65,7 @@ The framework is the one `package.json` declares; declaring more than one is an 
 
 React is published as CommonJS only, which a browser cannot load. udone lists such packages under `commonjs` in `js.importmap.json` and converts them to ES modules on your machine with esbuild (all in one go, so React is loaded once), much like Vite's dependency pre-bundling. Their exports are found statically, the way Node's cjs-module-lexer does, so no JavaScript runs. `dev` serves the converted modules locally, from `<cache-dir>/esm` or, without `-cache`, from a temporary directory; `build` writes them to `dist/@udone/esm`. They never load from the CDN, so these packages are downloaded even without `-cache`. ES module packages, Preact and Solid included, are still served as published, from the CDN or the cache.
 
-`build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `install` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. Run `install` again after updating udone if `build` says the record does not cover an import.
+`build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `install` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `install` records those package files under `preload`. Run `install` again after updating udone if `build` says the record does not cover an import.
 
 ## Testing
 

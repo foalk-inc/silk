@@ -24,6 +24,10 @@ func TestServer_Change(t *testing.T) {
 		"component is swapped":              {file: "src/A.tsx", content: `export default function A() { return <p>a</p>; }`, want: "update"},
 		"module without components reloads": {file: "src/a.tsx", content: `export const a = 1;`, want: "reload"},
 		"syntax error is shown":             {file: "src/A.tsx", content: `export default function A() { return <p></q>; }`, want: "error"},
+		"jsx component is swapped":          {file: "src/A.jsx", content: `export default function A() { return <p>a</p>; }`, want: "update"},
+		"ts module reloads":                 {file: "src/a.ts", content: `export const a: number = 1;`, want: "reload"},
+		"ts syntax error is shown":          {file: "src/a.ts", content: `export const a: = 1;`, want: "error"},
+		"plain js reloads":                  {file: "src/a.js", content: `export const a = 1;`, want: "reload"},
 		"style sheet is swapped":            {file: "src/a.css", content: `p { color: red }`, want: "css"},
 	}
 	for name, tt := range tests {

@@ -85,12 +85,16 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	wanted, err := importmap.AppImports(ctx, m.c, m.appDir, []string{filepath.Join(m.appDir, "src", "main.tsx")})
+	entries, err := importmap.Entries(m.appDir)
+	if err != nil {
+		return false, err
+	}
+	app, err := importmap.WalkApp(ctx, m.c, m.appDir, entries)
 	if err != nil {
 		return false, err
 	}
 	var missing []string
-	for specifier := range wanted {
+	for specifier := range app.Imports {
 		if _, ok := m.made.Imports[specifier]; !ok {
 			if name := importmap.PackageName(specifier); !m.declared.Declares(name) && !importmap.Provided(m.declared.Udone.Plugins, specifier) {
 				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, name)

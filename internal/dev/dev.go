@@ -167,14 +167,15 @@ func (s *server) page(prefix string) http.HandlerFunc {
 	}
 }
 
-// source serves files below src, compiling TSX.
+// source serves files below src, compiling TSX, TS and JSX.
 func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		name += ".tsx"
+		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
+		return
 	}
-	if path.Ext(name) != ".tsx" {
+	if !importmap.Compiled(path.Ext(name)) {
 		http.ServeFileFS(w, r, s.app, name)
 		return
 	}
