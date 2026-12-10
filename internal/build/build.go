@@ -17,6 +17,7 @@ import (
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 // udone is where the output holds udone's own files, relative to it.
@@ -24,6 +25,10 @@ const udone = "@udone"
 
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
+}
+
+type styleCompiler interface {
+	Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 }
 
 // Build writes the app as static files into outDir, for any static host and
@@ -35,7 +40,9 @@ type compiler interface {
 //
 // c must compile for production, and CSS under src is minified here.
 // Packages are served as published, so their files are not minified.
-func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, plugins []string) error {
+// styles compiles the style sheets that import Tailwind; it is nil without
+// the tailwind plugin.
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) error {
 	made, app, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
 		return err
@@ -48,7 +55,7 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, 
 		return err
 	}
 	head += preloads(cdn, app.Static, &made.Production)
-	if err := copyApp(ctx, c, appDir, outDir, head, made); err != nil {
+	if err := copyApp(ctx, c, styles, appDir, outDir, head, made); err != nil {
 		return err
 	}
 	return writeModules(outDir, cdn, &made.Production)
@@ -129,7 +136,7 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
 // import map into index.html.
-func copyApp(ctx context.Context, c compiler, appDir, outDir, head string, made *importmap.Record) error {
+func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, head string, made *importmap.Record) error {
 	written := map[string]string{} // output file -> the app file it came from
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -156,6 +163,13 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, head string, made 
 		switch {
 		case rel == "index.html":
 			content = []byte(builtPage(string(content), head))
+		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") && tailwind.Uses(content):
+			if styles == nil {
+				return tailwind.NotEnabled(filepath.ToSlash(rel))
+			}
+			if content, err = styles.Compile(ctx, filepath.ToSlash(rel), true); err != nil {
+				return err
+			}
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			minified := api.Transform(string(content), api.TransformOptions{
 				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
@@ -191,15 +205,15 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, head string, made 
 func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, *importmap.App, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, errors.New("js.importmap.json is missing; run install")
+		return nil, nil, errors.New("js.importmap.json is missing; run udone tidy")
 	} else if err != nil {
 		return nil, nil, err
 	}
 	if made.Lock != lockID {
-		return nil, nil, errors.New("js.importmap.json was made from another js.lock; run install")
+		return nil, nil, errors.New("js.importmap.json was made from another js.lock; run udone tidy")
 	}
 	if !slices.Equal(made.Plugins, plugins) {
-		return nil, nil, errors.New("js.importmap.json was made with other plugins; run install")
+		return nil, nil, errors.New("js.importmap.json was made with other plugins; run udone tidy")
 	}
 	entries, err := importmap.Entries(appDir)
 	if err != nil {
@@ -218,7 +232,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 	missing = append(missing, made.Production.Stale(app)...)
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))
+		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
 	}
 	return &made, app, nil
 }

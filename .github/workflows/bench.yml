@@ -105,6 +105,9 @@ jobs:
           EDITS: ${{ inputs.runs && '30' || '2' }}
         run: |
           go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -n "$EDITS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr.json"
+      - name: Footprint of each tool
+        run: |
+          go run ./bench/footprint -udone "$RUNNER_TEMP/udone" -wasm "$WASM"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/footprint.json"
       - name: Page load of a build
         env:
           PAGE_RUNS: ${{ inputs.runs && '40' || '2' }}
@@ -114,7 +117,7 @@ jobs:
           "$RUNNER_TEMP/udone" tidy -wasm "$WASM" -cache "$cache" site
           "$RUNNER_TEMP/udone" build -wasm "$WASM" -cache "$cache" -cdn https://127.0.0.1:8443/npm/ -out "$RUNNER_TEMP/dist" site
           tree=$(ls -d "$cache"/trees/* | head -1)
-          for args in "-rtt 20" "-rtt 50" "-rtt 100" "-rtt 100 -http1" "-rtt 0 -mbps 0"; do
+          for args in "-rtt 20" "-rtt 50" "-rtt 100" "-rtt 100 -http1" "-rtt 0 -mbps 0" "-rtt 50 -repeat"; do
             name=$(echo "$args" | tr -c 'a-z0-9' '-')
             # shellcheck disable=SC2086 # the arguments are words on purpose
             go run ./bench/pageload -dist "$RUNNER_TEMP/dist" -tree "$tree" -n "$PAGE_RUNS" \

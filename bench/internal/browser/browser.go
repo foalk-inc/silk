@@ -54,16 +54,16 @@ type Browser struct {
 	waiting map[int64]chan json.RawMessage
 }
 
-// Launch starts the browser at the path chrome.
-func Launch(ctx context.Context, chrome string) (*Browser, error) {
+// Launch starts the browser at the path chrome, with flags added to its own.
+func Launch(ctx context.Context, chrome string, flags ...string) (*Browser, error) {
 	dir, err := os.MkdirTemp("", "udone-chrome-*")
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(chrome, "--headless=new", "--remote-debugging-port=0", "--user-data-dir="+dir,
-		"--ignore-certificate-errors", // the throwaway certificate; this profile is used for nothing else
+	args := append([]string{"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + dir,
 		"--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-		"--disable-component-update", "--disable-sync", "--mute-audio", "--window-size=1280,800", "about:blank")
+		"--disable-component-update", "--disable-sync", "--mute-audio", "--window-size=1280,800"}, flags...)
+	cmd := exec.Command(chrome, append(args, "about:blank")...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, err
@@ -330,6 +330,17 @@ func (p *Page) Wait(ctx context.Context, cond string) error {
 
 // Load loads url in a new context with an empty cache, and waits for content in #root.
 func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, error) {
+	return b.load(ctx, url, n, false)
+}
+
+// Revisit loads url in a new context once, leaves it, and loads it again,
+// as a returning visitor would: the second load, which it measures, has the
+// cache the first one filled, kept as the server's headers allow.
+func (b *Browser) Revisit(ctx context.Context, url string, n Network) (Sample, error) {
+	return b.load(ctx, url, n, true)
+}
+
+func (b *Browser) load(ctx context.Context, url string, n Network, revisit bool) (Sample, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	p, err := b.newPage(ctx)
@@ -343,7 +354,7 @@ func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, erro
 	}{
 		{"Page.enable", nil},
 		{"Network.enable", nil},
-		{"Network.setCacheDisabled", map[string]any{"cacheDisabled": true}},
+		{"Network.setCacheDisabled", map[string]any{"cacheDisabled": !revisit}},
 		{"Network.emulateNetworkConditions", map[string]any{
 			"offline": false, "latency": n.Latency, "downloadThroughput": n.BytesPerSecond, "uploadThroughput": n.BytesPerSecond,
 		}},
@@ -354,9 +365,23 @@ func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, erro
 			return Sample{}, err
 		}
 	}
-	err = p.Wait(ctx, `document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0`)
-	if err != nil {
+	const loaded = `document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0`
+	if err := p.Wait(ctx, loaded); err != nil {
 		return Sample{}, fmt.Errorf("%s never showed content: %w", url, err)
+	}
+	if revisit {
+		// Away and back: a new document, so the timings are the second load's.
+		for _, step := range []struct{ url, cond string }{
+			{"about:blank", `location.href === 'about:blank'`},
+			{url, loaded},
+		} {
+			if err := b.call(ctx, p.session, "Page.navigate", map[string]any{"url": step.url}, nil); err != nil {
+				return Sample{}, err
+			}
+			if err := p.Wait(ctx, step.cond); err != nil {
+				return Sample{}, fmt.Errorf("%s never showed content again: %w", url, err)
+			}
+		}
 	}
 	// The largest paint may still come; the last requests too.
 	time.Sleep(500 * time.Millisecond)

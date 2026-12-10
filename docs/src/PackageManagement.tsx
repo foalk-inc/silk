@@ -88,7 +88,7 @@ export default function PackageManagement() {
           imports and drops what it no longer does.
         </li>
         <li>
-          <code>update</code> resolves everything again. It is the only way versions go up.
+          <code>tidy -u</code> resolves everything again. It is the only way versions go up.
         </li>
         <li>
           Versions published less than <code>-min-age</code>{" "}

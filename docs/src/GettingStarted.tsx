@@ -37,9 +37,9 @@ export default function GettingStarted() {
         The installer downloads the binary for your system from the{" "}
         <a href="https://github.com/foalk-inc/udone/releases">GitHub release</a>, checks it against
         the release's <code>SHA256SUMS</code>, and puts it in{" "}
-        <code>~/.udone/bin</code>, adding that to your <code>PATH</code>. With <code>gh</code>{" "}
-        installed it also verifies where the binary was built. Set <code>UDONE_VERSION</code>{" "}
-        to install a given version, such as <code>0.1.0</code>.
+        <code>~/.udone/bin</code>, adding that to your <code>PATH</code>. Set{" "}
+        <code>UDONE_VERSION</code> to install a given version, such as <code>0.1.0</code>. The
+        installer ends by printing the command that checks where the binary was built.
       </p>
       <p>
         udone is one binary with the Solid compiler built in. Apps need nothing else: no Node.js, no
@@ -71,8 +71,12 @@ export default function GettingStarted() {
         and a small loader runs React's files in the browser as they are published, checked against
         their hashes; nothing is converted. Or turn on <code>preact-compat</code>{" "}
         instead, and code written for React runs on Preact. See{" "}
-        <a href="/plugins">Plugins</a>. For React and Preact an edit reloads the page: there is no
-        Fast Refresh yet.
+        <a href="/plugins">Plugins</a>. For Preact, and for React by default, an edit reloads the
+        page.
+      </p>
+      <p data-since="0.4.0">
+        Turn on the <code>react-refresh</code>{" "}
+        plugin too, and an edit to a React component keeps the page's state.
       </p>
 
       <h2>What an app looks like</h2>

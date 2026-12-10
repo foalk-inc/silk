@@ -50,6 +50,16 @@ const handled: readonly Handled[] = [
     name: "React code on Preact (preact-compat plugin)",
     body: "react and react-dom resolve to preact/compat.",
   },
+  {
+    name: "React Fast Refresh (react-refresh plugin)",
+    body: "Components keep their state across edits in dev; react-refresh's runtime loads in the page like any package.",
+    since: "0.4.0",
+  },
+  {
+    name: "Tailwind CSS (tailwind plugin)",
+    body: "Tailwind's own executable compiles your style sheets, checked against a recorded hash.",
+    since: "0.4.0",
+  },
 ];
 
 interface NotHandled {

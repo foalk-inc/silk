@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -153,6 +155,37 @@ func TestServe(t *testing.T) {
 		assert.NoError(t, err)
 	case <-ctx.Done():
 		t.Fatal("Serve did not return")
+	}
+}
+
+func TestServer_Page_Refresh(t *testing.T) {
+	tests := map[string]struct {
+		refresh bool
+		want    bool
+	}{
+		"with the react-refresh plugin": {refresh: true, want: true},
+		"without it":                    {refresh: false, want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s := &server{
+				app:     fstest.MapFS{"index.html": {Data: []byte(`<head><!-- importmap --></head>`)}},
+				imports: &mapping{}, refresh: tt.refresh,
+			}
+			w := httptest.NewRecorder()
+
+			s.page("/@udone/npm/")(w, httptest.NewRequest(http.MethodGet, "/", nil))
+
+			body := w.Body.String()
+			hook := strings.Index(body, "__REACT_DEVTOOLS_GLOBAL_HOOK__")
+			if !tt.want {
+				assert.Equal(t, -1, hook)
+				return
+			}
+			// The hook must be in place before any module runs.
+			assert.Less(t, hook, strings.Index(body, `<script type="module"`))
+			assert.NotEqual(t, -1, hook)
+		})
 	}
 }
 

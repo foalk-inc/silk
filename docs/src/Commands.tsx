@@ -5,10 +5,15 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone tidy [flags] [DIR]
-udone update [flags] [DIR]
 udone version`;
 
-const commands = [
+interface Command {
+  readonly name: string;
+  readonly body: string;
+  readonly since?: string;
+}
+
+const commands: readonly Command[] = [
   {
     name: "new DIR",
     body:
@@ -20,14 +25,15 @@ const commands = [
       "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
   },
   {
-    name: "update",
-    body:
-      "Resolves every dependency again, ignoring js.lock. The only command that raises versions you already have.",
-  },
-  {
     name: "tidy",
     body:
-      "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. devDependencies are left alone. Run it after changing package.json by hand.",
+      "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. With -u, every package is resolved again, to the newest version package.json allows: the only way versions you already have go up. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "upgrade",
+    body:
+      "Replaces udone itself with the latest release, or the one UDONE_VERSION names. The download is checked against the release's SHA256SUMS, and it prints the command that verifies where the binary was built. tidy -u is for your app's packages.",
+    since: "0.3.0",
   },
   {
     name: "version",
@@ -38,9 +44,14 @@ const commands = [
     body:
       "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js (two files that would build to the same .js are an error) and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the app's own, and the packages' with their hashes. A module only an import() reaches is left out. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
-] as const;
+];
 
 const flags = [
+  {
+    name: "-u",
+    value: "",
+    body: "tidy only: resolve every package again, ignoring the versions in js.lock.",
+  },
   {
     name: "-cache",
     value: "dir",
@@ -83,6 +94,9 @@ export default function Commands() {
   return (
     <>
       <CodeBlock code={usage} label="Usage" />
+      <div data-since="0.3.0">
+        <CodeBlock code="udone upgrade" label="Usage of upgrade" />
+      </div>
       <p>
         DIR is the app, the current directory by default. Flags come after the command and before
         DIR, as in <code>udone dev -addr :3000 my-app</code>.
@@ -93,10 +107,10 @@ export default function Commands() {
         <For each={commands}>
           {(command) => (
             <>
-              <dt>
+              <dt data-since={command.since}>
                 <code>{command.name}</code>
               </dt>
-              <dd>{command.body}</dd>
+              <dd data-since={command.since}>{command.body}</dd>
             </>
           )}
         </For>
@@ -121,12 +135,11 @@ export default function Commands() {
       <h2>Not implemented yet</h2>
       <ul>
         <li>
-          <code>add &lt;package&gt;</code>, and <code>update</code> for a single package
+          <code>add &lt;package&gt;</code>, and <code>tidy -u</code> for a single package
         </li>
         <li>
           Hashed file names and source maps in the output of <code>build</code>
         </li>
-        <li>A single udone binary</li>
       </ul>
     </>
   );

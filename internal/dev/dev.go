@@ -13,12 +13,14 @@ import (
 	"net/netip"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tailwind"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -36,23 +38,33 @@ type Options struct {
 	// Production compiles for production, only to find what a production
 	// build imports for js.importmap.json.
 	Production compiler
-	Fetcher    fetcher
-	AppDir     string
-	CacheDir   string // empty: no cache, packages load from CDN
-	PkgDir     string // the unpacked packages of the lock; empty without a cache
-	LockID     string
-	Packages   []npm.Package // as locked
-	Declared   npm.Manifest
-	CDN        string
-	Log        *slog.Logger
+	// Styles compiles the style sheets that import Tailwind, with the
+	// executable Tailwind pins. Both are nil without the tailwind plugin.
+	Styles   styleCompiler
+	Tailwind *tailwind.Pin
+	Fetcher  fetcher
+	AppDir   string
+	CacheDir string // empty: no cache, packages load from CDN
+	PkgDir   string // the unpacked packages of the lock; empty without a cache
+	LockID   string
+	Packages []npm.Package // as locked
+	Declared npm.Manifest
+	CDN      string
+	Log      *slog.Logger
+}
+
+type styleCompiler interface {
+	Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 }
 
 type server struct {
 	c       compiler
+	styles  styleCompiler
 	dir     string // the app on disk
 	app     fs.FS  // the same app
 	imports *mapping
 	clients *hub
+	refresh bool // the react-refresh plugin is on
 	log     *slog.Logger
 }
 
@@ -60,7 +72,7 @@ type server struct {
 func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	imports := &mapping{
 		c: o.Compiler, production: o.Production, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
-		lockID: o.LockID, packages: o.Packages, declared: o.Declared, log: o.Log,
+		lockID: o.LockID, packages: o.Packages, declared: o.Declared, tailwind: o.Tailwind, log: o.Log,
 	}
 	if err := imports.load(); err != nil {
 		return err
@@ -85,8 +97,9 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
-		c: o.Compiler, dir: o.AppDir, app: appRoot.FS(), imports: imports,
+		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
+		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
@@ -191,7 +204,8 @@ func localHost(host string) bool {
 	return err == nil
 }
 
-// page is index.html with the import map and the HMR client.
+// page is index.html with the import map and the HMR client, and with the
+// react-refresh plugin the script that readies React Fast Refresh.
 func (s *server) page(prefix string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		page, err := fs.ReadFile(s.app, "index.html")
@@ -206,7 +220,11 @@ func (s *server) page(prefix string) http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		tag := head + `<script type="module" src="/@udone/client"></script>`
+		tag := head
+		if s.refresh {
+			tag += "<script>" + refreshJS + "</script>"
+		}
+		tag += `<script type="module" src="/@udone/client"></script>`
 		_, _ = io.WriteString(w, strings.Replace(string(page), "<!-- importmap -->", tag, 1)) // not actionable: the page has gone
 	}
 }
@@ -218,6 +236,12 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	if path.Ext(name) == "" {
 		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
 		return
+	}
+	if path.Ext(name) == ".css" {
+		if content, err := fs.ReadFile(s.app, name); err == nil && tailwind.Uses(content) {
+			s.stylesheet(w, r, name)
+			return
+		}
 	}
 	if !importmap.Compiled(path.Ext(name)) {
 		http.ServeFileFS(w, r, s.app, name)
@@ -235,6 +259,25 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 	_, _ = io.WriteString(w, withHotContext("/"+name, code)) // not actionable: the page has gone
+}
+
+// stylesheet serves what Tailwind makes of a style sheet.
+func (s *server) stylesheet(w http.ResponseWriter, r *http.Request, name string) {
+	var css []byte
+	err := tailwind.NotEnabled(name)
+	if s.styles != nil {
+		css, err = s.styles.Compile(r.Context(), name, false)
+	}
+	if r.Context().Err() != nil {
+		return // the page was left, which stops Tailwind
+	}
+	if err != nil {
+		s.log.Error("tailwind", "err", err) // a page does not show why a style sheet failed
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	_, _ = w.Write(css) // not actionable: the page has gone
 }
 
 // module answers with JavaScript that udone made.

@@ -64,6 +64,7 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      - run: GOOS=js GOARCH=wasm go vet ./cmd/udone-wasm
       - run: go test -race ./...
       # Built the way the release builds it, with the WASM inside.
       - name: Build udone
@@ -83,7 +84,7 @@ jobs:
           done
           git status --porcelain -- examples
           test -z "$(git status --porcelain -- examples)"
-      - name: build the examples, the demos, the site and the docs
+      - name: build the examples, the demos, the site, the docs and the playground
         run: |
           for app in examples/*/; do
             "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/$(basename "$app")" "$app"
@@ -93,6 +94,14 @@ jobs:
           for app in demos/*/; do
             "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/demo-$(basename "$app")" "$app"
           done
+          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o play/src/wasm/udone.wasm ./cmd/udone-wasm
+          cp target/wasm32-wasip1/release/udone-solid.wasm play/src/wasm/udone-solid.wasm
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" play/src/wasm/wasm_exec.js
+          for f in play/src/wasm/udone.wasm play/src/wasm/udone-solid.wasm; do
+            size=$(wc -c < "$f")
+            test "$size" -lt 26214400
+          done
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/play" play
           test -z "$(git status --porcelain)"
       - name: tidy keeps the committed package.json and lock
         run: |

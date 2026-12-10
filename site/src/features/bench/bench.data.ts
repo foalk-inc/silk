@@ -66,5 +66,5 @@ export const bench: Bench = {
     "preloadMs": 815,
     "change": -34.8
   },
-  "build": {"udoneMs": 62, "viteMs": 177, "rttMs": 50, "udoneLoadMs": 298, "viteLoadMs": 205}
+  "build": {"udoneMs": 69, "viteMs": 202, "rttMs": 50, "udoneLoadMs": 304, "viteLoadMs": 210}
 };

@@ -2,9 +2,7 @@
 # Installs udone: curl -fsSL https://udone.dev/install.sh | sh
 #
 # It downloads the binary for this system from the GitHub release, checks it
-# against the release's SHA256SUMS, and puts it in ~/.udone/bin. With gh
-# installed, it also verifies where the binary was built
-# (gh attestation verify).
+# against the release's SHA256SUMS, and puts it in ~/.udone/bin.
 #
 #   UDONE_VERSION   a version such as 0.1.0 (default: the latest release)
 #   UDONE_INSTALL   where to install (default: ~/.udone)
@@ -55,20 +53,11 @@ fi
 [ "$actual" = "$expected" ] || fail "checksum mismatch for $asset: expected $expected, got $actual"
 echo "Checksum OK"
 
-if command -v gh >/dev/null 2>&1; then
-	if gh attestation verify "$tmp/$asset" --repo "$repo" >/dev/null 2>&1; then
-		echo "Build provenance verified (built by $repo's release workflow)"
-	else
-		fail "gh attestation verify failed for $asset; not installing"
-	fi
-else
-	echo "To verify where it was built: gh attestation verify $bin_dir/udone --repo $repo"
-fi
-
 mkdir -p "$bin_dir"
 chmod +x "$tmp/$asset"
 mv "$tmp/$asset" "$bin_dir/udone"
 echo "Installed $("$bin_dir/udone" version) to $bin_dir/udone"
+echo "To verify where it was built: gh attestation verify $bin_dir/udone --repo $repo"
 
 case ":$PATH:" in
 *":$bin_dir:"*) ;;

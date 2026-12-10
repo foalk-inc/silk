@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
-import { build, type Metric, type PageLoad } from "./build.data.ts";
+import { build, type BuildReport, type Metric, type PageLoad } from "./build.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/build -udone ./udone -wasm udone-solid.wasm -json report.json`;
@@ -71,6 +71,22 @@ export default function Build() {
         with <code>modulepreload</code> links. For this app the bundle loads faster: React ships as
         CommonJS, which udone loads through a wrapper and unminified, in more requests.
       </p>
+      <LoadTable report={build} />
+
+      <h3>Run it yourself</h3>
+      <CodeBlock code={reproduce} label="Reproduce" />
+      <p>
+        The tool is <code>bench/build</code>; these are its <code>-json</code> output at revision{" "}
+        <code>{build.commit}</code>, with {build.versions.join(", ")}.
+      </p>
+    </>
+  );
+}
+
+/** The page loads of one run of bench/build: Vite against udone, per network. */
+export function LoadTable(props: { readonly report: BuildReport }) {
+  return (
+    <>
       <table>
         <thead>
           <tr>
@@ -83,8 +99,19 @@ export default function Build() {
           </tr>
         </thead>
         <tbody>
-          <For each={build.pageLoads}>
+          <For each={props.report.pageLoads}>
             {(report) => {
+              if (report.metrics.length === 0) {
+                return (
+                  <tr>
+                    <th scope="row">{network(report)}</th>
+                    <td colspan="5">
+                      Every load of {Object.keys(report.stalled).join(" and ")} hung for over 10 s,
+                      so there is nothing to compare
+                    </td>
+                  </tr>
+                );
+              }
               const ready = metric(report, "ready");
               const requests = metric(report, "requests");
               const bytes = metric(report, "transferred");
@@ -107,18 +134,11 @@ export default function Build() {
         </tbody>
       </table>
       <p>
-        First content: the median of {build.pageLoads[0]?.runs} loads each, in fresh browser
+        First content: the median of {props.report.pageLoads[0]?.runs} loads each, in fresh browser
         contexts with caches off, the two tools alternating.
-        <Show when={build.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
+        <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
         </Show>
-      </p>
-
-      <h3>Run it yourself</h3>
-      <CodeBlock code={reproduce} label="Reproduce" />
-      <p>
-        The tool is <code>bench/build</code>; these are its <code>-json</code> output at revision{" "}
-        <code>{build.commit}</code>, with {build.versions.join(", ")}.
       </p>
     </>
   );
