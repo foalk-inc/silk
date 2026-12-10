@@ -83,3 +83,18 @@ func TestMake_PackageStyleSheet(t *testing.T) {
 
 	assert.ErrorContains(t, err, "a .css file of a package")
 }
+
+// A style sheet the page links is not among what the modules import, and
+// needs the plugin all the same.
+func TestMake_NeedPlugins_LinkedSheet(t *testing.T) {
+	app, pkgDir := t.TempDir(), t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(app, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(`<link rel="stylesheet" href="/src/style.css"><script type="module" src="/src/main.ts"></script>`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte(`console.log(1);`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "style.css"), []byte(`@import "tailwindcss";`), 0o644))
+	c := jsx.Compiler{ImportSource: "react"}
+
+	_, err := Make(t.Context(), c, c, app, pkgDir, nil, nil)
+
+	assert.ErrorContains(t, err, "tailwind       src/style.css uses Tailwind")
+}

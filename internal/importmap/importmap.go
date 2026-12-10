@@ -180,7 +180,7 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if !slices.ContainsFunc(builtIn, func(p struct{ name, does string }) bool { return p.name == plugin }) {
+		if !slices.ContainsFunc(builtIn, func(p builtInPlugin) bool { return p.name == plugin }) {
 			return nil, unknownPlugin(plugin)
 		}
 	}
@@ -327,6 +327,15 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			needed[plugin] = why
 		}
 	}
+	if !slices.Contains(plugins, tailwind.Plugin) {
+		sheet, err := tailwindSheet(appDir)
+		if err != nil {
+			return nil, err
+		}
+		if sheet != "" {
+			need(tailwind.Plugin, sheet+" uses Tailwind")
+		}
+	}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)
 	if commonJS {
 		made.Requires, made.Exports = map[string]map[string]string{}, map[string][]string{}
@@ -406,13 +415,6 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		importer, ofApp := appName(file)
 		ofApp = ofApp && !inPackage
 		if ofApp && path.Ext(file) == ".css" {
-			sheet, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(importer)))
-			if err != nil {
-				return nil, err
-			}
-			if tailwind.Uses(sheet) && !slices.Contains(plugins, tailwind.Plugin) {
-				need(tailwind.Plugin, importer+" uses Tailwind")
-			}
 			continue // the browser, or Tailwind, loads what it refers to
 		}
 		if inPackage {
