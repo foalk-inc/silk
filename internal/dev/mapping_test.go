@@ -170,28 +170,31 @@ func TestMapping_Load_BeforeProductionMap(t *testing.T) {
 func TestMapping_Refresh_CommonJS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
-	old, downloads := npmtest.Package(t, "old", "1.0.0", map[string]string{
+	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
 		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
 		"index.js":     `exports.hello = () => "hi";`,
 	})
+	declared := npm.Manifest{Dependencies: map[string]string{"old": "^1.0.0"}}
+	declared.Udone.Plugins = []string{importmap.CommonJSPlugin}
 	m := &mapping{
 		c: wasmtest.Helper(t), production: wasmtest.Helper(t).Production(), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
 		appDir:   apptest.App(t, map[string]string{"index.html": `<script type="module" src="/src/main.tsx"></script>`, "src/main.tsx": `import { hello } from "old"; document.title = hello();`}),
 		lockID:   "lock-1",
-		packages: []npm.Package{old}, declared: npm.Manifest{Dependencies: map[string]string{"old": "^1.0.0"}},
-		esmRoot: t.TempDir(),
+		packages: []npm.Package{old}, declared: declared,
 	}
+
 	_, err := m.refresh(ctx)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"old"}, m.made.CommonJS)
-	assert.FileExists(t, filepath.Join(m.converted(), "old.js"))
-
-	// Another server starts with the record but without the converted modules.
-	require.NoError(t, os.RemoveAll(m.converted()))
-	updated, err := m.refresh(ctx)
 
 	require.NoError(t, err)
-	assert.False(t, updated, "the record already covers the app")
-	assert.FileExists(t, filepath.Join(m.converted(), "old.js"), "missing modules must be made again")
-	assert.EqualValues(t, 2, downloads.Load())
+	wrapper, ok := m.wrapper("old")
+	require.True(t, ok)
+	assert.Contains(t, wrapper, `export { _0 as hello };`)
+	loader, err := m.loader("/@udone/npm/")
+	require.NoError(t, err)
+	assert.Contains(t, loader, `"old@1.0.0/index.js":{}`)
+
+	// Without the plugin the same record no longer holds.
+	reopened := &mapping{appDir: m.appDir, lockID: m.lockID}
+	require.NoError(t, reopened.load())
+	assert.Empty(t, reopened.made.Imports)
 }

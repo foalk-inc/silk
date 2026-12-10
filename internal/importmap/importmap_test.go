@@ -5,6 +5,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 // mainPage loads src/main.tsx, the entry the walks start from.
 const mainPage = `<script type="module" src="/src/main.tsx"></script>`
 
-func TestRecord_BrowserMap(t *testing.T) {
+func TestRecord_Head(t *testing.T) {
 	made := importmap.Map{
 		Imports: map[string]string{
 			"greet":      "greet@1.0.0/index.js",
@@ -31,17 +32,32 @@ func TestRecord_BrowserMap(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.BrowserMap("https://cdn.test/npm/", "/esm/")
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
 
 	require.NoError(t, err)
+	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
+	require.True(t, ok, got)
+	mapJSON, ok = strings.CutSuffix(mapJSON, `</script>`)
+	require.True(t, ok, got)
 	assert.JSONEq(t, `{
 		"imports": {
 			"greet": "https://cdn.test/npm/greet@1.0.0/index.js",
-			"old": "/esm/old.js",
-			"old/client": "/esm/old/client.js"
+			"old": "/@udone/cjs/old.js",
+			"old/client": "/@udone/cjs/old/client.js"
 		},
 		"integrity": {"https://cdn.test/npm/greet@1.0.0/index.js": "sha384-x"}
-	}`, string(got))
+	}`, mapJSON)
+	assert.NotContains(t, got, "process", "no package needs the shim")
+}
+
+func TestRecord_Head_Process(t *testing.T) {
+	made := importmap.Map{Imports: map[string]string{}, Process: true}
+
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+
+	require.NoError(t, err)
+	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
+		`<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`, got)
 }
 
 func TestWrite(t *testing.T) {
@@ -75,7 +91,7 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { x } from "bare"; console.log(x);`})
 
-	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
 	assert.ErrorContains(t, err, "cannot load as written")
 }
@@ -100,7 +116,7 @@ func TestMake_Entry(t *testing.T) {
 			page := `<script type="module" src="/` + file + `"></script>`
 			app := apptest.App(t, map[string]string{"index.html": page, file: source})
 
-			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet})
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
 
 			require.NoError(t, err)
 			assert.Equal(t, "greet@1.0.0/index.js", made.Production.Imports["greet"])
@@ -122,7 +138,7 @@ func TestMake_Unresolved(t *testing.T) {
 	// that handles its own failure, but the browser would fail all the same.
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import("kit").then(console.log, console.error);`})
 
-	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
 	assert.EqualError(t, err, `src/main.tsx imports "kit", which no locked package provides`)
 }
@@ -139,10 +155,39 @@ func TestMake_OptionalImportInPackage(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { load } from "lib"; load();`})
 
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
 	require.NoError(t, err, "the package handles the failure, and so does the browser")
 	assert.Equal(t, map[string]string{"lib": "lib@1.0.0/index.js"}, made.Imports)
+}
+
+func TestMake_Process(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		index string
+		want  bool
+	}{
+		"reads process.env": {index: `export const dev = process.env.NODE_ENV !== "production";`, want: true},
+		"does not":          {index: `export const dev = true;`, want: false},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			p, _ := npmtest.Package(t, "lib", "1.0.0", map[string]string{
+				"package.json": `{"name":"lib","version":"1.0.0","type":"module","main":"index.js"}`,
+				"index.js":     tt.index,
+			})
+			cache := t.TempDir()
+			tree := filepath.Join(cache, "tree")
+			require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+			app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { dev } from "lib"; console.log(dev);`})
+
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, made.Process)
+		})
+	}
 }
 
 func TestMake_CommonJS(t *testing.T) {
@@ -151,7 +196,7 @@ func TestMake_CommonJS(t *testing.T) {
 	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
 		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
 		"index.js":     `module.exports = require("./impl.js");`,
-		"impl.js":      `exports.x = 1;`,
+		"impl.js":      `exports.x = 1; Object.defineProperty(exports, "y", { value: 2 }); exports.default = 3; try { require("missing"); } catch {}`,
 	})
 	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
 		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
@@ -163,13 +208,87 @@ func TestMake_CommonJS(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { hello } from "greet"; console.log(hello);`})
 
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages)
+	t.Run("without the plugin", func(t *testing.T) {
+		_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, nil)
+
+		assert.ErrorContains(t, err, `imports "old", which is CommonJS; add "commonjs" to udone.plugins`)
+	})
+
+	t.Run("unknown plugin", func(t *testing.T) {
+		_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{"comonjs"})
+
+		assert.ErrorContains(t, err, `unknown plugin "comonjs"`)
+	})
+
+	t.Run("with the plugin", func(t *testing.T) {
+		made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.CommonJSPlugin})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"old"}, made.CommonJS, "a package reaching CommonJS needs the loader too")
+		assert.Equal(t, []string{importmap.CommonJSPlugin}, made.Plugins)
+		assert.Equal(t, map[string]string{"greet": "greet@1.0.0/index.js", "old": "old@1.0.0/index.js"}, made.Imports)
+		assert.ElementsMatch(t, []string{"greet@1.0.0/index.js", "old@1.0.0/index.js", "old@1.0.0/impl.js"},
+			slices.Collect(maps.Keys(made.Integrity)), "the loader fetches the CommonJS files with their hash")
+		assert.Equal(t, map[string]map[string]string{
+			"old@1.0.0/index.js": {"./impl.js": "old@1.0.0/impl.js"},
+			"old@1.0.0/impl.js":  {}, // the missing optional require throws in the browser too
+		}, made.Requires)
+		assert.Equal(t, map[string][]string{"old@1.0.0/index.js": {"x", "y"}}, made.Exports,
+			"a file that replaces its exports with another's has that file's names")
+	})
+}
+
+func TestRecord_Wrapper(t *testing.T) {
+	made := importmap.Map{
+		Imports:  map[string]string{"old": "old@1.0.0/index.js", "@scope/old/client": "@scope/old@1.0.0/client.js"},
+		CommonJS: []string{"@scope/old/client", "old"},
+		Exports:  map[string][]string{"old@1.0.0/index.js": {"x", "y"}},
+	}
+	tests := map[string]struct {
+		specifier string
+		want      []string
+	}{
+		"with names": {specifier: "old", want: []string{
+			`import { load } from "../cjs.js";`,
+			`const m = await load("old@1.0.0/index.js");`,
+			`const _0 = m.x;`, `const _1 = m.y;`, `export { _0 as x, _1 as y };`,
+		}},
+		"deeper, without names": {specifier: "@scope/old/client", want: []string{
+			`import { load } from "../../../cjs.js";`,
+			`const m = await load("@scope/old@1.0.0/client.js");`,
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, ok := made.Wrapper(tt.specifier)
+
+			require.True(t, ok)
+			for _, line := range tt.want {
+				assert.Contains(t, got, line)
+			}
+			assert.Contains(t, got, "export default ")
+		})
+	}
+
+	_, ok := made.Wrapper("greet")
+	assert.False(t, ok, "only CommonJS specifiers have a wrapper")
+}
+
+func TestRecord_Loader(t *testing.T) {
+	made := importmap.Map{
+		Integrity: map[string]string{"old@1.0.0/index.js": "sha384-a", "greet@1.0.0/index.js": "sha384-b"},
+		Requires:  map[string]map[string]string{"old@1.0.0/index.js": {"greet": "greet@1.0.0/index.js"}},
+	}
+
+	got, err := made.Loader("https://cdn.test/npm/", "development")
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"old"}, made.CommonJS, "a package reaching CommonJS needs it converted too")
-	assert.Equal(t, map[string]string{"greet": "greet@1.0.0/index.js", "old": "old@1.0.0/index.js"}, made.Imports)
-	assert.Equal(t, []string{"greet@1.0.0/index.js"}, slices.Collect(maps.Keys(made.Integrity)),
-		"the browser never loads the CommonJS files, so they need no hash")
+	config, _, ok := strings.Cut(got, "\n")
+	require.True(t, ok)
+	assert.Equal(t, `const config = {"integrity":{"old@1.0.0/index.js":"sha384-a"},"nodeEnv":"development","prefix":"https://cdn.test/npm/",`+
+		`"requires":{"old@1.0.0/index.js":{"greet":"greet@1.0.0/index.js"}}};`, config,
+		"ES modules load through the import map, which has their hash")
+	assert.Contains(t, got, "export async function load(")
 }
 
 func TestMake_Production(t *testing.T) {
@@ -185,7 +304,7 @@ func TestMake_Production(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "dual"; console.log(mode);`})
 
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"dual": "dual@1.0.0/dev.js"}, made.Imports)
@@ -215,7 +334,7 @@ func TestMake_CompilesForEachBuild(t *testing.T) {
 	development := fakeCompiler{code: `import "tool/dev-runtime";`}
 	production := fakeCompiler{code: `import "tool/runtime";`}
 
-	made, err := importmap.Make(ctx, development, production, app, tree, []npm.Package{p})
+	made, err := importmap.Make(ctx, development, production, app, tree, []npm.Package{p}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"tool/dev-runtime": "tool@1.0.0/dev-runtime.js"}, made.Imports)
@@ -238,4 +357,36 @@ func TestPackageName(t *testing.T) {
 			assert.Equal(t, tt.want, importmap.PackageName(tt.specifier))
 		})
 	}
+}
+
+func TestMake_CommonJSProduction(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	p, _ := npmtest.Package(t, "picky", "1.0.0", map[string]string{
+		"package.json": `{"name":"picky","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `if (process.env.NODE_ENV === "production") { module.exports = require("./prod.js"); } else { module.exports = require("./dev.js"); }`,
+		"prod.js":      `exports.mode = "production";`,
+		"dev.js":       `exports.mode = "development";`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "picky"; console.log(mode);`})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p}, []string{importmap.CommonJSPlugin})
+
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"./prod.js": "picky@1.0.0/prod.js"}, made.Production.Requires["picky@1.0.0/index.js"],
+		"build loads the production file only")
+	assert.NotContains(t, made.Production.Integrity, "picky@1.0.0/dev.js")
+	assert.Contains(t, made.Production.Integrity, "picky@1.0.0/prod.js")
+}
+
+func TestMap_Head_ProcessEnv(t *testing.T) {
+	made := importmap.Map{Imports: map[string]string{}, Process: true}
+
+	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production")
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `NODE_ENV: "production"`)
 }

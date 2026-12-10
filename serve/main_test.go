@@ -16,20 +16,20 @@ func TestCompilerFor(t *testing.T) {
 		dev        map[string]string
 		production bool
 		want       compiler
-		wantErr string
+		wantErr    string
 	}{
-		"solid":       {deps: map[string]string{"solid-js": "^2"}, want: h},
-		"react":       {deps: map[string]string{"react": "^19", "react-dom": "^19"}, want: jsx.Compiler{ImportSource: "react"}},
-		"preact":      {deps: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
-		"dev only":    {dev: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
-		"none":        {want: jsx.Compiler{}},
+		"solid":             {deps: map[string]string{"solid-js": "^2"}, want: h},
+		"react":             {deps: map[string]string{"react": "^19", "react-dom": "^19"}, want: jsx.Compiler{ImportSource: "react"}},
+		"preact":            {deps: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
+		"dev only":          {dev: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
+		"none":              {want: jsx.Compiler{}},
 		"solid, production": {deps: map[string]string{"solid-js": "^2"}, production: true, want: h.Production()},
 		"react, production": {
 			deps: map[string]string{"react": "^19"}, production: true,
 			want: jsx.Compiler{ImportSource: "react", Production: true},
 		},
 		"none, production": {production: true, want: jsx.Compiler{Production: true}},
-		"two of them": {deps: map[string]string{"solid-js": "^2", "react": "^19"}, wantErr: "react, solid-js"},
+		"two of them":      {deps: map[string]string{"solid-js": "^2", "react": "^19"}, wantErr: "react, solid-js"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

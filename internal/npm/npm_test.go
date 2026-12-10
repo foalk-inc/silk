@@ -32,6 +32,24 @@ func TestClient_Fetch(t *testing.T) {
 	assert.EqualValues(t, 1, downloads.Load(), "the second tree must come from the cached archive")
 }
 
+func TestClient_Fetch_Types(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{"index.js": "export {};"})
+	// Two versions of one name, which the tree cannot hold, but only types.
+	unist2, downloads2 := npmtest.Package(t, "@types/unist", "2.0.11", map[string]string{"index.d.ts": "export {};"})
+	unist3, downloads3 := npmtest.Package(t, "@types/unist", "3.0.3", map[string]string{"index.d.ts": "export {};"})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+
+	err := npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet, unist2, unist3})
+
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(tree, "greet", "index.js"))
+	assert.NoDirExists(t, filepath.Join(tree, "@types"), "the browser never loads types")
+	assert.EqualValues(t, 0, downloads2.Load()+downloads3.Load())
+}
+
 func TestClient_Fetch_Integrity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

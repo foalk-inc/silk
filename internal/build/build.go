@@ -14,13 +14,11 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
-	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
 
-// converted is where the output holds the CommonJS packages converted to ES
-// modules, relative to it.
-const converted = "@udone/esm"
+// udone is where the output holds udone's own files, relative to it.
+const udone = "@udone"
 
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
@@ -29,16 +27,14 @@ type compiler interface {
 // Build writes the app as static files into outDir, for any static host and
 // any base path: every URL it writes is relative. Packages load from cdn
 // through the production import map recorded in js.importmap.json, which
-// Build only reads; it must have been made from the js.lock named lockID.
+// Build only reads; it must have been made from the js.lock named lockID and
+// with plugins. With CommonJS packages the output also holds the loader and
+// the wrappers, which need no package files either.
 //
 // c must compile for production, and CSS under src is minified here.
-// Packages are served as published, so their files are not minified, except
-// the CommonJS packages: they cannot load from the CDN as they are, so they
-// are converted into ES modules in the converted directory of outDir. Only
-// then is packages called, for a directory holding the locked packages
-// unpacked.
-func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, packages func(context.Context) (string, error)) error {
-	made, err := builtRecord(ctx, c, appDir, lockID)
+// Packages are served as published, so their files are not minified.
+func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, plugins []string) error {
+	made, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
 		return err
 	}
@@ -48,14 +44,32 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, 
 	if err := copyApp(ctx, c, appDir, outDir, cdn, made); err != nil {
 		return err
 	}
-	if len(made.Production.CommonJS) == 0 {
+	return writeCommonJS(outDir, cdn, &made.Production)
+}
+
+// writeCommonJS writes the loader and a wrapper per CommonJS specifier.
+func writeCommonJS(outDir, cdn string, made *importmap.Map) error {
+	if len(made.CommonJS) == 0 {
 		return nil
 	}
-	pkgDir, err := packages(ctx)
+	loader, err := made.Loader(cdn, "production")
 	if err != nil {
 		return err
 	}
-	return cjs.Convert(pkgDir, filepath.Join(outDir, filepath.FromSlash(converted)), made.Production.CommonJS, true)
+	modules := map[string]string{importmap.LoaderPath: loader}
+	for _, specifier := range made.CommonJS {
+		modules[importmap.WrapperPath(specifier)], _ = made.Wrapper(specifier)
+	}
+	for name, code := range modules {
+		target := filepath.Join(outDir, udone, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, []byte(code), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
@@ -86,11 +100,11 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			mapJSON, err := made.Production.BrowserMap(cdn, "./"+converted+"/")
+			head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
 			if err != nil {
 				return err
 			}
-			content = []byte(builtPage(string(content), string(mapJSON)))
+			content = []byte(builtPage(string(content), head))
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			minified := api.Transform(string(content), api.TransformOptions{
 				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
@@ -122,8 +136,8 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
-// current js.lock and covers every package the app imports.
-func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*importmap.Record, error) {
+// current js.lock and plugins and covers every package the app imports.
+func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("js.importmap.json is missing; run install")
@@ -132,6 +146,9 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*impor
 	}
 	if made.Lock != lockID {
 		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
+	}
+	if !slices.Equal(made.Plugins, plugins) {
+		return nil, errors.New("js.importmap.json was made with other plugins; run install")
 	}
 	entries, err := importmap.Entries(appDir)
 	if err != nil {
@@ -188,8 +205,8 @@ func clearOut(appDir, outDir string) error {
 // Root-relative URLs in src and href attributes.
 var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 
-// builtPage inserts the import map and makes the page's own URLs relative.
-func builtPage(page, mapJSON string) string {
+// builtPage inserts head and makes the page's own URLs relative.
+func builtPage(page, head string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
 		target := m[2]
@@ -198,8 +215,7 @@ func builtPage(page, mapJSON string) string {
 		}
 		return m[1] + `="./` + target + `"`
 	})
-	tag := `<script type="importmap">` + mapJSON + `</script>`
-	return strings.Replace(page, "<!-- importmap -->", tag, 1)
+	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }
 
 // Relative specifiers in the static, side-effect and dynamic imports that the
