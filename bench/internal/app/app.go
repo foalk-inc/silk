@@ -3,10 +3,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/foalk-inc/udone/bench/internal/lab"
 )
 
 // fanOut is how many components each one renders: a tree a few levels deep,
@@ -72,4 +75,33 @@ export default function C%[2]d(props: Props) {
   );
 }
 `, imports.String(), i, children.String())
+}
+
+// Ready copies the React counter for udone (examples/react) and for Vite
+// (bench/worktree/vite-react) below dir, as git would check them out,
+// replaces their source with a generated app if modules is above 0, and
+// readies both alike before anything is timed: udone's packages fetched into
+// cache, Vite's installed by npm. It returns the two apps.
+func Ready(ctx context.Context, root, dir, bin, wasm, cache string, modules int) (udoneApp, viteApp string, err error) {
+	udoneApp, viteApp = filepath.Join(dir, "udone-app"), filepath.Join(dir, "vite-app")
+	if err := os.CopyFS(udoneApp, os.DirFS(filepath.Join(root, "examples", "react"))); err != nil {
+		return "", "", err
+	}
+	if err := os.CopyFS(viteApp, os.DirFS(filepath.Join(root, "bench", "worktree", "vite-react"))); err != nil {
+		return "", "", err
+	}
+	if modules > 0 {
+		for _, app := range []string{udoneApp, viteApp} {
+			if err := Generate(app, modules); err != nil {
+				return "", "", err
+			}
+		}
+	}
+	if _, err := lab.Output(ctx, root, bin, "tidy", "-wasm", wasm, "-cache", cache, udoneApp); err != nil {
+		return "", "", err
+	}
+	if _, err := lab.Output(ctx, viteApp, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+		return "", "", err
+	}
+	return udoneApp, viteApp, nil
 }

@@ -19,11 +19,9 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -105,31 +103,12 @@ func run(ctx context.Context, cfg config) (report, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }() // not actionable: a temporary directory
 
-	// The apps, copied as git would check them out, and readied: Vite's
-	// packages installed, udone's fetched into its cache.
-	udoneApp := filepath.Join(work, "udone-app")
-	viteApp := filepath.Join(work, "vite-app")
-	if err := os.CopyFS(udoneApp, os.DirFS(filepath.Join(cfg.root, "examples", "react"))); err != nil {
-		return rep, err
-	}
-	if err := os.CopyFS(viteApp, os.DirFS(filepath.Join(cfg.root, "bench", "worktree", "vite-react"))); err != nil {
-		return rep, err
-	}
-	if cfg.modules > 0 {
-		rep.Modules = cfg.modules
-		for _, dir := range []string{udoneApp, viteApp} {
-			if err := app.Generate(dir, cfg.modules); err != nil {
-				return rep, err
-			}
-		}
-	}
 	cache := filepath.Join(work, "cache")
-	if _, err := lab.Output(ctx, cfg.root, cfg.bin, "tidy", "-wasm", cfg.wasm, "-cache", cache, udoneApp); err != nil {
+	udoneApp, viteApp, err := app.Ready(ctx, cfg.root, work, cfg.bin, cfg.wasm, cache, cfg.modules)
+	if err != nil {
 		return rep, err
 	}
-	if _, err := lab.Output(ctx, viteApp, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
-		return rep, err
-	}
+	rep.Modules = cfg.modules
 	trees, err := filepath.Glob(filepath.Join(cache, "trees", "*"))
 	if err != nil || len(trees) != 1 {
 		return rep, fmt.Errorf("want one package tree in %s, have %v (%v)", cache, trees, err)
@@ -168,7 +147,8 @@ func run(ctx context.Context, cfg config) (report, error) {
 		if err != nil {
 			return rep, err
 		}
-		rep.Builds = append(rep.Builds, build{Tool: t.name, Runs: len(times), MedianMs: median(times), CV: cv(times), Files: files, Bytes: bytes})
+		st := lab.Summarize(times)
+		rep.Builds = append(rep.Builds, build{Tool: t.name, Runs: len(times), MedianMs: st.Median, CV: st.CV, Files: files, Bytes: bytes})
 	}
 
 	b, err := browser.Launch(ctx, cfg.chrome)
@@ -218,29 +198,6 @@ func size(dir string) (files int, bytes int64, err error) {
 		return nil
 	})
 	return files, bytes, err
-}
-
-func median(v []float64) float64 {
-	s := slices.Clone(v)
-	slices.Sort(s)
-	return s[len(s)/2]
-}
-
-// cv is the standard deviation of v over its mean, in percent.
-func cv(v []float64) float64 {
-	if len(v) < 2 {
-		return 0
-	}
-	mean := 0.0
-	for _, x := range v {
-		mean += x
-	}
-	mean /= float64(len(v))
-	variance := 0.0
-	for _, x := range v {
-		variance += (x - mean) * (x - mean)
-	}
-	return 100 * math.Sqrt(variance/float64(len(v)-1)) / mean
 }
 
 // String is the table the command prints.

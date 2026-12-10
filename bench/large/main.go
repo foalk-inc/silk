@@ -111,23 +111,8 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int, modules 
 
 	cache := filepath.Join(work, "cache")
 	for _, n := range modules {
-		udoneApp := filepath.Join(work, fmt.Sprintf("udone-%d", n))
-		viteApp := filepath.Join(work, fmt.Sprintf("vite-%d", n))
-		if err := os.CopyFS(udoneApp, os.DirFS(filepath.Join(root, "examples", "react"))); err != nil {
-			return rep, err
-		}
-		if err := os.CopyFS(viteApp, os.DirFS(filepath.Join(root, "bench", "worktree", "vite-react"))); err != nil {
-			return rep, err
-		}
-		for _, dir := range []string{udoneApp, viteApp} {
-			if err := app.Generate(dir, n); err != nil {
-				return rep, err
-			}
-		}
-		if _, err := lab.Output(ctx, root, bin, "tidy", "-wasm", wasm, "-cache", cache, udoneApp); err != nil {
-			return rep, err
-		}
-		if _, err := lab.Output(ctx, viteApp, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+		udoneApp, viteApp, err := app.Ready(ctx, root, filepath.Join(work, strconv.Itoa(n)), bin, wasm, cache, n)
+		if err != nil {
 			return rep, err
 		}
 		if len(rep.Versions) == 0 {

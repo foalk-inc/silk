@@ -28,28 +28,6 @@ func TestSize_Missing(t *testing.T) {
 	assert.Error(t, err, "a build that wrote nothing is a failed build")
 }
 
-func TestCV(t *testing.T) {
-	tests := map[string]struct {
-		v    []float64
-		want float64
-	}{
-		"one run has no spread": {v: []float64{300}, want: 0},
-		"no spread":             {v: []float64{300, 300, 300}, want: 0},
-		"spread":                {v: []float64{100, 200, 300}, want: 50}, // 100 over the mean 200
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.InDelta(t, tt.want, cv(tt.v), 1e-9)
-		})
-	}
-}
-
-func TestMedian(t *testing.T) {
-	v := []float64{900, 300, 600}
-	assert.Equal(t, 600.0, median(v))
-	assert.Equal(t, []float64{900, 300, 600}, v, "the runs keep their order")
-}
-
 func TestReport_String(t *testing.T) {
 	r := report{
 		Machine: "linux/amd64, 4 cpus", Date: "2026-12-10",

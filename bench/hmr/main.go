@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/foalk-inc/udone/bench/internal/app"
 	"github.com/foalk-inc/udone/bench/internal/browser"
 	"github.com/foalk-inc/udone/bench/internal/lab"
 )
@@ -103,21 +104,13 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 	}
 	defer func() { _ = os.RemoveAll(work) }() // not actionable: a temporary directory
 
-	udone := &tool{name: "udone", dir: filepath.Join(work, "udone-app")}
-	vite := &tool{name: "vite", dir: filepath.Join(work, "vite-app")}
-	if err := os.CopyFS(udone.dir, os.DirFS(filepath.Join(root, "examples", "react"))); err != nil {
-		return rep, err
-	}
-	if err := os.CopyFS(vite.dir, os.DirFS(filepath.Join(root, "bench", "worktree", "vite-react"))); err != nil {
-		return rep, err
-	}
 	cache := filepath.Join(work, "cache")
-	if _, err := lab.Output(ctx, root, bin, "tidy", "-wasm", wasm, "-cache", cache, udone.dir); err != nil {
+	udoneApp, viteApp, err := app.Ready(ctx, root, work, bin, wasm, cache, 0)
+	if err != nil {
 		return rep, err
 	}
-	if _, err := lab.Output(ctx, vite.dir, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
-		return rep, err
-	}
+	udone := &tool{name: "udone", dir: udoneApp}
+	vite := &tool{name: "vite", dir: viteApp}
 
 	var ports [2]int
 	for i := range ports {
