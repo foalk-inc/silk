@@ -110,6 +110,9 @@ func (s *server) watch(ctx context.Context) {
 			}
 		}
 		s.clients.send(ctx, m)
+		if path.Ext(name) != ".css" {
+			s.askTypes() // the source may import something new
+		}
 		// Tailwind's CSS holds the classes the sources use, so any change
 		// to them can change it. A reload fetches it anyway.
 		if s.styles != nil && (m.Type == "update" || m.Type == "css") {

@@ -26,6 +26,8 @@ import (
 // taken to hold them. Archives are kept in cacheDir/tarballs. Packages of types
 // are left out, so two versions of one are no conflict.
 func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []Package) error {
+	c.unpacking.Lock()
+	defer c.unpacking.Unlock()
 	packages = slices.DeleteFunc(slices.Clone(packages), types)
 	seen := map[string]string{}
 	for _, p := range packages {
@@ -61,6 +63,8 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 // Editors read them; the browser never loads them. Of two versions of one name,
 // the newest is kept.
 func (c *Client) FetchTypes(ctx context.Context, cacheDir, pkgDir string, packages []Package) error {
+	c.unpacking.Lock()
+	defer c.unpacking.Unlock()
 	dir := filepath.Join(pkgDir, "@types")
 	if _, err := os.Stat(dir); err == nil {
 		return nil

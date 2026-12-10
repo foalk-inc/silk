@@ -177,7 +177,6 @@ func TestWrite_Again(t *testing.T) {
 	changed, err := editor.Write(app, config)
 	require.NoError(t, err)
 	assert.True(t, changed)
-	assert.True(t, editor.Written(app))
 
 	changed, err = editor.Write(app, config)
 
@@ -192,7 +191,6 @@ func TestWrite_NotUdones(t *testing.T) {
 	_, err := editor.Write(app, editor.Config{PkgDir: t.TempDir()})
 
 	require.ErrorContains(t, err, "was not written by udone")
-	assert.False(t, editor.Written(app))
 	content, readErr := os.ReadFile(filepath.Join(app, "tsconfig.json"))
 	require.NoError(t, readErr)
 	assert.Equal(t, mine, string(content))

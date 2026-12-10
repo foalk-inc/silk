@@ -85,7 +85,6 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
-  udone editor [flags] [DIR] write tsconfig.json, so your editor finds the types
   udone upgrade              replace udone with the latest release
   udone version              print the version
 
@@ -93,7 +92,7 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy", "editor"}
+var commands = []string{"new", "dev", "build", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
@@ -263,8 +262,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	isNew := cfg.command == "new"
-	if isNew {
+	if cfg.command == "new" {
 		if err := scaffold.Write(appDir, cfg.template); err != nil {
 			return err
 		}
@@ -347,13 +345,6 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
-	if cfg.command == "editor" {
-		pkgDir := treeDir(cacheDir, lockID)
-		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-			return err
-		}
-		return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
-	}
 	releases := tailwind.Releases
 	if frozen {
 		releases = "" // only tidy pins an executable
@@ -416,6 +407,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
+			Types: func(ctx context.Context) error {
+				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+					return err
+				}
+				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+			},
 		})
 	}
 
@@ -445,12 +442,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
-	// A new app gets a tsconfig.json for its editor; one that has it gets it
-	// kept up to date. The app runs without, so a failure is no reason to fail.
-	if isNew || editor.Written(appDir) {
-		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
-		}
+	// The app runs without its editor's types, so a failure is no reason to fail.
+	if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
 	}
 	return nil
 }
@@ -461,6 +455,9 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
+	name := filepath.Join(appDir, "tsconfig.json")
+	_, err := os.Stat(name)
+	created := errors.Is(err, fs.ErrNotExist)
 	changed, err := editor.Write(appDir, editor.Config{
 		PkgDir:          pkgDir,
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
@@ -471,8 +468,27 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 	if err != nil {
 		return err
 	}
-	report(filepath.Join(appDir, "tsconfig.json"), changed)
+	report(name, changed)
+	if created && !gitIgnored(appDir, "tsconfig.json") {
+		// An app made before udone wrote it has no such line.
+		fmt.Fprintf(os.Stderr, "warning: tsconfig.json holds paths of this machine: add /tsconfig.json to .gitignore\n")
+	}
 	return nil
+}
+
+// gitIgnored reports whether the app's .gitignore names the file name at its
+// root, as the templates do.
+func gitIgnored(appDir, name string) bool {
+	content, err := os.ReadFile(filepath.Join(appDir, ".gitignore"))
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(content)) {
+		if line = strings.TrimSpace(line); line == name || line == "/"+name {
+			return true
+		}
+	}
+	return false
 }
 
 // jsxImportSource is the package whose JSX types an editor needs for an app

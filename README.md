@@ -96,11 +96,9 @@ With the `tailwind` plugin, `dev` and `build` compile the style sheets under `sr
 
 ## Editors
 
-`udone editor` lets your editor's TypeScript find the app's packages and their types, with no `node_modules`. It writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. An editor that ships TypeScript, such as VS Code, needs nothing else.
+Your editor's TypeScript finds the app's packages and their types with no `node_modules`: udone writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. `new` and `tidy` write it, and `dev` keeps it up to date in the background as you add imports, so after a clone `udone dev` is all it takes. An editor that ships TypeScript, such as VS Code, needs nothing else.
 
-`udone new` writes it too, and `udone tidy` keeps it up to date.
-
-udone reads only `package.json`; `tsconfig.json` is its output for the editor. It holds paths of your machine, so keep it out of git, as the templates do, and run `udone editor` after a clone. TypeScript options, aliases among them, go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
+udone reads only `package.json`; `tsconfig.json` is its output for the editor. It holds paths of your machine, so keep it out of git, as the templates do. TypeScript options, aliases among them, go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
 
 ```json
 {
@@ -112,7 +110,7 @@ udone reads only `package.json`; `tsconfig.json` is its output for the editor. I
 
 udone does not overwrite a `tsconfig.json` it did not write: move its options to `package.json` and remove it.
 
-A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
+A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 
 This works with TypeScript's own language servers: the one VS Code ships, TypeScript 7 (`tsgo`), and the one Zed runs. Deno's does not read `paths`, so if the Deno extension is on in VS Code, turn it off for the app with `"deno.enable": false` in `.vscode/settings.json`.
 

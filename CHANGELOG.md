@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
-- Types in your editor, without `node_modules`: `udone editor` writes the app's `tsconfig.json`, pointing every import at its types in the cache. `new` writes it too, and `tidy` keeps it up to date. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
+- Types in your editor, without `node_modules`: udone writes the app's `tsconfig.json`, pointing every import at its types in the cache. `new` and `tidy` write it, and `dev` keeps it up to date in the background. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 - `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use an alias declared in `package.json`, such as `@/lib/utils`. udone reads no `tsconfig.json`.
 - `css-import` plugin: your app's modules may `import "./index.css"`.
