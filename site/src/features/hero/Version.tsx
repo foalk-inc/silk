@@ -9,7 +9,7 @@ const latest = "https://api.github.com/repos/foalk-inc/udone/releases/latest";
 export default function Version() {
   const [version, setVersion] = createSignal("");
   fetch(latest)
-    .then((response) => (response.ok ? response.json() : {}))
+    .then((response) => response.json())
     .then((release: { tag_name?: string }) => setVersion(release.tag_name ?? ""))
     .catch(() => {});
 

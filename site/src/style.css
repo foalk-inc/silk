@@ -405,14 +405,12 @@ code {
   background: var(--code-tint-strong);
 }
 
-/* ---------- Agent prompt ---------- */
+/* ---------- Inside the cards ---------- */
 /* Both cards open with a bar of one height. */
 .start-bar {
   min-height: 3.5rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   border-bottom: 1px solid var(--code-line);
   color: var(--code-dim);
   font-size: 0.85rem;
