@@ -65,11 +65,16 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test -race ./...
+      # Built the way the release builds it, with the WASM inside.
+      - name: Build udone
+        run: |
+          cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
+          go build -o "$RUNNER_TEMP/udone" ./cmd/udone
+          "$RUNNER_TEMP/udone" version
       - name: dev serves the examples and writes nothing
         run: |
-          go build -o "$RUNNER_TEMP/serve" ./serve
           for app in examples/*/; do
-            "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app "$app" dev &
+            "$RUNNER_TEMP/udone" dev "$app" &
             page=$(curl --fail --silent --retry 60 --retry-connrefused --retry-delay 1 http://127.0.0.1:5199/)
             grep -q importmap <<<"$page"
             curl --fail --silent --output /dev/null http://127.0.0.1:5199/src/main.tsx
@@ -81,17 +86,17 @@ jobs:
       - name: build the examples, the demos, the site and the docs
         run: |
           for app in examples/*/; do
-            "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app "$app" -out "$RUNNER_TEMP/$(basename "$app")" build
+            "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/$(basename "$app")" "$app"
           done
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app site -out "$RUNNER_TEMP/site" build
-          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app docs -out "$RUNNER_TEMP/docs" build
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/site" site
+          "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/docs" docs
           for app in demos/*/; do
-            "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app "$app" -out "$RUNNER_TEMP/demo-$(basename "$app")" build
+            "$RUNNER_TEMP/udone" build -out "$RUNNER_TEMP/demo-$(basename "$app")" "$app"
           done
           test -z "$(git status --porcelain)"
-      - name: install keeps the committed lock
+      - name: tidy keeps the committed package.json and lock
         run: |
           for app in examples/*/; do
-            "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -cache "$RUNNER_TEMP/cache" -app "$app" install
+            "$RUNNER_TEMP/udone" tidy -cache "$RUNNER_TEMP/cache" "$app"
           done
           git diff --exit-code -- examples

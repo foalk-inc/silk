@@ -20,9 +20,7 @@ export default function Install() {
         current={current()}
         name={(way) => way.name}
         onSelect={setCurrent}
-      >
-        <span class="install-soon">with the first release</span>
-      </Tabs>
+      />
       <pre class="install-command">
         <code>
           <span class="prompt">$ </span>
