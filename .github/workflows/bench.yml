@@ -113,6 +113,13 @@ jobs:
           EDITS: ${{ inputs.runs && '30' || '2' }}
         run: |
           go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -n "$EDITS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr.json"
+      - name: Edits in the dev server on a large app, against Vite
+        if: inputs.only == '' || inputs.only == 'hmr-large'
+        env:
+          EDITS: ${{ inputs.runs && '30' || '2' }}
+        run: |
+          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 1000 -n "$EDITS" \
+            -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr-large.json"
       - name: Footprint of each tool
         if: inputs.only == '' || inputs.only == 'footprint'
         run: |
