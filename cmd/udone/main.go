@@ -23,11 +23,13 @@
 // ("udone": {"plugins": ["commonjs"]}): a loader then runs their files in the
 // browser as published. With the preact-compat plugin, code written for React
 // runs on Preact instead: react and react-dom resolve to preact/compat, and no
-// CommonJS is involved.
+// CommonJS is involved. With the react-refresh plugin, an edit of a React
+// component keeps the page's state, as React Fast Refresh does.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs tidy and a dev restart.
-// Only Solid has HMR; for React and Preact, an edit reloads the page.
+// Solid has HMR, and React with the react-refresh plugin; otherwise, and for
+// Preact, an edit reloads the page.
 package main
 
 import (
@@ -39,6 +41,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -51,11 +54,13 @@ import (
 
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/scaffold"
+	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/tidy"
 	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
@@ -80,6 +85,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
+  udone editor [flags] [DIR] write tsconfig.json, so your editor finds the types
   udone upgrade              replace udone with the latest release
   udone version              print the version
 
@@ -87,7 +93,7 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy"}
+var commands = []string{"new", "dev", "build", "tidy", "editor"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
@@ -257,7 +263,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	if cfg.command == "new" {
+	isNew := cfg.command == "new"
+	if isNew {
 		if err := scaffold.Write(appDir, cfg.template); err != nil {
 			return err
 		}
@@ -334,12 +341,47 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	frozen := cfg.command == "dev" || cfg.command == "build"
+	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
+	if cfg.command == "editor" {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+	}
+	releases := tailwind.Releases
+	if frozen {
+		releases = "" // only tidy pins an executable
+	}
+	pin, err := tailwindPin(ctx, releases, declared, packages, appDir)
+	if err != nil {
+		return err
+	}
+	// Left nil, not a nil pointer, without the plugin.
+	var styles interface {
+		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
+	}
+	if pin != nil && frozen {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		opened, err := tailwind.Open(ctx, tailwind.Options{
+			Pin: pin, Releases: tailwind.Releases, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir, LockID: lockID,
+			Downloading: func(version string) {
+				fmt.Fprintf(os.Stderr, "downloading Tailwind %s (about 100 MB, once)\n", version)
+			},
+		})
+		if err != nil {
+			return err
+		}
+		styles = opened
+	}
 
 	switch cfg.command {
 	case "build":
@@ -351,7 +393,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := build.Build(ctx, production, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
+		if err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
 			return err
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
@@ -368,11 +410,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: development, Production: production, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 		})
 	}
 
+	// Only tidy, and new through it, gets this far.
 	pkgDir := treeDir(cacheDir, lockID)
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
@@ -381,7 +424,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	made.Lock = lockID
+	made.Lock, made.Tailwind = lockID, pin
 	// Written only after every package passed its integrity check.
 	if cfg.command == "tidy" {
 		if err := replace(manifestPath, content); err != nil {
@@ -398,7 +441,59 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
+	// A new app gets a tsconfig.json for its editor; one that has it gets it
+	// kept up to date. The app runs without, so a failure is no reason to fail.
+	if isNew || editor.Written(appDir) {
+		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		}
+	}
 	return nil
+}
+
+// writeEditor writes the app's tsconfig.json, so that its editor finds the
+// types of the packages in pkgDir. c compiles the app.
+func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
+		return err
+	}
+	changed, err := editor.Write(appDir, editor.Config{
+		PkgDir:          pkgDir,
+		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
+		JSXImportSource: jsxImportSource(c),
+		Alias: func(specifier string) string {
+			return importmap.Aliased(declared.Udone.Plugins, specifier)
+		},
+		CompilerOptions: declared.Udone.CompilerOptions,
+	})
+	if err != nil {
+		return err
+	}
+	report(filepath.Join(appDir, "tsconfig.json"), changed)
+	return nil
+}
+
+// jsxImportSource is the package whose JSX types an editor needs for an app
+// that c compiles, or empty for none.
+func jsxImportSource(c compiler) string {
+	if j, ok := c.(jsx.Compiler); ok {
+		return j.ImportSource
+	}
+	return "@solidjs/web" // the Solid compiler
+}
+
+// tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
+// nil without the plugin. The one js.importmap.json records is kept as long as
+// js.lock has its version.
+func tailwindPin(ctx context.Context, releases string, declared npm.Manifest, packages []npm.Package, appDir string) (*tailwind.Pin, error) {
+	if !slices.Contains(declared.Udone.Plugins, tailwind.Plugin) {
+		return nil, nil
+	}
+	record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return tailwind.PinFor(ctx, releases, packages, record.Tailwind)
 }
 
 // warn tells the user what in the app makes its page slow.
@@ -415,9 +510,14 @@ type compiler interface {
 // compilerFor picks the TSX compiler for the framework that m declares, for
 // production or development. With none, TSX is only stripped of its types.
 // With the preact-compat plugin the framework is Preact, even if m declares
-// react too for packages that ask for it.
+// react too for packages that ask for it. With the react-refresh plugin it is
+// React, even before tidy has declared react, and the development compiler
+// registers components for Fast Refresh.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
 	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
+		if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+			return nil, fmt.Errorf("the %s plugin is for React, not Preact with %s", importmap.ReactRefreshPlugin, importmap.PreactCompatPlugin)
+		}
 		if !m.Declares("preact") {
 			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
 		}
@@ -425,6 +525,14 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
 		}
 		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+	}
+	if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+		for _, other := range []string{"preact", "solid-js"} {
+			if m.Declares(other) {
+				return nil, fmt.Errorf("the %s plugin is for React; package.json declares %s", importmap.ReactRefreshPlugin, other)
+			}
+		}
+		return jsx.Compiler{ImportSource: "react", Production: production, Refresh: !production}, nil
 	}
 	var solid compiler = h
 	if production {

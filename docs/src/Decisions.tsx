@@ -19,7 +19,7 @@ const records = [
     number: 3,
     discussion: 3,
     title: "Unbundled delivery through an import map",
-    body: "Nothing is bundled. Packages come from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
+    body: "Packages are not bundled. They come from the local cache when it has them and otherwise from a CDN, and the browser verifies every file with the import map's integrity entries.",
   },
   {
     number: 4,
@@ -50,6 +50,12 @@ const records = [
     discussion: 42,
     title: "One udone binary: commands, versions, releases and install",
     body: "A single udone binary with the compiler embedded, SemVer, releases to dl.udone.dev with SHA256SUMS and build attestations, a one-line installer, and tidy as the one command that brings package.json, the lock and the record in line with the code.",
+  },
+  {
+    number: 9,
+    discussion: 99,
+    title: "build bundles the app's own modules",
+    body: "Amends ADR 0003: build bundles the app's own modules into one file per page. Packages are still not bundled. dev is unchanged.",
   },
 ] as const;
 

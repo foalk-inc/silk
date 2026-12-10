@@ -17,7 +17,8 @@ function percent(n: number): string {
 
 function network(report: PageLoad): string {
   if (report.rttMs === 0 && report.mbps === 0) return "No emulation";
-  return `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms`;
+  const network = `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms`;
+  return report.repeat ? `${network}, returning visit` : network;
 }
 
 function value(m: Metric, side: "a" | "b"): string {
@@ -32,7 +33,8 @@ export default function Build() {
         The same React counter built for production by udone and by Vite, then loaded in headless
         Chrome. udone's output loads its packages from a CDN; here they come from the same local
         server as the pages, so neither side has a CDN the other lacks. Every file is served
-        gzipped, as hosts and CDNs do.
+        gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
+        load, so neither adds to a load's time.
       </p>
 
       <h3>The build</h3>
@@ -69,7 +71,8 @@ export default function Build() {
       <p>
         Vite's output is one bundle; udone's is the app's modules and the packages as published,
         with <code>modulepreload</code> links. For this app the bundle loads faster: React ships as
-        CommonJS, which udone loads through a wrapper and unminified, in more requests.
+        CommonJS, which udone loads through a wrapper and unminified, in more requests. On a
+        returning visit the packages come from the browser's cache and the gap mostly closes.
       </p>
       <LoadTable report={build} />
 
@@ -136,9 +139,19 @@ export function LoadTable(props: { readonly report: BuildReport }) {
       <p>
         First content: the median of {props.report.pageLoads[0]?.runs} loads each, in fresh browser
         contexts with caches off, the two tools alternating.
+        <Show when={props.report.pageLoads.some((p) => p.repeat)}>
+          {" "}The returning visit loads the page again in a context that has loaded it once, with
+          the cache on and the headers of a static host and a CDN: every file Vite wrote, and
+          udone's, is checked with the server, and udone's packages, whose URLs name their
+          versions, are kept.
+        </Show>
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
         </Show>
+      </p>
+      <p>
+        To emulate a network, Chrome has to watch every request, and that adds time to each. An
+        output that makes more requests, as udone's does, pays it more often.
       </p>
     </>
   );

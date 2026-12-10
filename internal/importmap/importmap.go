@@ -22,8 +22,10 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 type compiler interface {
@@ -36,9 +38,11 @@ type compiler interface {
 type Record struct {
 	Lock string `json:"lock"` // LockID of the js.lock it was made from
 	// Plugins are the plugins of package.json the record was made with.
-	Plugins    []string `json:"plugins,omitempty"`
-	Map                 // the development files
-	Production Map      `json:"production"` // the files of the production build
+	Plugins []string `json:"plugins,omitempty"`
+	// Tailwind pins the executable the tailwind plugin runs.
+	Tailwind   *tailwind.Pin `json:"tailwind,omitempty"`
+	Map                      // the development files
+	Production Map           `json:"production"` // the files of the production build
 }
 
 // Map is what the browser needs to load the packages of one build.
@@ -75,10 +79,20 @@ type Map struct {
 	// front, so the browser need not find them one import at a time. A file
 	// only an import() reaches is left out.
 	Preload []string `json:"preload,omitempty"`
+	// Fetch, in the production map only, lists, sorted, the CommonJS files the
+	// loader fetches for what its entries reach through static imports: each
+	// such CommonJS file and all it requires. A page can declare them up front
+	// too, so they need not wait until the modules have loaded.
+	Fetch []string `json:"fetch,omitempty"`
 }
 
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
 const CommonJSPlugin = "commonjs"
+
+// ReactRefreshPlugin is the plugin that keeps React state across edits in the
+// dev server: the development build registers components with the runtime
+// of the react-refresh package, which the app then imports like any other.
+const ReactRefreshPlugin = "react-refresh"
 
 // LockID names a js.lock content: the package tree in the cache and the
 // record both refer to it.
@@ -122,13 +136,9 @@ func processShim(nodeEnv string) string {
 // Head is what index.html gets in place of <!-- importmap -->: the import map
 // with every package file below prefix and the process shim if a package needs
 // it, with nodeEnv as its NODE_ENV. The CommonJS specifiers point at their
-// Wrapper below udone, which is where the page finds udone's own files. own
-// maps further URLs, such as those of the app's own modules, as they are.
-func (r *Map) Head(prefix, udone, nodeEnv string, own map[string]string) (string, error) {
-	imports, integrity := maps.Clone(own), map[string]string{}
-	if imports == nil {
-		imports = map[string]string{}
-	}
+// Wrapper below udone, which is where the page finds udone's own files.
+func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
+	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
 	}
@@ -170,8 +180,8 @@ func (r *Map) Head(prefix, udone, nodeEnv string, own map[string]string) (string
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin {
-			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin)
+		if !slices.ContainsFunc(builtIn, func(p struct{ name, does string }) bool { return p.name == plugin }) {
+			return nil, unknownPlugin(plugin)
 		}
 	}
 	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, nil, false)
@@ -217,11 +227,22 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
+		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			styleSheetsAlone(b)
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
 			}
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if compat.Probing(args) {
+					return api.OnResolveResult{}, nil
+				}
+				// An alias of tsconfig.json names a file of the app, not a package.
+				if rel, err := filepath.Rel(appDir, args.Importer); err == nil && filepath.IsLocal(rel) && args.Namespace == "file" {
+					if target, ok := compat.Resolve(b, appDir, args); ok {
+						return api.OnResolveResult{Path: target}, nil
+					}
+				}
 				// A wrapper imports package files by path, whether or not the
 				// package exports them, and as its entry wrote them.
 				if args.Namespace == barrelNamespace {
@@ -298,6 +319,14 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
 	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}}
+	// needed are the plugins the app needs and does not have, each with the
+	// first thing that needs it, so that one error can name them all.
+	needed := map[string]string{}
+	need := func(plugin, why string) {
+		if _, ok := needed[plugin]; !ok {
+			needed[plugin] = why
+		}
+	}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)
 	if commonJS {
 		made.Requires, made.Exports = map[string]map[string]string{}, map[string][]string{}
@@ -307,6 +336,17 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
 	}
 	isBarrel := func(file string) bool { return strings.HasPrefix(file, barrelNamespace+":") }
+	// appName is the name of a file of the app, relative to it.
+	appName := func(file string) (string, bool) {
+		if isBarrel(file) {
+			return "", false
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(pkgDir, filepath.FromSlash(file))
+		}
+		rel, err := filepath.Rel(appDir, file)
+		return filepath.ToSlash(rel), err == nil && filepath.IsLocal(rel)
+	}
 	hash := func(file string) (name string, body []byte, err error) {
 		if name, err = versioned(file); err != nil {
 			return "", nil, err
@@ -363,6 +403,18 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			continue
 		}
 		inPackage := filepath.IsLocal(file) // app files are outside pkgDir
+		importer, ofApp := appName(file)
+		ofApp = ofApp && !inPackage
+		if ofApp && path.Ext(file) == ".css" {
+			sheet, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(importer)))
+			if err != nil {
+				return nil, err
+			}
+			if tailwind.Uses(sheet) && !slices.Contains(plugins, tailwind.Plugin) {
+				need(tailwind.Plugin, importer+" uses Tailwind")
+			}
+			continue // the browser, or Tailwind, loads what it refers to
+		}
 		if inPackage {
 			_, body, err := hash(file)
 			if err != nil {
@@ -389,6 +441,19 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if imp.Original == "" {
 				continue
+			}
+			if target, ok := appName(imp.Path); ofApp && ok {
+				with := len(imp.With) > 0
+				for _, plugin := range compat.Of(plugins).Needs(importer, imp.Original, target, with) {
+					need(plugin, fmt.Sprintf("%s imports %q", importer, imp.Original))
+				}
+				if path.Ext(target) == ".json" && !with {
+					return nil, fmt.Errorf(`%s imports %q, which a browser takes only as: with { type: "json" }`, importer, imp.Original)
+				}
+				continue
+			}
+			if ext := path.Ext(imp.Path); ofApp && (ext == ".css" || ext == ".json") && len(imp.With) == 0 {
+				return nil, fmt.Errorf("%s imports %q, a %s file of a package, which a browser cannot load as a module", importer, imp.Original, ext)
 			}
 			if strings.HasPrefix(imp.Original, ".") {
 				// A browser loads the file as written, without trying
@@ -421,7 +486,8 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if isCommonJS(imp.Path) {
 				if !commonJS {
-					return nil, fmt.Errorf("%s imports %q, which is CommonJS; add %q to udone.plugins in package.json to load it", file, imp.Original, CommonJSPlugin)
+					need(CommonJSPlugin, fmt.Sprintf("%s imports %q", file, imp.Original))
+					continue
 				}
 				if !slices.Contains(made.CommonJS, imp.Original) {
 					made.CommonJS = append(made.CommonJS, imp.Original)
@@ -434,6 +500,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			made.Imports[imp.Original] = target
 		}
 	}
+	if len(needed) > 0 {
+		return nil, needPlugins(plugins, needed)
+	}
 	slices.Sort(made.CommonJS)
 	if made.Slow, err = slow(pkgDir, app, fromPackages, slices.Collect(maps.Keys(meta.Inputs)), conditions, define); err != nil {
 		return nil, err
@@ -443,16 +512,36 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		for i, entry := range starts {
 			roots[i] = metaName(pkgDir, entry)
 		}
+		var stack []string // the CommonJS files to fetch, and what they require
 		for file := range meta.static(roots) {
-			if filepath.IsLocal(file) && !isCommonJS(file) && !isBarrel(file) {
-				name, err := versioned(file)
-				if err != nil {
-					return nil, err
-				}
+			if !filepath.IsLocal(file) || isBarrel(file) {
+				continue
+			}
+			name, err := versioned(file)
+			if err != nil {
+				return nil, err
+			}
+			if isCommonJS(file) {
+				stack = append(stack, name)
+			} else {
 				made.Preload = append(made.Preload, name)
 			}
 		}
 		slices.Sort(made.Preload)
+		fetched := map[string]bool{}
+		for len(stack) > 0 {
+			file := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			requires, ok := made.Requires[file]
+			if !ok || fetched[file] {
+				continue // seen, or an ES module, which the loader imports
+			}
+			fetched[file] = true
+			for _, target := range requires {
+				stack = append(stack, target)
+			}
+		}
+		made.Fetch = slices.Sorted(maps.Keys(fetched))
 	}
 	for file := range entries {
 		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
@@ -473,6 +562,8 @@ type metafile struct {
 			Kind     string `json:"kind"`
 			Original string `json:"original"`
 			External bool   `json:"external"`
+			// With are the import's attributes, such as type: "json".
+			With map[string]string `json:"with"`
 		} `json:"imports"`
 		Format string `json:"format"`
 	} `json:"inputs"`
@@ -537,18 +628,21 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
-		LogLevel: api.LogLevelSilent,
+		LogLevel:    api.LogLevelSilent,
+		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
+			styleSheetsAlone(b)
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				switch args.Kind {
 				case api.ResolveEntryPoint:
 					return api.OnResolveResult{}, nil
-				case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
-					// In CSS "a.png" is relative, and import maps do not apply.
-					return api.OnResolveResult{Path: args.Path, External: true}, nil
 				}
-				if strings.Contains(args.Path, "://") {
+				if strings.Contains(args.Path, "://") || compat.Probing(args) {
 					return api.OnResolveResult{}, nil
+				}
+				// An alias of tsconfig.json names a file of the app, not a package.
+				if target, ok := compat.Resolve(b, appDir, args); ok {
+					return api.OnResolveResult{Path: target}, nil
 				}
 				mu.Lock()
 				defer mu.Unlock()
@@ -578,6 +672,18 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	}
 	slices.Sort(app.Static)
 	return app, nil
+}
+
+// styleSheetsAlone keeps the walk from following what a style sheet refers to:
+// the browser, or Tailwind, loads that, not the import map.
+func styleSheetsAlone(b api.PluginBuild) {
+	b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+		switch args.Kind {
+		case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
+			return api.OnResolveResult{Path: args.Path, External: true}, nil
+		}
+		return api.OnResolveResult{}, nil
+	})
 }
 
 // loader lets esbuild read the files that c compiles.

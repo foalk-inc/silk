@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
+- Types in your editor, without `node_modules`: `udone editor` writes the app's `tsconfig.json`, pointing every import at its types in the cache. `new` writes it too, and `tidy` keeps it up to date. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
+- `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
+- `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
+- `css-import` plugin: your app's modules may `import "./index.css"`.
+- `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
+
+An import of a style sheet or of JSON that a browser cannot load is now an error, where it used to build into a blank page.
+
+### Changed
+
+- `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
+- With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
+
+### Changed
+
+- `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
+
+## [v0.3.0] - 2026-12-10
+
+### Added
+
+- `udone upgrade` replaces udone with the latest release, or the one `UDONE_VERSION` names.
+
+### Changed
+
+- **Breaking:** `udone update` is now `udone tidy -u`.
+
+### Fixed
+
+- The installers no longer stop when `gh` is installed but not logged in. They check the checksum, and print the command that verifies where the binary was built.
+
+## [v0.2.0] - 2026-12-10
+
+### Added
+
+- Packages whose entry only re-exports, such as icon libraries, load just what the app imports.
+- `tidy`, `dev` and `build` warn when the way a package is imported makes the page load all of it. `dev` says it in the browser console too.
+
+### Fixed
+
+- Packages whose relative imports leave out the extension, such as Radix, now load.
+
+## [v0.1.1] - 2026-12-10
+
+### Fixed
+
+- `new` and `tidy` work on Windows when the app and the cache are on different drives.
+
+## [v0.1.0] - 2026-12-10
+
+### Added
+
+- First release: one binary that makes, serves and builds React, Preact and Solid apps without Node.js.

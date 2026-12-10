@@ -12,11 +12,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 // Fetch unpacks the verified packages into pkgDir, once: an existing pkgDir is
@@ -51,6 +54,43 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		c.log.Debug("fetched", "package", p.ID)
 	}
 	return os.Rename(pkgDir+".tmp", pkgDir)
+}
+
+// FetchTypes adds the packages of types to pkgDir, which Fetch made, as
+// pkgDir/@types/<name>, once: an existing pkgDir/@types is taken to hold them.
+// Editors read them; the browser never loads them. Of two versions of one name,
+// the newest is kept.
+func (c *Client) FetchTypes(ctx context.Context, cacheDir, pkgDir string, packages []Package) error {
+	dir := filepath.Join(pkgDir, "@types")
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	newest := map[string]Package{}
+	for _, p := range packages {
+		if old, ok := newest[p.Name]; types(p) && (!ok || semver.Compare("v"+p.Version, "v"+old.Version) > 0) {
+			newest[p.Name] = p
+		}
+	}
+	if len(newest) == 0 {
+		return nil
+	}
+	tmp := pkgDir + ".types.tmp"
+	tarballDir := filepath.Join(cacheDir, "tarballs")
+	for _, name := range slices.Sorted(maps.Keys(newest)) {
+		body, err := c.tarball(ctx, tarballDir, newest[name])
+		if err != nil {
+			return err
+		}
+		if err := unpack(tmp, newest[name], body); err != nil {
+			return err
+		}
+		c.log.Debug("fetched", "package", newest[name].ID)
+	}
+	// All at once, so that an interrupted run leaves no half of them.
+	if err := os.Rename(filepath.Join(tmp, "@types"), dir); err != nil {
+		return err
+	}
+	return os.Remove(tmp)
 }
 
 // types reports whether p is a DefinitelyTyped package, which holds

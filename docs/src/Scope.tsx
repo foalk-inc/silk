@@ -41,7 +41,7 @@ const handled: readonly Handled[] = [
     name: "Packages that read process.env",
     body: "The page defines process.env.NODE_ENV, and nothing else of Node.",
   },
-  { name: "@types packages", body: "Locked but not downloaded: a browser never loads types." },
+  { name: "@types packages", body: "Never loaded by the page: a browser has no use for types." },
   {
     name: "CommonJS packages (commonjs plugin)",
     body: "A loader in the page runs them as published.",
@@ -49,6 +49,26 @@ const handled: readonly Handled[] = [
   {
     name: "React code on Preact (preact-compat plugin)",
     body: "react and react-dom resolve to preact/compat.",
+  },
+  {
+    name: "React Fast Refresh (react-refresh plugin)",
+    body: "Components keep their state across edits in dev; react-refresh's runtime loads in the page like any package.",
+    since: "0.4.0",
+  },
+  {
+    name: "Tailwind CSS (tailwind plugin)",
+    body: "Tailwind's own executable compiles your style sheets, checked against a recorded hash.",
+    since: "0.4.0",
+  },
+  {
+    name: "Imports as TypeScript resolves them (ts-resolve plugin)",
+    body: "Without extensions, and through tsconfig.json paths. Only your app's imports are rewritten.",
+    since: "0.4.0",
+  },
+  {
+    name: "Imports of style sheets (css-import plugin)",
+    body: 'import "./index.css" adds the sheet to the page.',
+    since: "0.4.0",
   },
 ];
 
@@ -95,7 +115,7 @@ export default function Scope() {
   return (
     <>
       <p>
-        udone serves your app without bundling it. This page lists what it changes on the way to the
+        udone serves packages without bundling them. This page lists what it changes on the way to the
         browser, and what it leaves alone on purpose.
       </p>
 

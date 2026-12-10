@@ -16,6 +16,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 // mapping keeps js.importmap.json covering what the app imports while dev runs.
@@ -30,6 +31,7 @@ type mapping struct {
 	lockID     string
 	packages   []npm.Package
 	declared   npm.Manifest
+	tailwind   *tailwind.Pin
 	log        *slog.Logger
 
 	mu   sync.Mutex
@@ -67,7 +69,7 @@ func (m *mapping) size() (imports, hashed int) {
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	head, err := m.made.Head(prefix, udone, "development", nil)
+	head, err := m.made.Head(prefix, udone, "development")
 	if err != nil {
 		return "", err
 	}
@@ -146,7 +148,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	made.Lock = m.lockID
+	made.Lock, made.Tailwind = m.lockID, m.tailwind
 	if _, err := importmap.Write(m.path(), made); err != nil {
 		return false, err
 	}

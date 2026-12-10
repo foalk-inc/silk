@@ -12,6 +12,9 @@ type Manifest struct {
 	DevDependencies map[string]string `json:"devDependencies"`
 	Udone           struct {
 		Plugins []string `json:"plugins"` // sorted by ParseManifest
+		// CompilerOptions are TypeScript's, for the editor: they go into the
+		// tsconfig.json that udone writes, over its own.
+		CompilerOptions map[string]json.RawMessage `json:"compilerOptions"`
 	} `json:"udone"`
 }
 

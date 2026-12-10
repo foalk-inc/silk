@@ -43,6 +43,15 @@ func preactCompat(specifier string) string {
 	return "preact/compat/" + subpath
 }
 
+// Aliased is the specifier that the plugins of plugins load in place of
+// specifier, or specifier itself.
+func Aliased(plugins []string, specifier string) string {
+	if Provided(plugins, specifier) {
+		return preactCompat(specifier)
+	}
+	return specifier
+}
+
 // toPreactCompat resolves what preact/compat stands in for as preact/compat.
 func toPreactCompat(b api.PluginBuild) func(api.OnResolveArgs) (api.OnResolveResult, error) {
 	return func(args api.OnResolveArgs) (api.OnResolveResult, error) {

@@ -8,7 +8,7 @@ export default function SiteHeader() {
         </a>
         <ul class="site-nav-links">
           <li>
-            <a href="https://udone.dev/#demos">Demos</a>
+            <a href="https://play.udone.dev/">Playground</a>
           </li>
           <li>
             <a href="https://github.com/foalk-inc/udone">GitHub</a>

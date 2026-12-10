@@ -1,12 +1,18 @@
 package lab
 
 import (
+	"bytes"
 	"compress/gzip"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -110,46 +116,180 @@ func TestReport_String(t *testing.T) {
 	assert.Contains(t, out, "-31.9% [-32.8%, -30.9%]")
 }
 
-func TestGzipped(t *testing.T) {
-	body := strings.Repeat("export const x = 1;\n", 100)
-	h := gzipped(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		_, _ = io.WriteString(w, body) // not actionable: a recorder
-	}))
+// script is a script long enough to compress.
+var script = strings.Repeat("export const a = 1;\n", 100)
 
-	req := httptest.NewRequest(http.MethodGet, "/a.js", nil)
-	req.Header.Set("Accept-Encoding", "gzip, br")
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	assert.Equal(t, "gzip", rec.Header().Get("Content-Encoding"))
-	assert.Empty(t, rec.Header().Get("Content-Length"), "the uncompressed length would cut the body")
-	zr, err := gzip.NewReader(rec.Body)
-	require.NoError(t, err)
-	got, err := io.ReadAll(zr)
-	require.NoError(t, err)
-	assert.Equal(t, body, string(got))
-
-	plain := httptest.NewRecorder()
-	h.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, "/a.js", nil))
-	assert.Empty(t, plain.Header().Get("Content-Encoding"))
-	assert.Equal(t, body, plain.Body.String())
+// testSite writes an app below root and a package tree below tree, as the
+// benchmarks lay them out.
+func testSite(tb testing.TB) (root, tree string) {
+	tb.Helper()
+	root, tree = tb.TempDir(), tb.TempDir()
+	files := map[string]string{
+		filepath.Join(root, "vite", "index.html"):            "<!doctype html><script type=module src=./assets/a.js></script>",
+		filepath.Join(root, "vite", "assets", "a.js"):        script,
+		filepath.Join(tree, "react", "index.js"):             "export default 'react';",
+		filepath.Join(tree, "@scope", "pkg", "dist", "m.js"): "export const m = 1;",
+	}
+	for name, body := range files {
+		require.NoError(tb, os.MkdirAll(filepath.Dir(name), 0o755))
+		require.NoError(tb, os.WriteFile(name, []byte(body), 0o644))
+	}
+	return root, tree
 }
 
-func TestHashed(t *testing.T) {
+func TestSite_ServeHTTP(t *testing.T) {
+	root, tree := testSite(t)
+	s, err := load(root, tree)
+	require.NoError(t, err)
+	const (
+		js   = "text/javascript; charset=utf-8"
+		app  = "no-cache"
+		year = "public, max-age=31536000, immutable"
+	)
 	tests := map[string]struct {
-		path string
-		want bool
+		path   string
+		gzip   bool
+		status int
+		body   string
+		typ    string
+		cache  string
 	}{
-		"udone module":         {path: "/udone/src/parts/Counter.1a2b3c4d.js", want: true},
-		"vite asset":           {path: "/vite/assets/index-B4xY_9zQ.js", want: true},
-		"vite stylesheet":      {path: "/vite/assets/index-Cq1w2e3r.css", want: true},
-		"unhashed module":      {path: "/udone/src/parts/Counter.js"},
-		"page":                 {path: "/udone/index.html"},
-		"name with a short id": {path: "/udone/src/C.1a2b.js"},
+		"app script, gzipped": {path: "/vite/assets/a.js", gzip: true, status: http.StatusOK,
+			body: script, typ: js, cache: app},
+		"app script, plain": {path: "/vite/assets/a.js", status: http.StatusOK,
+			body: script, typ: js, cache: app},
+		"page by name, with no redirect": {path: "/vite/index.html", gzip: true, status: http.StatusOK,
+			body: "<!doctype html><script type=module src=./assets/a.js></script>", typ: "text/html", cache: app},
+		"page by its directory": {path: "/vite/", gzip: true, status: http.StatusOK,
+			body: "<!doctype html><script type=module src=./assets/a.js></script>", typ: "text/html", cache: app},
+		"package": {path: "/npm/react@19.2.0/index.js", gzip: true, status: http.StatusOK,
+			body: "export default 'react';", typ: js, cache: year},
+		"scoped package": {path: "/npm/@scope/pkg@1.0.0/dist/m.js", gzip: true, status: http.StatusOK,
+			body: "export const m = 1;", typ: js, cache: year},
+		"missing page":    {path: "/vite/assets/b.js", gzip: true, status: http.StatusNotFound},
+		"missing package": {path: "/npm/react@19.2.0/missing.js", gzip: true, status: http.StatusNotFound},
+		"dot-dot stays inside root": {path: "/../vite/assets/a.js", gzip: true, status: http.StatusOK,
+			body: script, typ: js, cache: app},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, hashed.MatchString(tt.path))
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.URL.Path = tt.path
+			if tt.gzip {
+				req.Header.Set("Accept-Encoding", "gzip, deflate, br")
+			}
+			rec := httptest.NewRecorder()
+			s.ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.status, rec.Code)
+			assert.Equal(t, "*", rec.Header().Get("Access-Control-Allow-Origin"))
+			if tt.status != http.StatusOK {
+				return
+			}
+			assert.True(t, strings.HasPrefix(rec.Header().Get("Content-Type"), tt.typ), rec.Header().Get("Content-Type"))
+			assert.Equal(t, tt.cache, rec.Header().Get("Cache-Control"))
+			assert.Equal(t, "Accept-Encoding", rec.Header().Get("Vary"))
+			if !tt.gzip {
+				assert.Empty(t, rec.Header().Get("Content-Encoding"))
+				assert.Equal(t, tt.body, rec.Body.String())
+				return
+			}
+			assert.Equal(t, "gzip", rec.Header().Get("Content-Encoding"))
+			assert.Equal(t, tt.body, gunzip(t, rec.Body.Bytes()))
 		})
 	}
+}
+
+func TestSite_ServeHTTP_NotModified(t *testing.T) {
+	root, tree := testSite(t)
+	s, err := load(root, tree)
+	require.NoError(t, err)
+
+	first := httptest.NewRecorder()
+	s.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/vite/assets/a.js", nil))
+	modified := first.Header().Get("Last-Modified")
+	require.NotEmpty(t, modified, "a no-cache file is revalidated by its date")
+
+	req := httptest.NewRequest(http.MethodGet, "/vite/assets/a.js", nil)
+	req.Header.Set("If-Modified-Since", modified)
+	req.Header.Set("Accept-Encoding", "gzip")
+	again := httptest.NewRecorder()
+	s.ServeHTTP(again, req)
+	assert.Equal(t, http.StatusNotModified, again.Code)
+	assert.Empty(t, again.Body.Bytes())
+}
+
+func TestLoad_NoTree(t *testing.T) {
+	root, _ := testSite(t)
+	s, err := load(root, "")
+	require.NoError(t, err)
+
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/npm/react@19.2.0/index.js", nil))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
+
+func TestLoad_MissingRoot(t *testing.T) {
+	_, err := load(filepath.Join(t.TempDir(), "missing"), "")
+	assert.Error(t, err)
+}
+
+func TestServe(t *testing.T) {
+	root, tree := testSite(t)
+	cert, _, err := Certificate()
+	require.NoError(t, err)
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	require.NoError(t, err)
+	pool := x509.NewCertPool()
+	pool.AddCert(leaf)
+
+	tests := map[string]struct {
+		http1 bool
+		proto string
+	}{
+		"HTTP/2":        {http1: false, proto: "HTTP/2.0"},
+		"HTTP/1.1 only": {http1: true, proto: "HTTP/1.1"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			port := freePort(t)
+			srv, err := Serve(root, tree, port, tt.http1, cert)
+			require.NoError(t, err)
+			defer func() { _ = srv.Close() }() // not actionable: the test is over
+
+			client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, ForceAttemptHTTP2: true}}
+			req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("https://127.0.0.1:%d/npm/react@19.2.0/index.js", port), nil)
+			require.NoError(t, err)
+			req.Header.Set("Accept-Encoding", "gzip") // set by hand, so the client leaves the body as sent
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }() // not actionable: the body is read
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.proto, resp.Proto)
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
+			assert.Equal(t, "gzip", resp.Header.Get("Content-Encoding"))
+			assert.Equal(t, "export default 'react';", gunzip(t, body))
+		})
+	}
+}
+
+// freePort is a port nothing listens on, for a server that takes a number.
+func freePort(tb testing.TB) int {
+	tb.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(tb, err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.NoError(tb, ln.Close())
+	return port
+}
+
+func gunzip(tb testing.TB, b []byte) string {
+	tb.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	require.NoError(tb, err)
+	got, err := io.ReadAll(zr)
+	require.NoError(tb, err)
+	return string(got)
 }

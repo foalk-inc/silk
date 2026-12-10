@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
@@ -32,7 +33,7 @@ func TestRecord_Head(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
 
 	require.NoError(t, err)
 	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
@@ -53,7 +54,7 @@ func TestRecord_Head(t *testing.T) {
 func TestRecord_Head_Process(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
 
 	require.NoError(t, err)
 	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
@@ -111,7 +112,7 @@ func TestMap_Head_Redirects(t *testing.T) {
 		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
@@ -144,6 +145,31 @@ func TestMake_Entry(t *testing.T) {
 			assert.Equal(t, "greet@1.0.0/index.js", made.Production.Imports["greet"])
 		})
 	}
+}
+
+// The tsconfig.json udone writes is for the editor: where it maps a package to
+// its types may not decide what the page loads.
+func TestMake_IgnoresEditorTsconfig(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const hello = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
+	app := apptest.App(t, map[string]string{
+		"index.html":    mainPage,
+		"src/main.tsx":  `import { hello } from "greet"; console.log(hello);`,
+		"src/other.js":  `export const hello = 0;`,
+		"tsconfig.json": compat.Header + `{"compilerOptions":{"paths":{"greet":["./src/other.js"]}}}`,
+	})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
+
+	require.NoError(t, err)
+	assert.Equal(t, "greet@1.0.0/index.js", made.Imports["greet"])
 }
 
 func TestMake_Unresolved(t *testing.T) {
@@ -233,7 +259,7 @@ func TestMake_CommonJS(t *testing.T) {
 	t.Run("without the plugin", func(t *testing.T) {
 		_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, nil)
 
-		assert.ErrorContains(t, err, `imports "old", which is CommonJS; add "commonjs" to udone.plugins`)
+		assert.ErrorContains(t, err, `commonjs       greet/index.js imports "old", to run CommonJS packages`)
 	})
 
 	t.Run("unknown plugin", func(t *testing.T) {
@@ -482,21 +508,10 @@ func TestMake_CommonJSProduction(t *testing.T) {
 func TestMap_Head_ProcessEnv(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production", nil)
+	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production")
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)
-}
-
-func TestMap_Head_Own(t *testing.T) {
-	made := importmap.Map{Imports: map[string]string{"greet": "greet@1.0.0/index.js"}}
-	own := map[string]string{"./src/a.js": "./src/a.1a2b3c4d.js"}
-
-	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production", own)
-
-	require.NoError(t, err)
-	assert.Equal(t, `<script type="importmap">{"imports":{"./src/a.js":"./src/a.1a2b3c4d.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},"integrity":{}}</script>`, got)
-	assert.Len(t, own, 1, "the map given is left as it is")
 }
 
 func TestMake_Preload(t *testing.T) {
@@ -515,15 +530,20 @@ func TestMake_Preload(t *testing.T) {
 	})
 	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
 		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
-		"index.js":     `exports.x = 1;`,
+		"index.js":     `exports.x = require("./lib.js").y + require("eager").a;`,
+		"lib.js":       `exports.y = 1;`,
 	})
-	packages := []npm.Package{eager, lazy, old}
+	later, _ := npmtest.Package(t, "later", "1.0.0", map[string]string{
+		"package.json": `{"name":"later","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.z = 1;`,
+	})
+	packages := []npm.Package{eager, lazy, old, later}
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
 	app := apptest.App(t, map[string]string{
 		"index.html":   mainPage,
-		"src/main.tsx": `import "eager"; import "old"; import("lazy");`,
+		"src/main.tsx": `import "eager"; import "old"; import("lazy"); import("later");`,
 	})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.CommonJSPlugin})
@@ -532,6 +552,9 @@ func TestMake_Preload(t *testing.T) {
 	assert.Equal(t, []string{"eager@1.0.0/index.js", "eager@1.0.0/inner.js"}, made.Production.Preload,
 		"the files static imports reach, not what only an import() or nobody reaches, and not CommonJS")
 	assert.Empty(t, made.Preload, "only build declares preloads, so the development map has none")
+	assert.Equal(t, []string{"old@1.0.0/index.js", "old@1.0.0/lib.js"}, made.Production.Fetch,
+		"the CommonJS files the loader fetches for what static imports reach, not the ES module it imports or what only an import() reaches")
+	assert.Empty(t, made.Fetch, "only build declares preloads")
 	assert.Contains(t, made.Production.Integrity, "lazy@1.0.0/deep.js", "the page may still load it, so it has its hash")
 }
 

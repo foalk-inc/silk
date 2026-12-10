@@ -1,6 +1,10 @@
 {
   "private": true,
   "udone": {
-    "plugins": ["commonjs"]
+    "plugins": ["commonjs", "react-refresh"]
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
   }
 }

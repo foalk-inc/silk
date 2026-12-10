@@ -46,13 +46,15 @@ Specifications are recorded as ADRs in GitHub Discussions.
 |---|---|
 | `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
 | `cmd/udone/` | The command: flags, and which step runs for each subcommand (Go). The release builds the WASM into it |
+| `cmd/udone-wasm/` | Browser WASM entrypoint (`GOOS=js GOARCH=wasm`) for the playground |
 | `install/` | The installers udone.dev serves |
-| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `scaffold` (templates for `new`) |
+| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `play` (playground HTML and import map builder), `scaffold` (templates for `new`) |
 | `bench/` | Transform timing (Go) |
 | `examples/` | Small apps to try it with: `solid` (the default), `react`, `preact` |
 | `site/` | udone.dev, built with udone |
 | `demos/` | The same task app in React, Solid and Preact, shown live on udone.dev under `/demo/` |
 | `docs/` | docs.udone.dev, built with udone |
+| `play/` | play.udone.dev, browser playground built with udone |
 
 Requirements, for developing udone itself:
 
@@ -88,7 +90,29 @@ The framework is the one `package.json` declares; declaring more than one is an 
 
 React is published as CommonJS only, which a browser cannot load as a module. With the `commonjs` plugin (`"udone": {"plugins": ["commonjs"]}` in `package.json`), a small loader runs these files in the browser as they are published: `tidy` records each CommonJS file with its hash and where each `require` in it leads, and the loader fetches the files from the CDN or the cache with that integrity and runs them. Nothing is converted. Without the plugin, a CommonJS package is an error that names it. With the `preact-compat` plugin instead, `react` and `react-dom` resolve to `preact/compat`, so code written for React runs on Preact with no CommonJS at all; `preact` must be declared. ES module packages, Preact and Solid included, are served as published, from the CDN or the cache.
 
-`build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `tidy` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `tidy` records those package files under `preload`. Run `tidy` again after updating udone if `build` says the record does not cover an import.
+`build` makes production output: TSX is compiled without dev checks and hot module code, your modules are bundled into one minified file per page, and the CSS under `src` is minified; other files are copied as they are. Packages use their production files, which `tidy` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every package file the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds. `tidy` records those package files under `preload`. Run `tidy` again after updating udone if `build` says the record does not cover an import.
+
+With the `tailwind` plugin, `dev` and `build` compile the style sheets under `src` that `@import "tailwindcss"`, by running Tailwind's standalone executable of the version in `js.lock`. The first run downloads it into udone's cache (about 100 MB), and `js.importmap.json` pins its hash.
+
+## Editors
+
+`udone editor` lets your editor's TypeScript find the app's packages and their types, with no `node_modules`. It writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. An editor that ships TypeScript, such as VS Code, needs nothing else.
+
+`udone new` writes it too, and `udone tidy` keeps it up to date. It is for the editor only (udone never reads it) and holds paths of your machine, so keep it out of git, as the templates do. After a clone, run `udone editor`.
+
+TypeScript options go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
+
+```json
+{
+  "udone": {
+    "compilerOptions": { "noUnusedLocals": true }
+  }
+}
+```
+
+A `tsconfig.json` that udone did not write is left as it is. With the `ts-resolve` plugin, udone follows the `paths` aliases in such a file. To let udone write the file instead, move them to `udone.compilerOptions.paths` in `package.json`.
+
+A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 
 ## Testing
 
