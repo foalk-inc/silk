@@ -15,10 +15,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
@@ -80,21 +83,87 @@ func Probing(args api.OnResolveArgs) bool {
 	return ok
 }
 
-// Resolve resolves an import as a bundler would, tsconfig.json's aliases
-// included, and returns the file of the app it means. It reports false for a
-// package and for what resolves to nothing.
-func Resolve(b api.PluginBuild, appDir string, args api.OnResolveArgs) (string, bool) {
+// Resolver returns a function that resolves an import as a bundler would,
+// tsconfig.json's aliases included, and returns the file of the app it means.
+// It reports false for a package and for what resolves to nothing.
+//
+// It resolves each specifier once per directory and kind of import. Each
+// resolution esbuild does for a plugin starts with nothing cached, and so
+// lists every directory from the importer's up and checks each entry for a
+// link: in an app of many modules, every one of which imports react, that
+// grew with the square of the app's size.
+func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string, bool) {
+	type key struct {
+		path, dir, namespace string
+		kind                 api.ResolveKind
+	}
+	type file struct {
+		path string
+		ok   bool
+	}
+	var mu sync.Mutex
+	done := map[key]file{}
+	dirs := map[string]map[string]fs.FileMode{}
+	// exact reports whether name is a file, not a link, in dir, by its name
+	// exactly, as the listing of dir has it.
+	exact := func(dir, name string) bool {
+		mu.Lock()
+		names, ok := dirs[dir]
+		mu.Unlock()
+		if !ok {
+			entries, _ := os.ReadDir(dir) // none: esbuild says what is wrong
+			names = make(map[string]fs.FileMode, len(entries))
+			for _, e := range entries {
+				names[e.Name()] = e.Type()
+			}
+			mu.Lock()
+			dirs[dir] = names
+			mu.Unlock()
+		}
+		mode, ok := names[name]
+		return ok && mode.IsRegular()
+	}
+	return func(args api.OnResolveArgs) (string, bool) {
+		// An import that names a file exactly, as a browser's must, means that
+		// file, so esbuild need not look.
+		if args.Namespace == "file" && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")) {
+			target := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
+			if exact(filepath.Dir(target), filepath.Base(target)) {
+				return inApp(appDir, target)
+			}
+		}
+		k := key{args.Path, args.ResolveDir, args.Namespace, args.Kind}
+		mu.Lock()
+		f, ok := done[k]
+		mu.Unlock()
+		if ok {
+			return f.path, f.ok
+		}
+		f.path, f.ok = appFile(b, appDir, args)
+		mu.Lock()
+		defer mu.Unlock()
+		done[k] = f
+		return f.path, f.ok
+	}
+}
+
+func appFile(b api.PluginBuild, appDir string, args api.OnResolveArgs) (string, bool) {
 	found := b.Resolve(args.Path, api.ResolveOptions{
 		Kind: args.Kind, Importer: args.Importer, Namespace: args.Namespace, ResolveDir: args.ResolveDir, PluginData: probe{},
 	})
 	if len(found.Errors) > 0 || found.External {
 		return "", false
 	}
-	rel, err := filepath.Rel(appDir, found.Path)
+	return inApp(appDir, found.Path)
+}
+
+// inApp reports whether file is the app's own, not a package's.
+func inApp(appDir, file string) (string, bool) {
+	rel, err := filepath.Rel(appDir, file)
 	if err != nil || !filepath.IsLocal(rel) || slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "node_modules") {
 		return "", false
 	}
-	return found.Path, true
+	return file, true
 }
 
 // compiledExts are the extensions of the files that are built as .js.
@@ -122,12 +191,13 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 		LogLevel:    api.LogLevelSilent,
 		TsconfigRaw: Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compat", Setup: func(b api.PluginBuild) {
+			resolve := Resolver(b, appDir)
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				if Probing(args) || args.Kind == api.ResolveEntryPoint {
 					return api.OnResolveResult{}, nil
 				}
 				asWritten := api.OnResolveResult{Path: args.Path, External: true}
-				target, ok := Resolve(b, appDir, args)
+				target, ok := resolve(args)
 				if !ok {
 					return asWritten, nil
 				}

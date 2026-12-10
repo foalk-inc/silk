@@ -229,6 +229,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Conditions: conditions, Define: define,
 		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			resolveApp := compat.Resolver(b, appDir)
 			styleSheetsAlone(b)
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
@@ -239,7 +240,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				}
 				// An alias of tsconfig.json names a file of the app, not a package.
 				if rel, err := filepath.Rel(appDir, args.Importer); err == nil && filepath.IsLocal(rel) && args.Namespace == "file" {
-					if target, ok := compat.Resolve(b, appDir, args); ok {
+					if target, ok := resolveApp(args); ok {
 						return api.OnResolveResult{Path: target}, nil
 					}
 				}
@@ -633,6 +634,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		LogLevel:    api.LogLevelSilent,
 		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
+			resolveApp := compat.Resolver(b, appDir)
 			styleSheetsAlone(b)
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				switch args.Kind {
@@ -643,7 +645,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 					return api.OnResolveResult{}, nil
 				}
 				// An alias of tsconfig.json names a file of the app, not a package.
-				if target, ok := compat.Resolve(b, appDir, args); ok {
+				if target, ok := resolveApp(args); ok {
 					return api.OnResolveResult{Path: target}, nil
 				}
 				mu.Lock()

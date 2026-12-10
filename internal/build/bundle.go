@@ -132,6 +132,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 // browser would find them: by the exact file an import names.
 func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir string, entries []string) api.Plugin {
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
+		resolve := compat.Resolver(b, appDir)
 		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			if args.Kind != api.ResolveEntryPoint {
 				return api.OnResolveResult{}, nil
@@ -154,7 +155,7 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir 
 			if rel, err := filepath.Rel(appDir, importer); err == nil && filepath.IsLocal(rel) {
 				importer = filepath.ToSlash(rel)
 			}
-			file, ok := compat.Resolve(b, appDir, args)
+			file, ok := resolve(args)
 			switch {
 			case !ok && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")):
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a file of the app", importer, args.Path)
