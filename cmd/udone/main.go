@@ -404,15 +404,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
-			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
-			Types: func(ctx context.Context) error {
+		var types func(context.Context) error
+		if declared.Udone.Tsconfig {
+			types = func(ctx context.Context) error {
 				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 					return err
 				}
 				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
-			},
+			}
+		}
+		return dev.Serve(ctx, ln, dev.Options{
+			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log, Types: types,
 		})
 	}
 
@@ -443,8 +446,10 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	report(recordPath, changed)
 	warn(made.Slow)
 	// The app runs without its editor's types, so a failure is no reason to fail.
-	if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+	if declared.Udone.Tsconfig {
+		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		}
 	}
 	return nil
 }

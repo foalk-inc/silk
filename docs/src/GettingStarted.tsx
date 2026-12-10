@@ -90,9 +90,10 @@ export default function GettingStarted() {
 
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">
-        udone writes the app's <code>tsconfig.json</code>, which maps each import to its types in
-        udone's cache. An editor that ships TypeScript, such as VS Code, then finds them, with no{" "}
-        <code>node_modules</code>. <code>new</code> and <code>tidy</code> write it, and{" "}
+        With <code>"udone": {"{"} "tsconfig": true {"}"}</code> in <code>package.json</code>, as
+        the templates have, udone writes the app's <code>tsconfig.json</code>, which maps each
+        import to its types in udone's cache. An editor that ships TypeScript, such as VS Code, then
+        finds them, with no <code>node_modules</code>. <code>tidy</code> writes it, and{" "}
         <code>dev</code> keeps it up to date in the background as you add imports.
       </p>
       <p data-since="0.4.0">

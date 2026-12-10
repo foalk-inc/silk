@@ -96,7 +96,7 @@ With the `tailwind` plugin, `dev` and `build` compile the style sheets under `sr
 
 ## Editors
 
-Your editor's TypeScript finds the app's packages and their types with no `node_modules`: udone writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. `new` and `tidy` write it, and `dev` keeps it up to date in the background as you add imports, so after a clone `udone dev` is all it takes. An editor that ships TypeScript, such as VS Code, needs nothing else.
+Your editor's TypeScript finds the app's packages and their types with no `node_modules`: with `"udone": {"tsconfig": true}` in `package.json`, udone writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. The templates turn it on. `tidy` writes it, and `dev` keeps it up to date in the background as you add imports, so after a clone `udone dev` is all it takes. An editor that ships TypeScript, such as VS Code, needs nothing else.
 
 udone reads only `package.json`; `tsconfig.json` is its output for the editor. It holds paths of your machine, so keep it out of git, as the templates do. TypeScript options, aliases among them, go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
 
