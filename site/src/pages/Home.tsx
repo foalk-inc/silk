@@ -100,7 +100,7 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span> A frontend toolchain in one binary
+            <span class="pill">Preview</span> The no-bundle tool for the web
           </p>
           <h1 class="hero-title">
             No Node.js.
@@ -108,9 +108,9 @@ export default function Home() {
             <span class="accent-text">Just a browser.</span>
           </h1>
           <p class="hero-lead">
-            udone builds React, Preact and Solid apps with native ES modules and import maps. No
-            node_modules, no install scripts, no bundler in your way. One binary, and the browser
-            does the rest.
+            udone is a frontend toolchain for React, Preact and Solid, built on native ES modules
+            and import maps. No node_modules, no install scripts. One binary, and the browser does
+            the rest.
           </p>
           <div class="hero-actions">
             <ButtonLink variant="primary" href={docs}>
