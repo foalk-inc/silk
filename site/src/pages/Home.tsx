@@ -8,6 +8,7 @@ import Terminal from "../features/hero/Terminal.tsx";
 import Version from "../features/hero/Version.tsx";
 import type { Line } from "../features/hero/Terminal.tsx";
 import DemoFrame from "../features/demo/DemoFrame.tsx";
+import Benchmarks from "../features/bench/Benchmarks.tsx";
 
 const repo = "https://github.com/foalk-inc/udone";
 const docs = "https://docs.udone.dev";
@@ -161,6 +162,17 @@ export default function Home() {
           thing, loaded from this site and the CDN as you watch. Add a task.
         </p>
         <DemoFrame />
+      </section>
+
+      <section class="section" aria-labelledby="bench-title">
+        <p class="kicker">Measured</p>
+        <h2 id="bench-title" class="section-title">A new worktree, ready before you look</h2>
+        <p class="section-lead">
+          What it takes from <code>git worktree add</code> to the app's first page in a browser: the
+          checkout, the install, the dev server and the page. The same React app, in udone and in
+          Vite 8 with each package manager.
+        </p>
+        <Benchmarks />
       </section>
 
       <section class="section" aria-labelledby="how-title">

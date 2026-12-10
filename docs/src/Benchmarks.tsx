@@ -1,5 +1,7 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import Worktrees from "./Worktrees.tsx";
+import { worktrees } from "./worktrees.data.ts";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
 
 const reproduce = `udone build -cdn https://127.0.0.1:8443/npm/ -out dist site
@@ -24,6 +26,16 @@ function network(report: Report): string {
 export default function Benchmarks() {
   return (
     <>
+      <p>
+        Measured by the <a href="https://github.com/foalk-inc/udone/blob/main/.github/workflows/bench.yml">Bench workflow</a>{" "}
+        on a GitHub Actions runner ({worktrees.machine}) at commit <code>{worktrees.commit}</code>,
+        on {worktrees.date}. A shared runner is not a quiet machine: read the numbers as reference
+        values, and the spreads shown as how much to trust them.
+      </p>
+
+      <h2>A new git worktree</h2>
+      <Worktrees />
+
       <h2>Page load of a build</h2>
       <p>
         Time until the page shows its first content, and until its largest paint, for the same
@@ -81,8 +93,8 @@ export default function Benchmarks() {
       <h3>What this is not</h3>
       <ul>
         <li>
-          A lab, not your users: {results[0]?.browser}, packages served from the same
-          machine, network speed and delay emulated by the browser.
+          A lab, not your users: headless {results[0]?.browser} on a Linux runner, packages
+          served from the same machine, network speed and delay emulated by the browser.
         </li>
         <li>The cache is empty on every load. A repeat visit is faster for both.</li>
         <li>One app, this site. Another with a deeper or shallower import graph moves the numbers.</li>
