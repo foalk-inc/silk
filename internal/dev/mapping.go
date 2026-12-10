@@ -2,6 +2,7 @@ package dev
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -60,10 +61,24 @@ func (m *mapping) size() (imports, hashed int) {
 	return len(m.made.Imports), len(m.made.Integrity)
 }
 
+// head is what the page gets in place of <!-- importmap -->. It also warns in
+// the browser console of what slows the page, since that is where one is
+// looking when it is slow.
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Head(prefix, udone, "development")
+	head, err := m.made.Head(prefix, udone, "development")
+	if err != nil {
+		return "", err
+	}
+	for _, slow := range m.made.Slow {
+		message, err := json.Marshal("udone: slow import: " + slow.String()) // escapes <, so it stays inside the script
+		if err != nil {
+			return "", err
+		}
+		head += "<script>console.warn(" + string(message) + ")</script>"
+	}
+	return head, nil
 }
 
 func (m *mapping) loader(prefix string) (string, error) {

@@ -74,6 +74,8 @@ export default function PackageManagement() {
         package loads as published instead if you import it whole (<code>import * as</code> or{" "}
         <code>import()</code>), or if another package imports it too. When that means 100 files or
         more, <code>tidy</code>, <code>dev</code> and <code>build</code> warn and say what caused it.
+        {" "}
+        <code>dev</code> says it in the browser console too.
       </p>
 
       <h2>When versions change</h2>
