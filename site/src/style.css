@@ -340,7 +340,6 @@ code {
 /* ---------- Install ---------- */
 .install-command {
   margin: 0;
-  border-top: 1px solid var(--code-line);
   padding: 1rem 1.25rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -401,22 +400,24 @@ code {
 }
 
 /* ---------- Agent prompt ---------- */
-.agent-bar {
+/* Both cards open with a bar of one height, its copy button on the right. */
+.start-bar {
+  min-height: 3.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.6rem 0.6rem 0.6rem 1.25rem;
+  padding-right: 0.6rem;
   border-bottom: 1px solid var(--code-line);
   color: var(--code-dim);
   font-size: 0.85rem;
 }
 
-.agent-bar p {
-  margin: 0;
+.start-bar p {
+  margin: 0 0 0 1.25rem;
 }
 
-.agent-copy {
+.copy-button {
   flex-shrink: 0;
   padding: 0.4rem 1rem;
   border: 1px solid var(--dashi);
@@ -428,7 +429,7 @@ code {
   cursor: pointer;
 }
 
-.agent-copy:hover {
+.copy-button:hover {
   background: var(--code-tint-strong);
 }
 

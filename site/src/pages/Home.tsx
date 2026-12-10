@@ -57,7 +57,7 @@ const features: readonly Feature[] = [
 
 const steps = [
   {
-    title: "Write TSX, nothing else",
+    title: "Write JS or TS, nothing else",
     body:
       "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
   },
@@ -131,7 +131,7 @@ export default function Home() {
       </section>
 
       <section class="frameworks" aria-label="Frameworks">
-        <p>Works with the TSX you already write</p>
+        <p>Works with the JS, TS, JSX and TSX you already write</p>
         <ul>
           <For each={frameworks}>
             {(fw) => (
@@ -164,7 +164,7 @@ export default function Home() {
 
       <section class="section" aria-labelledby="how-title">
         <p class="kicker">How it works</p>
-        <h2 id="how-title" class="section-title">From TSX to the browser, with nothing between</h2>
+        <h2 id="how-title" class="section-title">From your code to the browser, with nothing between</h2>
         <ol class="steps">
           <For each={steps}>
             {(step, i) => (
