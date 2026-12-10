@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -110,9 +111,15 @@ func (s *sources) interval() time.Duration {
 func (s *sources) event(e fsnotify.Event) bool {
 	if e.Has(fsnotify.Remove) || e.Has(fsnotify.Rename) {
 		// A directory that goes loses its watch; one that comes back needs a
-		// new one. Its files were seen to change before, if they did.
+		// new one. Its files were seen to change before, if they did. A
+		// directory moved away reports only itself, not those under it.
 		if rel, err := filepath.Rel(s.dir, e.Name); err == nil {
-			delete(s.watched, filepath.ToSlash(rel))
+			gone := filepath.ToSlash(rel)
+			for name := range s.watched {
+				if name == gone || strings.HasPrefix(name, gone+"/") {
+					delete(s.watched, name)
+				}
+			}
 		}
 		return false
 	}
