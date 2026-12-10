@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 //go:embed client.js
@@ -124,6 +125,15 @@ func (s *server) watch(ctx context.Context) {
 				}
 			}
 			s.clients.send(ctx, m)
+			// Tailwind's CSS holds the classes the sources use, so any change
+			// to them can change it. A reload fetches it anyway.
+			if s.styles != nil && (m.Type == "update" || m.Type == "css") {
+				for _, id := range s.tailwindSheets() {
+					if id != m.ID {
+						s.clients.send(ctx, message{Type: "css", ID: id})
+					}
+				}
+			}
 			return nil
 		})
 		if err != nil {
@@ -135,6 +145,26 @@ func (s *server) watch(ctx context.Context) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// tailwindSheets lists the style sheets under src that Tailwind compiles, as
+// the page names them.
+func (s *server) tailwindSheets() []string {
+	var ids []string
+	err := fs.WalkDir(s.app, "src", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || path.Ext(name) != ".css" {
+			return err
+		}
+		content, err := fs.ReadFile(s.app, name)
+		if err == nil && tailwind.Uses(content) {
+			ids = append(ids, "/"+name)
+		}
+		return err
+	})
+	if err != nil {
+		s.log.Debug("tailwind", "err", err) // editors briefly rename files
+	}
+	return ids
 }
 
 func (s *server) change(ctx context.Context, name string) message {

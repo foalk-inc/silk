@@ -90,6 +90,8 @@ React is published as CommonJS only, which a browser cannot load as a module. Wi
 
 `build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `tidy` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `tidy` records those package files under `preload`. Run `tidy` again after updating udone if `build` says the record does not cover an import.
 
+With the `tailwind` plugin, `dev` and `build` compile the style sheets under `src` that `@import "tailwindcss"`, by running Tailwind's standalone executable of the version in `js.lock`. The first run downloads it into udone's cache (about 100 MB), and `js.importmap.json` pins its hash.
+
 ## Testing
 
 The Go tests load the WASM, so build it first. To skip the Rust build, download one that CI built:

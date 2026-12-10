@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
+- `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 
 ## [v0.3.0] - 2026-12-10
 
