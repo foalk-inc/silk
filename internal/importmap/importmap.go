@@ -30,16 +30,23 @@ type compiler interface {
 }
 
 // Record is js.importmap.json. Files are written as "name@version/path", which
-// is the same below the local prefix and below the CDN.
+// is the same below the local prefix and below the CDN. dev and the dev
+// server use the embedded Map; build uses Production.
 type Record struct {
-	Lock      string            `json:"lock"` // LockID of the js.lock it was made from
+	Lock string `json:"lock"` // LockID of the js.lock it was made from
+	// Plugins are the plugins of package.json the record was made with.
+	Plugins    []string `json:"plugins,omitempty"`
+	Map                 // the development files
+	Production Map      `json:"production"` // the files of the production build
+}
+
+// Map is what the browser needs to load the packages of one build.
+type Map struct {
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
 	// Process reports whether a package file the browser loads as a module
 	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
-	// Plugins are the plugins of package.json the record was made with.
-	Plugins []string `json:"plugins,omitempty"`
 
 	// With the commonjs plugin: CommonJS lists, sorted, the specifiers in
 	// Imports whose file is CommonJS. A browser cannot load those as modules,
@@ -90,15 +97,16 @@ func Write(name string, r *Record) (bool, error) {
 // a bundler would have put in its place, and nothing else of Node: NODE_ENV
 // is the de facto flag for development checks, while Buffer, global and the
 // rest belong to Node itself. A classic script runs before any module, so it
-// is in place before the packages load. Both dev and build use development
-// builds, hence one value.
-const processShim = `<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`
+// is in place before the packages load.
+func processShim(nodeEnv string) string {
+	return `<script>globalThis.process = { env: { NODE_ENV: "` + nodeEnv + `" } };</script>`
+}
 
 // Head is what index.html gets in place of <!-- importmap -->: the import map
 // with every package file below prefix and the process shim if a package needs
-// it. The CommonJS specifiers point at their Wrapper below udone, which is
-// where the page finds udone's own files.
-func (r *Record) Head(prefix, udone string) (string, error) {
+// it, with nodeEnv as its NODE_ENV. The CommonJS specifiers point at their
+// Wrapper below udone, which is where the page finds udone's own files.
+func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 	imports, integrity := map[string]string{}, map[string]string{}
 	for specifier, file := range r.Imports {
 		imports[specifier] = prefix + file
@@ -115,31 +123,50 @@ func (r *Record) Head(prefix, udone string) (string, error) {
 	}
 	head := `<script type="importmap">` + string(mapJSON) + `</script>`
 	if r.Process {
-		head += processShim
+		head += processShim(nodeEnv)
 	}
 	return head, nil
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
-// src/main.tsx once, writes nothing, and reports which files were reached.
-// Every package file gets a hash, taken from the unpacked tree in pkgDir.
-// The result's Lock is left for the caller to set.
+// src/main.tsx once for the development files and once for the production
+// files, writes nothing, and reports which files were reached. Every package
+// file gets a hash, taken from the unpacked tree in pkgDir. The result's Lock
+// is left for the caller to set.
+//
+// Each walk compiles the app's TSX with the compiler of its build, since
+// what the compiled code imports, such as the JSX runtime, differs. The
+// production walk also sets process.env.NODE_ENV to "production", so that a
+// CommonJS package that picks its file by it reaches only the production one.
 //
 // A CommonJS package is an error unless plugins has CommonJSPlugin. With it,
 // the record also holds what the loader needs to run the CommonJS files.
-func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
+func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
 		if plugin != CommonJSPlugin {
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, CommonJSPlugin)
 		}
 	}
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, []string{"development"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, nil, map[string]string{"process.env.NODE_ENV": `"production"`})
+	if err != nil {
+		return nil, err
+	}
+	return &Record{Plugins: plugins, Map: *developed, Production: *produced}, nil
+}
+
+// makeMap walks the app once, resolving `exports` with the given conditions.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins, conditions []string, define map[string]string) (*Map, error) {
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
-		Conditions: []string{"development"},
+		Conditions: conditions, Define: define,
 		Plugins: []api.Plugin{{Name: "tsx", Setup: func(b api.PluginBuild) {
 			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
 		}}},
@@ -169,7 +196,7 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		}
 		return "", fmt.Errorf("%s is not part of a locked package", file)
 	}
-	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}, Plugins: plugins}
+	made := &Map{Imports: map[string]string{}, Integrity: map[string]string{}}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)
 	if commonJS {
 		made.Requires, made.Exports = map[string]map[string]string{}, map[string][]string{}

@@ -31,16 +31,19 @@ type fetcher interface {
 
 // Options describe the app that Serve serves.
 type Options struct {
-	Compiler compiler
-	Fetcher  fetcher
-	AppDir   string
-	CacheDir string // empty: no cache, packages load from CDN
-	PkgDir   string // the unpacked packages of the lock; empty without a cache
-	LockID   string
-	Packages []npm.Package // as locked
-	Declared npm.Manifest
-	CDN      string
-	Log      *slog.Logger
+	Compiler compiler // for development
+	// Production compiles for production, only to find what a production
+	// build imports for js.importmap.json.
+	Production compiler
+	Fetcher    fetcher
+	AppDir     string
+	CacheDir   string // empty: no cache, packages load from CDN
+	PkgDir     string // the unpacked packages of the lock; empty without a cache
+	LockID     string
+	Packages   []npm.Package // as locked
+	Declared   npm.Manifest
+	CDN        string
+	Log        *slog.Logger
 }
 
 type server struct {
@@ -54,7 +57,7 @@ type server struct {
 // Serve serves the app on ln until ctx is done.
 func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	imports := &mapping{
-		c: o.Compiler, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
+		c: o.Compiler, production: o.Production, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
 		lockID: o.LockID, packages: o.Packages, declared: o.Declared, log: o.Log,
 	}
 	if err := imports.load(); err != nil {

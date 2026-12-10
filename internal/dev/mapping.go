@@ -20,15 +20,16 @@ import (
 // mapping keeps js.importmap.json covering what the app imports while dev runs.
 // It never changes js.lock: only locked versions can appear in it.
 type mapping struct {
-	c        compiler
-	fetcher  fetcher
-	appDir   string
-	cacheDir string // empty: no cache
-	pkgDir   string // empty: no cache
-	lockID   string
-	packages []npm.Package
-	declared npm.Manifest
-	log      *slog.Logger
+	c          compiler
+	production compiler // only for making the record
+	fetcher    fetcher
+	appDir     string
+	cacheDir   string // empty: no cache
+	pkgDir     string // empty: no cache
+	lockID     string
+	packages   []npm.Package
+	declared   npm.Manifest
+	log        *slog.Logger
 
 	mu   sync.Mutex
 	made importmap.Record
@@ -36,8 +37,9 @@ type mapping struct {
 
 func (m *mapping) path() string { return filepath.Join(m.appDir, "js.importmap.json") }
 
-// load reads the record. A missing or outdated one is left empty, so that the
-// next refresh makes it again.
+// load reads the record. A missing or outdated one, or one made before the
+// production map existed, is left empty, so that the next refresh makes it
+// again.
 func (m *mapping) load() error {
 	made, err := importmap.Read(m.path())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -45,7 +47,7 @@ func (m *mapping) load() error {
 	} else if err != nil {
 		return err
 	}
-	if made.Lock == m.lockID && slices.Equal(made.Plugins, m.declared.Udone.Plugins) {
+	if made.Lock == m.lockID && slices.Equal(made.Plugins, m.declared.Udone.Plugins) && made.Production.Imports != nil {
 		m.made = made
 	}
 	return nil
@@ -61,13 +63,13 @@ func (m *mapping) size() (imports, hashed int) {
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Head(prefix, udone)
+	return m.made.Head(prefix, udone, "development")
 }
 
 func (m *mapping) loader(prefix string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Loader(prefix)
+	return m.made.Loader(prefix, "development")
 }
 
 func (m *mapping) wrapper(specifier string) (string, bool) {
@@ -113,7 +115,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	if err := m.fetcher.Fetch(ctx, cacheDir, pkgDir, m.packages); err != nil {
 		return false, err
 	}
-	made, err := importmap.Make(ctx, m.c, m.appDir, pkgDir, m.packages, m.declared.Udone.Plugins)
+	made, err := importmap.Make(ctx, m.c, m.production, m.appDir, pkgDir, m.packages, m.declared.Udone.Plugins)
 	if err != nil {
 		return false, err
 	}

@@ -15,21 +15,25 @@ type Compiler struct {
 	// transform imports, such as "react" or "preact". Empty keeps esbuild's
 	// classic transform, which calls React.createElement in scope.
 	ImportSource string
+	// Production uses the production JSX runtime and minifies the output.
+	// Otherwise the development runtime is used, as the Solid compiler does
+	// with its own output.
+	Production bool
 }
 
-// Compile compiles source, named name in messages. The development runtime
-// is used, as the Solid compiler does with its own output.
+// Compile compiles source, named name in messages.
 func (c Compiler) Compile(ctx context.Context, name string, source []byte) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	options := api.TransformOptions{
 		Loader: api.LoaderTSX, Format: api.FormatDefault, Sourcefile: name,
+		MinifyWhitespace: c.Production, MinifyIdentifiers: c.Production, MinifySyntax: c.Production,
 	}
 	if c.ImportSource != "" {
 		options.JSX = api.JSXAutomatic
 		options.JSXImportSource = c.ImportSource
-		options.JSXDev = true
+		options.JSXDev = !c.Production
 	}
 	result := api.Transform(string(source), options)
 	if len(result.Errors) > 0 {

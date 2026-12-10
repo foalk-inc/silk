@@ -1,9 +1,9 @@
 // udone's CommonJS loader, which `config` precedes: the package prefix, the
-// integrity of each CommonJS file, and where each require in it leads.
+// integrity of each CommonJS file, the NODE_ENV the packages see, and where each require in it leads.
 
 // Packages read NODE_ENV to turn on their development checks. They get it as
 // an argument, so the page needs no global process.
-const process = { env: { NODE_ENV: "development" } };
+const process = { env: { NODE_ENV: config.nodeEnv } };
 
 const loading = new Map(); // file → promise of its source, or of its namespace
 const sources = new Map(); // CommonJS file → source

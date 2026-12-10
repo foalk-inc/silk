@@ -38,7 +38,7 @@ func testServe(tb testing.TB, ctx context.Context) (string, context.CancelFunc, 
 	done := make(chan error, 1)
 	go func() {
 		done <- Serve(ctx, ln, Options{
-			Compiler: wasmtest.Helper(tb), Fetcher: npmtest.Client(tb, ""), AppDir: app, LockID: "lock-1",
+			Compiler: wasmtest.Helper(tb), Production: wasmtest.Helper(tb).Production(), Fetcher: npmtest.Client(tb, ""), AppDir: app, LockID: "lock-1",
 			Packages: []npm.Package{greet}, Declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
 			CDN: "https://cdn.test/npm/", Log: slog.New(slog.DiscardHandler),
 		})

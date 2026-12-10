@@ -27,13 +27,14 @@ func WrapperPath(specifier string) string {
 	return "cjs/" + specifier + ".js"
 }
 
-// Loader is the loader for the record, fetching package files below prefix.
-func (r *Record) Loader(prefix string) (string, error) {
+// Loader is the loader for the map, fetching package files below prefix. The
+// packages it runs see nodeEnv as process.env.NODE_ENV.
+func (r *Map) Loader(prefix, nodeEnv string) (string, error) {
 	integrity := map[string]string{}
 	for file := range r.Requires {
 		integrity[file] = r.Integrity[file]
 	}
-	config, err := json.Marshal(map[string]any{"prefix": prefix, "requires": r.Requires, "integrity": integrity})
+	config, err := json.Marshal(map[string]any{"prefix": prefix, "nodeEnv": nodeEnv, "requires": r.Requires, "integrity": integrity})
 	if err != nil {
 		return "", err
 	}
@@ -43,7 +44,7 @@ func (r *Record) Loader(prefix string) (string, error) {
 // Wrapper is the ES module for a CommonJS specifier of the record. Its
 // default export is module.exports, or its default when the file was compiled
 // from an ES module, as bundlers do; each name in Exports is a named export.
-func (r *Record) Wrapper(specifier string) (string, bool) {
+func (r *Map) Wrapper(specifier string) (string, bool) {
 	if !slices.Contains(r.CommonJS, specifier) {
 		return "", false
 	}

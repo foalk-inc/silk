@@ -34,7 +34,7 @@ func testMapping(tb testing.TB, main string) (*mapping, *atomic.Int32) {
 		"extra.js": `export const extra = 1;`,
 	})
 	return &mapping{
-		c: wasmtest.Helper(tb), fetcher: npmtest.Client(tb, ""), log: slog.New(slog.DiscardHandler),
+		c: wasmtest.Helper(tb), production: wasmtest.Helper(tb).Production(), fetcher: npmtest.Client(tb, ""), log: slog.New(slog.DiscardHandler),
 		appDir: apptest.App(tb, map[string]string{"src/main.tsx": main}), lockID: "lock-1",
 		packages: []npm.Package{greet}, declared: npm.Manifest{Dependencies: map[string]string{"greet": "^1.0.0"}},
 	}, downloads
@@ -149,6 +149,24 @@ func TestMapping_Load(t *testing.T) {
 	}
 }
 
+func TestMapping_Load_BeforeProductionMap(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	m, _ := testMapping(t, importsGreet)
+	_, err := m.refresh(ctx)
+	require.NoError(t, err)
+	record, err := importmap.Read(m.path())
+	require.NoError(t, err)
+	record.Production = importmap.Map{}
+	_, err = importmap.Write(m.path(), &record)
+	require.NoError(t, err)
+	reopened := &mapping{appDir: m.appDir, lockID: "lock-1"}
+
+	require.NoError(t, reopened.load())
+
+	assert.Empty(t, reopened.made.Imports, "build would fail on it, so dev must make the record again")
+}
+
 func TestMapping_Refresh_CommonJS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -159,7 +177,7 @@ func TestMapping_Refresh_CommonJS(t *testing.T) {
 	declared := npm.Manifest{Dependencies: map[string]string{"old": "^1.0.0"}}
 	declared.Udone.Plugins = []string{importmap.CommonJSPlugin}
 	m := &mapping{
-		c: wasmtest.Helper(t), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
+		c: wasmtest.Helper(t), production: wasmtest.Helper(t).Production(), fetcher: npmtest.Client(t, ""), log: slog.New(slog.DiscardHandler),
 		appDir:   apptest.App(t, map[string]string{"src/main.tsx": `import { hello } from "old"; document.title = hello();`}),
 		lockID:   "lock-1",
 		packages: []npm.Package{old}, declared: declared,
