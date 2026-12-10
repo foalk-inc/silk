@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -60,8 +61,9 @@ type styleCompiler interface {
 type server struct {
 	c       compiler
 	styles  styleCompiler
-	dir     string // the app on disk
-	app     fs.FS  // the same app
+	dir     string         // the app on disk
+	app     fs.FS          // the same app
+	compat  compat.Imports // the imports the app's plugins allow
 	imports *mapping
 	clients *hub
 	refresh bool // the react-refresh plugin is on
@@ -98,6 +100,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
 		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
+		compat:  compat.Of(o.Declared.Udone.Plugins),
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
@@ -234,8 +237,16 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
+		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included, or add "+quote(compat.TSPlugin)+" to udone.plugins", http.StatusNotFound)
 		return
+	}
+	if sheet, ok := strings.CutSuffix(name, ".js"); ok && s.compat.CSS && path.Ext(sheet) == ".css" {
+		// A file of that name is served as it is.
+		_, own := fs.Stat(s.app, name)
+		if _, err := fs.Stat(s.app, sheet); err == nil && errors.Is(own, fs.ErrNotExist) {
+			module(w, compat.StyleModule(path.Base(sheet)))
+			return
+		}
 	}
 	if path.Ext(name) == ".css" {
 		if content, err := fs.ReadFile(s.app, name); err == nil && tailwind.Uses(content) {
@@ -243,7 +254,8 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !importmap.Compiled(path.Ext(name)) {
+	plain := path.Ext(name) == ".js" || path.Ext(name) == ".mjs"
+	if !importmap.Compiled(path.Ext(name)) && !plain {
 		http.ServeFileFS(w, r, s.app, name)
 		return
 	}
@@ -252,8 +264,15 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	code, err := s.c.Compile(r.Context(), path.Base(name), source)
+	code, err := string(source), nil
+	if !plain {
+		code, err = s.c.Compile(r.Context(), path.Base(name), source)
+	}
+	if err == nil {
+		code, err = s.compat.Rewrite(s.dir, name, code, false)
+	}
 	if err != nil {
+		s.log.Error("module", "file", name, "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

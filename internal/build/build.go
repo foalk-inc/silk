@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
@@ -55,7 +56,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return err
 	}
 	head += preloads(cdn, app.Static, &made.Production)
-	if err := copyApp(ctx, c, styles, appDir, outDir, head, made); err != nil {
+	if err := copyApp(ctx, c, styles, compat.Of(plugins), appDir, outDir, head, made); err != nil {
 		return err
 	}
 	return writeModules(outDir, cdn, &made.Production)
@@ -136,7 +137,7 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
 // import map into index.html.
-func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, head string, made *importmap.Record) error {
+func copyApp(ctx context.Context, c compiler, styles styleCompiler, imports compat.Imports, appDir, outDir, head string, made *importmap.Record) error {
 	written := map[string]string{} // output file -> the app file it came from
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -184,10 +185,24 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outD
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
-			if content, err = relativeImports(code); err != nil {
+			code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, true)
+			if err == nil {
+				content, err = relativeImports(code)
+			}
+			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
 			target = filepath.Join(outDir, filepath.FromSlash(builtName(filepath.ToSlash(rel))))
+		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+			// A plain module is copied as it is, unless a plugin has its
+			// imports rewritten.
+			code, err := imports.Rewrite(appDir, filepath.ToSlash(rel), string(content), false)
+			if err == nil && imports.Any() {
+				content, err = relativeImports(code)
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
 		}
 		if prior, ok := written[target]; ok {
 			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
@@ -195,6 +210,15 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outD
 		written[target] = filepath.ToSlash(rel)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
+		}
+		if imports.CSS && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
+			// What an import of the style sheet loads.
+			if _, err := os.Stat(name + ".js"); err == nil {
+				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))
+			}
+			if err := os.WriteFile(target+".js", []byte(compat.StyleModule(filepath.Base(target))), 0o644); err != nil {
+				return err
+			}
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
@@ -298,7 +322,7 @@ func relativeImports(code string) ([]byte, error) {
 		return m[1] + `"` + specifier + `"`
 	})
 	if missing != "" {
-		return nil, fmt.Errorf("imports %q without its file name; write the extension too", missing)
+		return nil, fmt.Errorf("imports %q without its file name; write the extension, or add %q to udone.plugins in package.json", missing, compat.TSPlugin)
 	}
 	return []byte(built), nil
 }
