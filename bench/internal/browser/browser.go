@@ -34,12 +34,11 @@ func DefaultPath() string {
 
 // Sample is one load.
 type Sample struct {
-	Ready    float64  `json:"ready"` // ms from navigation until the load event has ended and #root has content
-	LCP      float64  `json:"lcp"`   // ms to the largest contentful paint
-	Requests int      `json:"requests"`
-	Bytes    float64  `json:"bytes"` // transferred
-	Waves    int      `json:"waves"` // round trips in a row, by when requests start
-	Slow     []string `json:"slow"`  // requests that took over 1.5 s
+	Ready    float64 `json:"ready"` // ms from navigation until the load event has ended and #root has content
+	LCP      float64 `json:"lcp"`   // ms to the largest contentful paint
+	Requests int     `json:"requests"`
+	Bytes    float64 `json:"bytes"` // transferred
+	Waves    int     `json:"waves"` // round trips in a row, by when requests start
 }
 
 // Browser is a headless Chrome, driven over the DevTools protocol.
@@ -223,9 +222,6 @@ const collectScript = `(() => {
     ready: Math.max(window.__ready, nav.loadEventEnd), lcp: window.__lcp, waves,
     requests: res.length + 1,
     bytes: res.reduce((n, e) => n + e.transferSize, nav.transferSize),
-    slow: res.filter(e => e.responseEnd - e.startTime > 1500)
-      .map(e => e.name.split('/').slice(-2).join('/') + ' start ' + Math.round(e.startTime) + ' end ' + Math.round(e.responseEnd)
-        + ' (wait ' + Math.round(e.requestStart - e.startTime) + ', response ' + Math.round(e.responseStart - e.requestStart) + ')'),
   });
 })()`
 

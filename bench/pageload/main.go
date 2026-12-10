@@ -25,7 +25,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/foalk-inc/udone/bench/internal/browser"
 	"log"
 	"math"
 	"math/big"
@@ -39,6 +38,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/foalk-inc/udone/bench/internal/browser"
 )
 
 func main() {
@@ -101,7 +102,6 @@ func run(ctx context.Context, dist, tree string, port int, chromePath string, ru
 	}
 	defer chrome.Close()
 
-	fmt.Printf("rtt %d ms, %.0f Mbit/s, %d runs per variant, %s\n", rtt, mbps, runs, chrome.Version)
 	url := func(variant string) string {
 		return fmt.Sprintf("https://127.0.0.1:%d/%s/index.html", port, variant)
 	}
@@ -124,6 +124,11 @@ func run(ctx context.Context, dist, tree string, port int, chromePath string, ru
 		}
 		for _, variant := range order {
 			s, err := chrome.Load(ctx, url(variant), emulation)
+			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+				// The page never finished within Load's own limit: stuck too.
+				stuck[variant]++
+				continue
+			}
 			if err != nil {
 				return err
 			}
@@ -145,7 +150,7 @@ func run(ctx context.Context, dist, tree string, port int, chromePath string, ru
 	if jsonPath == "" {
 		return nil
 	}
-	data, err := json.MarshalIndent(r, "", "	")
+	data, err := json.MarshalIndent(r, "", "\t")
 	if err != nil {
 		return err
 	}
@@ -155,9 +160,10 @@ func run(ctx context.Context, dist, tree string, port int, chromePath string, ru
 // stalled is how long a load may take before it counts as stuck, not slow.
 const stalled = 10 * time.Second
 
-// report is what a run found, and the file -json writes.
+// sample is one load.
 type sample = browser.Sample
 
+// report is what a run found, and the file -json writes.
 type report struct {
 	Date     string         `json:"date"`
 	Commit   string         `json:"commit,omitempty"`

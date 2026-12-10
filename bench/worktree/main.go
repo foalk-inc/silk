@@ -37,7 +37,6 @@ import (
 )
 
 func main() {
-	root := flag.String("root", ".", "the udone repository")
 	bin := flag.String("udone", "", "the udone command (go build ./cmd/udone)")
 	wasm := flag.String("wasm", "", "udone-solid.wasm")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
@@ -51,14 +50,18 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	cfg := config{root: *root, bin: *bin, wasm: *wasm, chrome: *chrome, runs: *runs, many: *many, manyRuns: *manyRuns, add: new(sync.Mutex)}
+	root, err := output(context.Background(), ".", "git", "rev-parse", "--show-toplevel")
+	if err != nil {
+		log.Fatal(err)
+	}
+	cfg := config{root: root, bin: *bin, wasm: *wasm, chrome: *chrome, runs: *runs, many: *many, manyRuns: *manyRuns, add: new(sync.Mutex)}
 	if err := run(context.Background(), cfg, *only, *jsonPath); err != nil {
 		log.Fatal(err)
 	}
 }
 
 type config struct {
-	root, bin, wasm, chrome string
+	root, bin, wasm, chrome string // root: of the repository, where the fixtures are
 	runs, many, manyRuns    int
 	add                     *sync.Mutex // orders git worktree add, which cannot run twice at once
 }
@@ -189,7 +192,11 @@ func run(ctx context.Context, cfg config, only, jsonPath string) error {
 			if err := os.RemoveAll(cache); err != nil {
 				return err
 			}
-			r, err := oneWorktree(ctx, cfg, b, t, repo, cache, filepath.Join(work, t.name, "wt-cold-"+strconv.Itoa(i)))
+			dir := filepath.Join(work, t.name, "wt-cold-"+strconv.Itoa(i))
+			r, err := oneWorktree(ctx, cfg, b, t, repo, cache, dir)
+			if err == nil {
+				r.Files, r.Bytes, err = footprint(dir, cache)
+			}
 			if err != nil {
 				return fmt.Errorf("%s cold: %w", t.name, err)
 			}
@@ -197,7 +204,11 @@ func run(ctx context.Context, cfg config, only, jsonPath string) error {
 		}
 		// The last cold run filled the cache.
 		for i := range cfg.runs {
-			r, err := oneWorktree(ctx, cfg, b, t, repo, cache, filepath.Join(work, t.name, "wt-warm-"+strconv.Itoa(i)))
+			dir := filepath.Join(work, t.name, "wt-warm-"+strconv.Itoa(i))
+			r, err := oneWorktree(ctx, cfg, b, t, repo, cache, dir)
+			if err == nil {
+				r.Files, r.Bytes, err = footprint(dir, cache)
+			}
 			if err != nil {
 				return fmt.Errorf("%s warm: %w", t.name, err)
 			}
@@ -255,6 +266,7 @@ func commitFixture(ctx context.Context, cfg config, t tool, repo string) (string
 }
 
 // oneWorktree adds a worktree and gets its page on screen, timing each step.
+// Its files are left for footprint.
 func oneWorktree(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, cache, dir string) (result, error) {
 	var r result
 	begin := time.Now()
@@ -298,15 +310,15 @@ func oneWorktree(ctx context.Context, cfg config, b *browser.Browser, t tool, re
 	}
 	r.Server = ms(time.Since(step))
 
-	step = time.Now()
-	if _, err := b.Load(ctx, "http://"+addr+"/", browser.Network{BytesPerSecond: -1}); err != nil {
+	// Load also opens a fresh browser context and waits after the page is
+	// ready, for its last requests; neither is the worktree's time.
+	s, err := b.Load(ctx, "http://"+addr+"/", browser.Network{BytesPerSecond: -1})
+	if err != nil {
 		return r, err
 	}
-	r.Page = ms(time.Since(step))
-	r.Total = ms(time.Since(begin))
-
-	r.Files, r.Bytes, err = footprint(dir, cache)
-	return r, err
+	r.Page = s.Ready
+	r.Total = r.Checkout + r.Install + r.Server + r.Page
+	return r, nil
 }
 
 // repeatedAtOnce makes cfg.many worktrees together cfg.manyRuns times, with the
@@ -330,18 +342,20 @@ func repeatedAtOnce(ctx context.Context, cfg config, b *browser.Browser, t tool,
 func atOnce(ctx context.Context, cfg config, b *browser.Browser, t tool, repo, cache, base string) (many, error) {
 	m := many{Tool: t.name, Worktrees: cfg.many}
 	begin := time.Now()
+	ends := make([]float64, cfg.many) // when each page was ready, in ms from begin
 	var g errgroup.Group
 	for i := range cfg.many {
 		g.Go(func() error {
-			_, err := oneWorktree(ctx, cfg, b, t, repo, cache, base+"-"+strconv.Itoa(i))
+			start := ms(time.Since(begin))
+			r, err := oneWorktree(ctx, cfg, b, t, repo, cache, base+"-"+strconv.Itoa(i))
+			ends[i] = start + r.Total
 			return err
 		})
 	}
 	if err := g.Wait(); err != nil {
 		return m, err
 	}
-	m.TotalMs = ms(time.Since(begin))
-	// oneWorktree stops its server but leaves the files.
+	m.TotalMs = slices.Max(ends)
 	for i := range cfg.many {
 		// git names a worktree after its directory, so these must differ from run to run.
 		dir := base + "-" + strconv.Itoa(i)

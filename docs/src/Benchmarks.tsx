@@ -1,6 +1,5 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
-import Worktrees from "./Worktrees.tsx";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
 
 const reproduce = `udone build -cdn https://127.0.0.1:8443/npm/ -out dist site
@@ -25,9 +24,6 @@ function network(report: Report): string {
 export default function Benchmarks() {
   return (
     <>
-      <h2>A new git worktree</h2>
-      <Worktrees />
-
       <h2>Page load of a build</h2>
       <p>
         Time until the page shows its first content, and until its largest paint, for the same
