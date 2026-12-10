@@ -2,6 +2,8 @@ package build
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,7 +41,7 @@ type bundled struct {
 	// modules.
 	script string
 	// entries maps each entry, relative to the app, to the file written for
-	// it, relative to the output.
+	// it, relative to the output: script, or a file that imports it.
 	entries map[string]string
 }
 
@@ -55,6 +57,10 @@ type bundled struct {
 // own file only imports it: modules run once, in the order of the entries.
 // The join starts each entry with import(), so that, as with separate
 // scripts, one that awaits at the top or throws does not hold up the next.
+//
+// Every file bundle writes is named by its content, as src/main.1a2b3c4d.js,
+// so that a host can keep it for good; index.html, which names them, is
+// revalidated.
 //
 // esbuild keeps what the browser would do with the separate files: every
 // module keeps its own scope, the app's modules run in the same order,
@@ -101,17 +107,21 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, out
 	if len(result.OutputFiles) != 1 {
 		return nil, fmt.Errorf("bundling the app made %d files, not one", len(result.OutputFiles))
 	}
-	made.script = script
-	if err := writeFile(outDir, script, relativePaths(string(result.OutputFiles[0].Contents), path.Dir(script))); err != nil {
+	code := relativePaths(string(result.OutputFiles[0].Contents), path.Dir(script))
+	made.script = contentName(script, code)
+	if err := writeFile(outDir, made.script, code); err != nil {
 		return nil, err
 	}
-	if len(entries) > 1 {
-		for _, entry := range relEntries {
-			out := made.entries[entry]
-			code := `import "` + relativeURL(path.Dir(out), appEntry+".js") + `";`
-			if err := writeFile(outDir, out, code); err != nil {
-				return nil, err
-			}
+	if len(entries) == 1 {
+		made.entries[relEntries[0]] = made.script
+		return made, nil
+	}
+	for _, entry := range relEntries {
+		out := made.entries[entry]
+		code := `import "` + relativeURL(path.Dir(out), made.script) + `";`
+		made.entries[entry] = contentName(out, code)
+		if err := writeFile(outDir, made.entries[entry], code); err != nil {
+			return nil, err
 		}
 	}
 	return made, nil
@@ -272,6 +282,14 @@ func relativeURL(dir, target string) string {
 		rel = "./" + rel
 	}
 	return rel
+}
+
+// contentName is name with the start of the SHA-256 of code before its
+// extension: src/main.js as src/main.1a2b3c4d.js.
+func contentName(name, code string) string {
+	sum := sha256.Sum256([]byte(code))
+	ext := path.Ext(name)
+	return strings.TrimSuffix(name, ext) + "." + hex.EncodeToString(sum[:4]) + ext
 }
 
 // writeFile writes code at rel below outDir.

@@ -42,7 +42,7 @@ func TestBuild_Compat(t *testing.T) {
 		require.NoError(t, err)
 		return string(content)
 	}
-	main := read("src/main.js")
+	_, main := readHashed(t, out, "src/main")
 	assert.Contains(t, main, `"./style.css.js"`)
 	assert.Contains(t, main, `console.log(1,1)`, "the alias and the folder's index are bundled")
 	assert.NotContains(t, main, "lib/a")

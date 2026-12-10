@@ -2,6 +2,8 @@ package build
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,6 +46,24 @@ func testBuildApp(tb testing.TB, files map[string]string) string {
 	return app
 }
 
+// readHashed reads the file that bundle wrote for name, relative to out and
+// without .js, whose name carries a hash of its content, and returns its
+// name relative to out with it.
+func readHashed(tb testing.TB, out, name string) (string, string) {
+	tb.Helper()
+	found, err := filepath.Glob(filepath.Join(out, filepath.FromSlash(name)) + ".*.js")
+	require.NoError(tb, err)
+	require.Len(tb, found, 1, "one file for %s", name)
+	content, err := os.ReadFile(found[0])
+	require.NoError(tb, err)
+	rel, err := filepath.Rel(out, found[0])
+	require.NoError(tb, err)
+	rel = filepath.ToSlash(rel)
+	sum := sha256.Sum256(content)
+	require.Equal(tb, name+"."+hex.EncodeToString(sum[:4])+".js", rel, "the name carries the hash of the content")
+	return rel, string(content)
+}
+
 const testPage = `<link rel="stylesheet" href="/src/style.css" /><!-- importmap -->` +
 	`<script type="module" src="/src/main.tsx"></script><a href="https://example.test/">x</a>`
 
@@ -73,14 +93,12 @@ func TestBuild(t *testing.T) {
 		}
 		return err
 	}))
-	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", "src/main.js", "src/style.css", "vendor/vendor.css"}, built,
+	script, main := readHashed(t, out, "src/main")
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", script, "src/style.css", "vendor/vendor.css"}, built,
 		"the app's modules are bundled into the entry's file")
-
-	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
-	require.NoError(t, err)
-	assert.Contains(t, string(main), `from"greet"`, "package imports stay bare for the import map, and the output is minified")
-	assert.NotContains(t, string(main), "Counter.js", "the app's own modules are in the file")
-	assert.NotContains(t, string(main), "import.meta.hot", "production code has no hot module code")
+	assert.Contains(t, main, `from"greet"`, "package imports stay bare for the import map, and the output is minified")
+	assert.NotContains(t, main, "Counter.js", "the app's own modules are in the file")
+	assert.NotContains(t, main, "import.meta.hot", "production code has no hot module code")
 	style, err := os.ReadFile(filepath.Join(out, "src", "style.css"))
 	require.NoError(t, err)
 	assert.Equal(t, "p{color:red}\n", string(style))
@@ -94,7 +112,7 @@ func TestBuild(t *testing.T) {
 		`<script type="importmap">{"imports":{"@solidjs/web":"https://cdn.test/npm/@solidjs/web@2.0.5/dist/web.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},`+
 		`"integrity":{"https://cdn.test/npm/greet@1.0.0/index.js":"sha384-x"}}</script>`+
 		`<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`+
-		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
+		`<script type="module" src="./`+script+`"></script><a href="https://example.test/">x</a>`, string(page))
 }
 
 func TestBuild_Languages(t *testing.T) {
@@ -111,18 +129,17 @@ func TestBuild_Languages(t *testing.T) {
 
 	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
-	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
-	require.NoError(t, err)
-	assert.NotContains(t, string(main), "number", "types must be stripped")
-	assert.Contains(t, string(main), `from"@solidjs/web"`, "JSX must be compiled by Solid")
-	assert.Contains(t, string(main), `console.log("plain")`, "plain JavaScript is bundled too")
-	assert.NotRegexp(t, `["']\.\.?/`, string(main), "no module is left to import")
+	script, main := readHashed(t, out, "src/main")
+	assert.NotContains(t, main, "number", "types must be stripped")
+	assert.Contains(t, main, `from"@solidjs/web"`, "JSX must be compiled by Solid")
+	assert.Contains(t, main, `console.log("plain")`, "plain JavaScript is bundled too")
+	assert.NotRegexp(t, `["']\.\.?/`, main, "no module is left to import")
 	plain, err := os.ReadFile(filepath.Join(out, "src", "plain.js"))
 	require.NoError(t, err)
 	assert.Equal(t, `console.log("plain");`, string(plain), "plain JavaScript is copied as it is, for a URL may name it")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `src="./src/main.js"`)
+	assert.Contains(t, string(page), `src="./`+script+`"`)
 }
 
 func TestBuild_Preload(t *testing.T) {
@@ -160,22 +177,19 @@ func TestBuild_Entries(t *testing.T) {
 
 	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
-	joined, err := os.ReadFile(filepath.Join(out, "@udone", "app.js"))
-	require.NoError(t, err)
-	assert.Equal(t, 1, strings.Count(string(joined), "++"), "the shared module is there once")
-	assert.Less(t, strings.Index(string(joined), `"a"`), strings.Index(string(joined), `"b"`), "the entries run in the page's order")
-	assert.Equal(t, 2, strings.Count(string(joined), ".catch(reportError)"),
+	app, joined := readHashed(t, out, "@udone/app")
+	assert.Equal(t, 1, strings.Count(joined, "++"), "the shared module is there once")
+	assert.Less(t, strings.Index(joined, `"a"`), strings.Index(joined, `"b"`), "the entries run in the page's order")
+	assert.Equal(t, 2, strings.Count(joined, ".catch(reportError)"),
 		"each entry starts as its script would, though the one before awaits forever")
-	a, err := os.ReadFile(filepath.Join(out, "src", "a.js"))
-	require.NoError(t, err)
-	assert.Equal(t, `import "../@udone/app.js";`, string(a))
-	b, err := os.ReadFile(filepath.Join(out, "src", "b", "b.js"))
-	require.NoError(t, err)
-	assert.Equal(t, `import "../../@udone/app.js";`, string(b))
+	a, aCode := readHashed(t, out, "src/a")
+	assert.Equal(t, `import "../`+app+`";`, aCode)
+	b, bCode := readHashed(t, out, "src/b/b")
+	assert.Equal(t, `import "../../`+app+`";`, bCode)
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `<link rel="modulepreload" href="./@udone/app.js">`)
-	assert.Contains(t, string(page), `<script type="module" src="./src/a.js"></script><script type="module" src="./src/b/b.js"></script>`)
+	assert.Contains(t, string(page), `<link rel="modulepreload" href="./`+app+`">`)
+	assert.Contains(t, string(page), `<script type="module" src="./`+a+`"></script><script type="module" src="./`+b+`"></script>`)
 }
 
 func TestBuild_Modules(t *testing.T) {
@@ -286,13 +300,12 @@ func TestBuild_Modules(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
-			require.NoError(t, err)
+			_, main := readHashed(t, out, "src/main")
 			for _, want := range tt.want {
-				assert.Contains(t, string(main), want)
+				assert.Contains(t, main, want)
 			}
 			for _, not := range tt.wantNot {
-				assert.NotContains(t, string(main), not)
+				assert.NotContains(t, main, not)
 			}
 		})
 	}
