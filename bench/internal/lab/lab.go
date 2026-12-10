@@ -33,10 +33,10 @@ import (
 
 // Serve serves the directories below root at /<name>/ and the packages of
 // tree at /npm/<name>@<version>/, over HTTP/2 (or only HTTP/1.1), with no
-// delay of its own. It caches as a static host's defaults and a CDN do: the
-// pages' files are revalidated on every use, and a package, whose URL names
-// its version, is kept for a year. Text is gzipped when the browser accepts
-// it. It answers over TLS with cert, which the browser must trust: see
+// delay of its own. It caches as a static host and a CDN commonly do: the
+// pages' files are revalidated on every use, but a file whose name carries
+// its hash (see hashed) and a package, whose URL names its version, are kept
+// for a year. Text is gzipped when the browser accepts it. It answers over TLS with cert, which the browser must trust: see
 // Certificate.
 func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http.Server, error) {
 	mux := http.NewServeMux()
@@ -50,6 +50,9 @@ func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			http.ServeFile(w, r, filepath.Join(tree, filepath.FromSlash(path.Join(m[1], m[2]))))
 			return
+		}
+		if hashed.MatchString(r.URL.Path) {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		if path.Ext(r.URL.Path) == ".js" {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
@@ -75,6 +78,11 @@ func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http
 	}()
 	return srv, nil
 }
+
+// hashed matches the paths of files named by their content, which a host can
+// keep for good: udone's modules (Counter.1a2b3c4d.js) and whatever Vite
+// writes below assets/, whose names all carry a hash.
+var hashed = regexp.MustCompile(`(/assets/[^/]+|\.[0-9a-f]{8}\.js)$`)
 
 // gzipped compresses every answer of next for a browser that accepts gzip.
 // Pages, scripts and styles are all text here, and nothing else is served.

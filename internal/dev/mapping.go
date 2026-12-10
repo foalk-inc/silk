@@ -67,7 +67,7 @@ func (m *mapping) size() (imports, hashed int) {
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	head, err := m.made.Head(prefix, udone, "development")
+	head, err := m.made.Head(prefix, udone, "development", nil)
 	if err != nil {
 		return "", err
 	}

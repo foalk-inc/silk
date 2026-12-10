@@ -132,13 +132,27 @@ export default function Commands() {
         </For>
       </dl>
 
+      <div data-since="0.4.0">
+        <h2>Hashed file names</h2>
+        <p>
+          <code>build</code> names the app's modules that the page always loads by their content,
+          as <code>src/Counter.1a2b3c4d.js</code>, and the import map sends imports of{" "}
+          <code>./Counter.js</code> there. Modules keep importing each other by their plain names,
+          so a change to one renames that one alone. A host can keep these files for good: serve
+          names matching <code>{".[0-9a-f]{8}.js"}</code> with{" "}
+          <code>Cache-Control: public, max-age=31536000, immutable</code>, and keep revalidating
+          index.html. A returning visitor then loads them from the cache without asking the host. A
+          module only an <code>import()</code> reaches keeps its plain name.
+        </p>
+      </div>
+
       <h2>Not implemented yet</h2>
       <ul>
         <li>
           <code>add &lt;package&gt;</code>, and <code>tidy -u</code> for a single package
         </li>
         <li>
-          Hashed file names and source maps in the output of <code>build</code>
+          Source maps in the output of <code>build</code>
         </li>
       </ul>
     </>

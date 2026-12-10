@@ -32,7 +32,7 @@ func TestRecord_Head(t *testing.T) {
 		CommonJS:  []string{"old", "old/client"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
 
 	require.NoError(t, err)
 	mapJSON, ok := strings.CutPrefix(got, `<script type="importmap">`)
@@ -53,7 +53,7 @@ func TestRecord_Head(t *testing.T) {
 func TestRecord_Head_Process(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, `<script type="importmap">{"imports":{},"integrity":{}}</script>`+
@@ -111,7 +111,7 @@ func TestMap_Head_Redirects(t *testing.T) {
 		Redirects: map[string]string{"bare@1.0.0/util": "bare@1.0.0/util.js"},
 	}
 
-	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development")
+	got, err := made.Head("https://cdn.test/npm/", "/@udone/", "development", nil)
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"https://cdn.test/npm/bare@1.0.0/util":"https://cdn.test/npm/bare@1.0.0/util.js"`)
@@ -482,10 +482,21 @@ func TestMake_CommonJSProduction(t *testing.T) {
 func TestMap_Head_ProcessEnv(t *testing.T) {
 	made := importmap.Map{Imports: map[string]string{}, Process: true}
 
-	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production")
+	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production", nil)
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)
+}
+
+func TestMap_Head_Own(t *testing.T) {
+	made := importmap.Map{Imports: map[string]string{"greet": "greet@1.0.0/index.js"}}
+	own := map[string]string{"./src/a.js": "./src/a.1a2b3c4d.js"}
+
+	got, err := made.Head("https://cdn.test/npm/", "./@udone/", "production", own)
+
+	require.NoError(t, err)
+	assert.Equal(t, `<script type="importmap">{"imports":{"./src/a.js":"./src/a.1a2b3c4d.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},"integrity":{}}</script>`, got)
+	assert.Len(t, own, 1, "the map given is left as it is")
 }
 
 func TestMake_Preload(t *testing.T) {

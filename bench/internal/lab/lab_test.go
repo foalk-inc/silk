@@ -134,3 +134,22 @@ func TestGzipped(t *testing.T) {
 	assert.Empty(t, plain.Header().Get("Content-Encoding"))
 	assert.Equal(t, body, plain.Body.String())
 }
+
+func TestHashed(t *testing.T) {
+	tests := map[string]struct {
+		path string
+		want bool
+	}{
+		"udone module":         {path: "/udone/src/parts/Counter.1a2b3c4d.js", want: true},
+		"vite asset":           {path: "/vite/assets/index-B4xY_9zQ.js", want: true},
+		"vite stylesheet":      {path: "/vite/assets/index-Cq1w2e3r.css", want: true},
+		"unhashed module":      {path: "/udone/src/parts/Counter.js"},
+		"page":                 {path: "/udone/index.html"},
+		"name with a short id": {path: "/udone/src/C.1a2b.js"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, hashed.MatchString(tt.path))
+		})
+	}
+}
