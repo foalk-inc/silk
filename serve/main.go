@@ -140,16 +140,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	c := development
-	if cfg.command == "build" {
-		c = production
-	}
 	locked := oldLock
 	if cfg.command == "update" {
 		locked = nil
 	}
 	if cfg.command == "tidy" {
-		result, err := tidy.Tidy(ctx, c, client, appDir, content, locked)
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
 		if err != nil {
 			return err
 		}
@@ -200,7 +196,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			pkgDir := treeDir(fetchDir, lockID)
 			return pkgDir, client.Fetch(ctx, fetchDir, pkgDir, packages)
 		}
-		if err := build.Build(ctx, c, appDir, outDir, cfg.cdn, lockID, unpacked); err != nil {
+		if err := build.Build(ctx, production, appDir, outDir, cfg.cdn, lockID, unpacked); err != nil {
 			return err
 		}
 		fmt.Printf("built %s\n", outDir)

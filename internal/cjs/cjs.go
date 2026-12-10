@@ -32,6 +32,11 @@ func File(specifier string) string {
 // them, without running the code: from assignments to exports.name and from
 // module.exports = require(...), followed.
 func Convert(pkgDir, outDir string, specifiers []string, production bool) error {
+	// The `exports` conditions that select a package's files, besides browser.
+	conditions, environment := []string{"development"}, "development"
+	if production {
+		conditions, environment = nil, "production"
+	}
 	entries := make([]api.EntryPoint, 0, len(specifiers))
 	for _, s := range specifiers {
 		entries = append(entries, api.EntryPoint{InputPath: "udone-cjs:" + s, OutputPath: s})
@@ -43,8 +48,8 @@ func Convert(pkgDir, outDir string, specifiers []string, production bool) error 
 		Bundle:              true, Splitting: true, Write: true,
 		Outdir: outDir, ChunkNames: "chunks/[name]-[hash]",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
-		Conditions:       conditions(production),
-		Define:           map[string]string{"process.env.NODE_ENV": strconv.Quote(environment(production))},
+		Conditions:       conditions,
+		Define:           map[string]string{"process.env.NODE_ENV": strconv.Quote(environment)},
 		LogLevel:         api.LogLevelSilent,
 		MinifyWhitespace: production, MinifyIdentifiers: production, MinifySyntax: production,
 		Plugins: []api.Plugin{{Name: "cjs", Setup: func(b api.PluginBuild) {
@@ -65,22 +70,6 @@ func Convert(pkgDir, outDir string, specifiers []string, production bool) error 
 		return errors.New(result.Errors[0].Text)
 	}
 	return nil
-}
-
-// Conditions are the `exports` conditions that select a package's
-// development or production files; the browser condition is implied.
-func conditions(production bool) []string {
-	if production {
-		return nil
-	}
-	return []string{"development"}
-}
-
-func environment(production bool) string {
-	if production {
-		return "production"
-	}
-	return "development"
 }
 
 // entry re-exports specifier: its module.exports as the default export, and
