@@ -1,5 +1,5 @@
-import CodeBlock from "../../components/CodeBlock.tsx";
-import StatusNote from "../../components/StatusNote.tsx";
+import CodeBlock from "./components/CodeBlock.tsx";
+import StatusNote from "./components/StatusNote.tsx";
 
 const build = `git clone https://github.com/foalk-inc/udone.git
 cd udone
@@ -19,7 +19,7 @@ const app = `examples/solid/
     ├── Label.tsx
     └── style.css`;
 
-const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app ../my-app -cache ../udone-cache tidy
+const ownApp = `go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -cache ../udone-cache -template react new ../my-app
 go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app ../my-app -cache ../udone-cache dev`;
 
 export default function GettingStarted() {
@@ -67,9 +67,12 @@ export default function GettingStarted() {
         <code>-app examples/react</code> or <code>-app examples/preact</code>.
       </p>
       <p>
-        React is published as CommonJS only, so udone converts it to ES modules on your machine
-        and serves those itself, not from the CDN. For React and Preact an edit reloads the
-        page: there is no Fast Refresh yet.
+        React is published as CommonJS only. Turn on the <code>commonjs</code> plugin in{" "}
+        <code>package.json</code> and a small loader runs React's files in the browser as they
+        are published, checked against their hashes; nothing is converted. Or turn on{" "}
+        <code>preact-compat</code> instead, and code written for React runs on Preact. See{" "}
+        <a href="/plugins">Plugins</a>. For React and Preact an edit reloads the page: there is no
+        Fast Refresh yet.
       </p>
 
       <h2>What an app looks like</h2>
@@ -84,10 +87,10 @@ export default function GettingStarted() {
 
       <h2>Start your own app</h2>
       <p>
-        Make a directory with <code>index.html</code>, <code>src/main.tsx</code> and a{" "}
-        <code>package.json</code> holding <code>{"{}"}</code>. Then let <code>tidy</code> declare
-        what <code>src</code> imports and write <code>js.lock</code> and{" "}
-        <code>js.importmap.json</code>, and start <code>dev</code> on it:
+        <code>new</code> writes an app from a template (<code>-template react</code>, the
+        default, <code>preact</code> or <code>solid</code>) and runs <code>tidy</code> on it, which
+        declares what <code>src</code> imports at the newest versions and writes{" "}
+        <code>js.lock</code> and <code>js.importmap.json</code>. Then start <code>dev</code>:
       </p>
       <CodeBlock code={ownApp} label="Shell commands" />
     </>

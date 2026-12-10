@@ -174,10 +174,6 @@ h3 {
   margin-top: var(--space-5);
 }
 
-.page-narrow {
-  max-width: var(--reading-width);
-}
-
 /* ---------- Buttons ---------- */
 .btn {
   display: inline-block;
@@ -238,25 +234,7 @@ h3 {
   margin-top: var(--space-4);
 }
 
-/* ---------- Cards and lists ---------- */
-.goal-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
-}
-
-.goal-item {
-  padding: var(--space-3);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.card-grid,
-.adr-list {
+.card-grid {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -283,16 +261,6 @@ h3 {
 .card-title {
   font-size: 1.1rem;
   margin: 0 0 var(--space-2);
-}
-
-.def-list dt {
-  margin-top: var(--space-3);
-  font-weight: 600;
-}
-
-.def-list dd {
-  margin: var(--space-1) 0 0;
-  color: var(--text-dim);
 }
 
 /* ---------- Code ---------- */
@@ -335,72 +303,6 @@ h3 {
   margin: 0;
 }
 
-/* ---------- Docs ---------- */
-.docs {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.docs-nav ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.docs-nav a {
-  display: block;
-  padding: var(--space-1) var(--space-3);
-  border-radius: var(--radius);
-  color: var(--text-dim);
-  text-decoration: none;
-}
-
-.docs-nav a:hover {
-  color: var(--text);
-  background: var(--bg-elevated);
-}
-
-.docs-nav a[aria-current="page"] {
-  color: var(--text);
-  background: var(--bg-elevated);
-  font-weight: 600;
-}
-
-.docs-article {
-  min-width: 0;
-  max-width: var(--reading-width);
-}
-
-.docs-article h1 {
-  margin-top: 0;
-}
-
-.docs-article h2 {
-  margin-top: var(--space-5);
-}
-
-.docs-article .card-title {
-  margin-top: 0;
-}
-
-.docs-next {
-  margin-top: var(--space-5);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
-}
-
-@media (min-width: 52rem) {
-  .docs {
-    grid-template-columns: 14rem minmax(0, 1fr);
-    gap: var(--space-5);
-  }
-
-  .docs-nav ul {
-    flex-direction: column;
-    position: sticky;
-    top: var(--space-4);
-  }
+.card-links {
+  margin-top: var(--space-3);
 }

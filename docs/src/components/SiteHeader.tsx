@@ -1,0 +1,19 @@
+export default function SiteHeader() {
+  return (
+    <header class="site-header">
+      <nav class="site-nav" aria-label="Site">
+        <a class="site-logo" href="https://udone.dev/">
+          udone <span class="site-logo-sub">docs</span>
+        </a>
+        <ul class="site-nav-links">
+          <li>
+            <a href="https://udone.dev/#demos">Demos</a>
+          </li>
+          <li>
+            <a href="https://github.com/foalk-inc/udone">GitHub</a>
+          </li>
+        </ul>
+      </nav>
+    </header>
+  );
+}

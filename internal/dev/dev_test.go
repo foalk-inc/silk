@@ -133,6 +133,9 @@ func TestServe(t *testing.T) {
 		"missing module": {path: "/src/nope.tsx", wantStatus: http.StatusNotFound},
 		"client":         {path: "/@udone/client", wantStatus: http.StatusOK, wantType: "text/javascript"},
 		"outside src":    {path: "/package.json", wantStatus: http.StatusNotFound},
+		"route of the app is the page": {
+			path: "/docs/commands", wantStatus: http.StatusOK, wantType: "text/html", wantBody: `"greet":`,
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

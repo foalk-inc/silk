@@ -1,10 +1,14 @@
 import { For } from "solid-js";
-import CodeBlock from "../../components/CodeBlock.tsx";
-import StatusNote from "../../components/StatusNote.tsx";
+import CodeBlock from "./components/CodeBlock.tsx";
+import StatusNote from "./components/StatusNote.tsx";
 
-const usage = `go run ./serve -wasm <udone-solid.wasm> [flags] dev|install|update|tidy|build`;
+const usage = `go run ./serve -wasm <udone-solid.wasm> [flags] dev|install|update|tidy|build|new DIR`;
 
 const commands = [
+  {
+    name: "new DIR",
+    body: "Writes an app from the template -template names into DIR, which must be missing or empty, then runs tidy on it: the packages its files import are declared at their newest versions, locked and recorded. Needs -cache.",
+  },
   {
     name: "dev",
     body: "Starts the dev server. Needs js.lock and never rewrites it; fails when js.lock is missing or disagrees with package.json. Keeps js.importmap.json covering what the app imports.",
@@ -42,6 +46,7 @@ const flags = [
   },
   { name: "-addr", value: "host:port", body: "Where dev listens. Default: 127.0.0.1:5199." },
   { name: "-out", value: "dir", body: "Where build writes. Default: <app>/dist." },
+  { name: "-template", value: "name", body: "The app new writes: react, preact or solid. Default: react." },
   {
     name: "-min-age",
     value: "duration",

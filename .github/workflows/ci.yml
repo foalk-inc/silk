@@ -78,12 +78,13 @@ jobs:
           done
           git status --porcelain -- examples
           test -z "$(git status --porcelain -- examples)"
-      - name: build the examples and the site
+      - name: build the examples, the site and the docs
         run: |
           for app in examples/*/; do
             "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app "$app" -out "$RUNNER_TEMP/$(basename "$app")" build
           done
           "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app site -out "$RUNNER_TEMP/site" build
+          "$RUNNER_TEMP/serve" -wasm target/wasm32-wasip1/release/udone-solid.wasm -app docs -out "$RUNNER_TEMP/docs" build
           test -z "$(git status --porcelain)"
       - name: install keeps the committed lock
         run: |
