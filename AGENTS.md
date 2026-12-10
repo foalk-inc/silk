@@ -13,6 +13,16 @@ A whole new page takes `since: "0.3.0"` in `docs/src/pages.tsx` instead. Both
 show once that version is released (see `docs/src/release.ts`). If the release
 gets another number, change them.
 
+## Changelog and releases
+
+A change that users of udone notice gets a line or two in `CHANGELOG.md`, under
+`[Unreleased]`.
+
+To release, rename that heading to the version and date, such as
+`## [v0.4.0] - 2026-12-11`, add an empty `[Unreleased]` above it, merge, and
+push the `v0.4.0` tag. The section becomes the release notes; without it the
+release fails.
+
 ## Publishing the sites
 
 Merging to `main` does not publish udone.dev or docs.udone.dev. Pushing a
