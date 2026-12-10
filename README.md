@@ -46,13 +46,15 @@ Specifications are recorded as ADRs in GitHub Discussions.
 |---|---|
 | `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
 | `cmd/udone/` | The command: flags, and which step runs for each subcommand (Go). The release builds the WASM into it |
+| `cmd/udone-wasm/` | Browser WASM entrypoint (`GOOS=js GOARCH=wasm`) for the playground |
 | `install/` | The installers udone.dev serves |
-| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `scaffold` (templates for `new`) |
+| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `play` (playground HTML and import map builder), `scaffold` (templates for `new`) |
 | `bench/` | Transform timing (Go) |
 | `examples/` | Small apps to try it with: `solid` (the default), `react`, `preact` |
 | `site/` | udone.dev, built with udone |
 | `demos/` | The same task app in React, Solid and Preact, shown live on udone.dev under `/demo/` |
 | `docs/` | docs.udone.dev, built with udone |
+| `play/` | play.udone.dev, browser playground built with udone |
 
 Requirements, for developing udone itself:
 

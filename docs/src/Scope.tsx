@@ -60,6 +60,16 @@ const handled: readonly Handled[] = [
     body: "Tailwind's own executable compiles your style sheets, checked against a recorded hash.",
     since: "0.4.0",
   },
+  {
+    name: "Imports as TypeScript resolves them (ts-compat plugin)",
+    body: "Without extensions, and through tsconfig.json paths. Only your app's imports are rewritten.",
+    since: "0.4.0",
+  },
+  {
+    name: "Imports of style sheets (css-compat plugin)",
+    body: 'import "./index.css" adds the sheet to the page.',
+    since: "0.4.0",
+  },
 ];
 
 interface NotHandled {

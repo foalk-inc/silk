@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
@@ -51,7 +52,8 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err := clearOut(appDir, outDir); err != nil {
 		return err
 	}
-	scripts, err := bundle(ctx, c, appDir, outDir, entries)
+	imports := compat.Of(plugins)
+	scripts, err := bundle(ctx, c, imports, appDir, outDir, entries)
 	if err != nil {
 		return err
 	}
@@ -60,7 +62,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return err
 	}
 	head += preloads(cdn, scripts, &made.Production)
-	if err := copyApp(ctx, styles, appDir, outDir, head, scripts); err != nil {
+	if err := copyApp(ctx, styles, imports, appDir, outDir, head, scripts); err != nil {
 		return err
 	}
 	return writeModules(outDir, cdn, &made.Production)
@@ -140,7 +142,7 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 // copyApp writes the app's files into outDir, but for the modules that bundle
 // wrote into scripts, and inserts the import map into index.html. A
 // plain .js is copied too, for a URL may name it.
-func copyApp(ctx context.Context, styles styleCompiler, appDir, outDir, head string, scripts *bundled) error {
+func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry, script := range scripts.entries {
 		written[filepath.Join(outDir, filepath.FromSlash(script))] = entry
@@ -188,6 +190,16 @@ func copyApp(ctx context.Context, styles styleCompiler, appDir, outDir, head str
 			content = minified.Code
 		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			return nil // bundled
+		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+			// A plain module is copied as it is, unless a plugin has its
+			// imports rewritten.
+			code, err := imports.Rewrite(appDir, filepath.ToSlash(rel), string(content), false)
+			if err == nil && imports.Any() {
+				content, err = relativeImports(code)
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
 		}
 		if prior, ok := written[target]; prior == filepath.ToSlash(rel) {
 			return nil // an entry, which bundle wrote
@@ -197,6 +209,15 @@ func copyApp(ctx context.Context, styles styleCompiler, appDir, outDir, head str
 		written[target] = filepath.ToSlash(rel)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
+		}
+		if imports.CSS && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
+			// What an import of the style sheet loads.
+			if _, err := os.Stat(name + ".js"); err == nil {
+				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))
+			}
+			if err := os.WriteFile(target+".js", []byte(compat.StyleModule(filepath.Base(target))), 0o644); err != nil {
+				return err
+			}
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
@@ -277,4 +298,30 @@ func builtPage(page, head string) string {
 		return m[1] + `="./` + builtName(m[2]) + `"`
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
+}
+
+// Relative specifiers in the static, side-effect and dynamic imports that the
+// compiler prints, always in double quotes.
+var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
+
+// relativeImports points relative imports at the built files: an import of
+// Counter.tsx must load Counter.js. An import without an extension is an
+// error, as it is in dev.
+func relativeImports(code string) ([]byte, error) {
+	var missing string
+	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
+		m := relativeSpecifier.FindStringSubmatch(found)
+		specifier := m[2]
+		switch ext := path.Ext(specifier); {
+		case ext == "":
+			missing = specifier
+		case importmap.Compiled(ext):
+			specifier = strings.TrimSuffix(specifier, ext) + ".js"
+		}
+		return m[1] + `"` + specifier + `"`
+	})
+	if missing != "" {
+		return nil, fmt.Errorf("imports %q without its file name; write the extension, or add %q to udone.plugins in package.json", missing, compat.TSPlugin)
+	}
+	return []byte(built), nil
 }

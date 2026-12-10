@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
 
@@ -57,7 +58,7 @@ type bundled struct {
 // module keeps its own scope, they run in the same order, circular imports
 // and live bindings work, and a module that an import() reaches runs only
 // when that import() does, though its code is in the same file.
-func bundle(ctx context.Context, c compiler, appDir, outDir string, entries []string) (*bundled, error) {
+func bundle(ctx context.Context, c compiler, imports compat.Imports, appDir, outDir string, entries []string) (*bundled, error) {
 	made := &bundled{entries: map[string]string{}}
 	relEntries := make([]string, len(entries))
 	for i, entry := range entries {
@@ -82,7 +83,7 @@ func bundle(ctx context.Context, c compiler, appDir, outDir string, entries []st
 		MinifyWhitespace: true, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
-		Plugins:       []api.Plugin{appModules(ctx, c, appDir, relEntries)},
+		Plugins:       []api.Plugin{appModules(ctx, c, imports, appDir, relEntries)},
 	})
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -110,7 +111,7 @@ func bundle(ctx context.Context, c compiler, appDir, outDir string, entries []st
 
 // appModules resolves and loads the app's modules for esbuild, as the
 // browser would find them: by the exact file an import names.
-func appModules(ctx context.Context, c compiler, appDir string, entries []string) api.Plugin {
+func appModules(ctx context.Context, c compiler, imports compat.Imports, appDir string, entries []string) api.Plugin {
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			if args.Kind != api.ResolveEntryPoint {
@@ -127,24 +128,46 @@ func appModules(ctx context.Context, c compiler, appDir string, entries []string
 			return api.OnLoadResult{Contents: &joined, ResolveDir: appDir, Loader: api.LoaderJS}, nil
 		})
 		b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
-			switch {
-			case args.Kind == api.ResolveEntryPoint:
+			if args.Kind == api.ResolveEntryPoint || compat.Probing(args) {
 				return api.OnResolveResult{}, nil
-			case !strings.HasPrefix(args.Path, "./") && !strings.HasPrefix(args.Path, "../"):
+			}
+			importer := args.Importer
+			if rel, err := filepath.Rel(appDir, importer); err == nil && filepath.IsLocal(rel) {
+				importer = filepath.ToSlash(rel)
+			}
+			file, ok := compat.Resolve(b, appDir, args)
+			switch {
+			case !ok && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")):
+				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a file of the app", importer, args.Path)
+			case !ok:
 				// Packages, for the import map, and URLs.
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
-			case path.Ext(args.Path) == "":
-				return api.OnResolveResult{}, fmt.Errorf("imports %q without its file name; write the extension too", args.Path)
 			}
-			file := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
+			// As dev serves the app's modules: see compat.Imports.Rewrite.
 			rel, err := filepath.Rel(appDir, file)
-			if err != nil || !filepath.IsLocal(rel) {
-				return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", args.Path)
+			if err != nil {
+				return api.OnResolveResult{}, err
 			}
-			if !module(file) {
-				return api.OnResolveResult{Path: pathMark + builtName(filepath.ToSlash(rel)), External: true}, nil
+			rel, with := filepath.ToSlash(rel), len(args.With) > 0
+			if !strings.HasPrefix(rel, "src/") {
+				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is outside src: only what is under src is served", importer, args.Path)
 			}
-			return api.OnResolveResult{Path: file}, nil
+			if needs := imports.Needs(importer, args.Path, rel, with); len(needs) > 0 {
+				return api.OnResolveResult{}, compat.Missing(importer, args.Path, needs)
+			}
+			switch {
+			case with:
+			case strings.HasSuffix(rel, ".module.css"):
+				return api.OnResolveResult{}, fmt.Errorf("%s imports %q: CSS modules are not supported", importer, args.Path)
+			case path.Ext(rel) == ".css":
+				// The module that copyApp writes beside the style sheet.
+				return api.OnResolveResult{Path: pathMark + rel + ".js", External: true}, nil
+			case module(file):
+				return api.OnResolveResult{Path: file}, nil
+			case imports.Any():
+				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
+			}
+			return api.OnResolveResult{Path: pathMark + builtName(rel), External: true}, nil
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			source, err := os.ReadFile(args.Path)
@@ -157,12 +180,13 @@ func appModules(ctx context.Context, c compiler, appDir string, entries []string
 			}
 			code := string(source)
 			if importmap.Compiled(filepath.Ext(args.Path)) {
-				if code, err = c.Compile(ctx, filepath.Base(args.Path), source); err != nil {
-					return api.OnLoadResult{}, err
-				}
+				code, err = c.Compile(ctx, filepath.Base(args.Path), source)
 			}
-			if code, err = ownURL(code, builtName(filepath.ToSlash(rel))); err != nil {
-				return api.OnLoadResult{}, err
+			if err == nil {
+				code, err = ownURL(code, builtName(filepath.ToSlash(rel)))
+			}
+			if err != nil {
+				return api.OnLoadResult{}, fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
 			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS, ResolveDir: filepath.Dir(args.Path)}, nil
 		})
@@ -193,14 +217,13 @@ func module(file string) bool {
 	return ext == ".js" || ext == ".mjs" || importmap.Compiled(ext)
 }
 
-// bundleError names the app file an esbuild error comes from.
+// bundleError names the app file an esbuild error comes from. The plugin's
+// own errors name it already.
 func bundleError(appDir string, m api.Message) error {
-	text := m.Text
-	if m.PluginName != "" && m.Detail != nil {
-		if err, ok := m.Detail.(error); ok {
-			text = err.Error()
-		}
+	if err, ok := m.Detail.(error); ok && m.PluginName != "" {
+		return err
 	}
+	text := m.Text
 	if m.Location == nil {
 		return errors.New(text)
 	}

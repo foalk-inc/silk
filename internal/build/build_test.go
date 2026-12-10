@@ -228,7 +228,7 @@ func TestBuild_Modules(t *testing.T) {
 		},
 		"without the extension": {
 			files:   map[string]string{"main.tsx": `import "./a";`, "a.ts": ``},
-			wantErr: `src/main.tsx: imports "./a" without its file name`,
+			wantErr: `src/main.tsx imports "./a", which a browser cannot load; add "ts-compat"`,
 		},
 		"missing file": {
 			files:   map[string]string{"main.tsx": `import "./gone.ts";`},
