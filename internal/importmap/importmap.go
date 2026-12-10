@@ -44,6 +44,11 @@ type Record struct {
 type Map struct {
 	Imports   map[string]string `json:"imports"`
 	Integrity map[string]string `json:"integrity"`
+	// Redirects maps a package file as a relative import in the package
+	// writes it, such as x@1.0.0/util, to the file it means, x@1.0.0/util.js.
+	// Bundlers try extensions and index files; a browser loads the URL as
+	// written, so the import map sends it to the right file.
+	Redirects map[string]string `json:"redirects,omitempty"`
 	// Process reports whether a package file the browser loads as a module
 	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
@@ -118,6 +123,9 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 	}
 	for _, specifier := range r.CommonJS {
 		imports[specifier] = udone + WrapperPath(specifier)
+	}
+	for written, file := range r.Redirects {
+		imports[prefix+written] = prefix + file
 	}
 	for file, hash := range r.Integrity {
 		integrity[prefix+file] = hash
@@ -278,9 +286,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				continue
 			}
 			if strings.HasPrefix(imp.Original, ".") {
-				// A browser needs the exact file name inside packages.
-				if inPackage && path.Join(path.Dir(file), imp.Original) != imp.Path {
-					return nil, fmt.Errorf("%s imports %q, which a browser cannot load as written", file, imp.Original)
+				// A browser loads the file as written, without trying
+				// extensions or index files as esbuild did.
+				if written := path.Join(path.Dir(file), imp.Original); inPackage && written != imp.Path {
+					if err := redirect(made, versioned, written, imp.Path); err != nil {
+						return nil, err
+					}
 				}
 				if isCommonJS(imp.Path) {
 					return nil, fmt.Errorf("%s imports %q, which is CommonJS: only a bare import can load it, through the %s plugin", file, imp.Original, CommonJSPlugin)
@@ -350,6 +361,26 @@ type metafile struct {
 // static is the set of files that roots reach through static imports, the
 // roots included. A file only an import() reaches is not in it, since the
 // page loads it later, if at all.
+// redirect records in m that the package file written means file.
+func redirect(m *Map, versioned func(string) (string, error), written, file string) error {
+	from, err := versioned(written)
+	if err != nil {
+		return err
+	}
+	to, err := versioned(file)
+	if err != nil {
+		return err
+	}
+	if old, ok := m.Redirects[from]; ok && old != to {
+		return fmt.Errorf("%s means both %s and %s", written, old, to)
+	}
+	if m.Redirects == nil {
+		m.Redirects = map[string]string{}
+	}
+	m.Redirects[from] = to
+	return nil
+}
+
 // metaName is the name esbuild's metafile gives file when it runs in dir:
 // relative to dir, or the absolute path when there is none, as for a file
 // on another Windows volume than the cache. Either way with forward slashes.

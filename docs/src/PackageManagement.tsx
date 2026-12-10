@@ -58,6 +58,13 @@ export default function PackageManagement() {
         </For>
       </dl>
       <CodeBlock code={record} label="Part of js.importmap.json" />
+      <p>
+        Packages written for bundlers sometimes import <code>./util</code> where the file is{" "}
+        <code>./util.js</code>, or a folder for its <code>index.js</code>. A browser loads such a
+        URL as written, so the record lists these under <code>redirects</code>, and the import map
+        sends each to the real file. The packages stay as published, and the hash is the real
+        file's.
+      </p>
 
       <h2>When versions change</h2>
       <ul>
