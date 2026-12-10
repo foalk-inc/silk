@@ -95,36 +95,13 @@ func preloads(cdn string, static []string, made *importmap.Map) string {
 	}
 	// The loader fetches the CommonJS files only once the wrappers run, which
 	// is after the browser has fetched and linked every module of the app.
-	// Declared here, they load alongside the modules. The attributes match
-	// the loader's fetch, so that the browser reuses the preloaded response.
-	for _, file := range commonJSFiles(made) {
+	// Declared here, they load alongside the modules. The browser reuses a
+	// preloaded response only for the same URL, integrity and CORS mode:
+	// crossorigin is fetch()'s default, credentials for the same origin only.
+	for _, file := range made.Fetch {
 		b.WriteString(`<link rel="preload" as="fetch" crossorigin href="` + html.EscapeString(cdn+file) + `" integrity="` + html.EscapeString(made.Integrity[file]) + `">`)
 	}
 	return b.String()
-}
-
-// commonJSFiles lists, sorted, the CommonJS files the loader fetches: those
-// each CommonJS specifier's file requires, directly or not, itself included.
-// An ES module a CommonJS file requires is imported, not fetched.
-func commonJSFiles(made *importmap.Map) []string {
-	seen := map[string]bool{}
-	var stack []string
-	for _, specifier := range made.CommonJS {
-		stack = append(stack, made.Imports[specifier])
-	}
-	for len(stack) > 0 {
-		file := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		requires, ok := made.Requires[file]
-		if !ok || seen[file] {
-			continue
-		}
-		seen[file] = true
-		for _, target := range requires {
-			stack = append(stack, target)
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
 }
 
 // builtName is the name, relative to the output, of the file at name below

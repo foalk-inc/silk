@@ -177,13 +177,11 @@ func TestBuild_CommonJS(t *testing.T) {
 		Plugins: []string{importmap.CommonJSPlugin},
 		Production: importmap.Map{
 			Imports:   map[string]string{"old": "old@1.0.0/index.js"},
-			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x", "old@1.0.0/lib.js": "sha384-y", "esm@1.0.0/index.js": "sha384-z"},
+			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x", "old@1.0.0/lib.js": "sha384-y"},
 			CommonJS:  []string{"old"},
-			Requires: map[string]map[string]string{
-				"old@1.0.0/index.js": {"./lib.js": "old@1.0.0/lib.js", "esm": "esm@1.0.0/index.js"},
-				"old@1.0.0/lib.js":   {},
-			},
-			Exports: map[string][]string{"old@1.0.0/index.js": {"hello"}},
+			Requires:  map[string]map[string]string{"old@1.0.0/index.js": {"./lib.js": "old@1.0.0/lib.js"}, "old@1.0.0/lib.js": {}},
+			Exports:   map[string][]string{"old@1.0.0/index.js": {"hello"}},
+			Fetch:     []string{"old@1.0.0/index.js", "old@1.0.0/lib.js"},
 		},
 	}
 	app := apptest.App(t, map[string]string{
@@ -213,7 +211,6 @@ func TestBuild_CommonJS(t *testing.T) {
 		`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/index.js" integrity="sha384-x">`+
 			`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/lib.js" integrity="sha384-y">`,
 		"the files the loader fetches load alongside the modules")
-	assert.NotContains(t, string(page), `href="https://cdn.test/npm/esm@1.0.0/index.js"`, "an ES module a CommonJS file requires is imported, not fetched")
 }
 
 func TestBuild_DevelopmentOnlyRecord(t *testing.T) {

@@ -78,6 +78,11 @@ type Map struct {
 	// front, so the browser need not find them one import at a time. A file
 	// only an import() reaches is left out.
 	Preload []string `json:"preload,omitempty"`
+	// Fetch, in the production map only, lists, sorted, the CommonJS files the
+	// loader fetches for what its entries reach through static imports: each
+	// such CommonJS file and all it requires. A page can declare them up front
+	// too, so they need not wait until the modules have loaded.
+	Fetch []string `json:"fetch,omitempty"`
 }
 
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
@@ -447,16 +452,36 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		for i, entry := range starts {
 			roots[i] = metaName(pkgDir, entry)
 		}
+		var stack []string // the CommonJS files to fetch, and what they require
 		for file := range meta.static(roots) {
-			if filepath.IsLocal(file) && !isCommonJS(file) && !isBarrel(file) {
-				name, err := versioned(file)
-				if err != nil {
-					return nil, err
-				}
+			if !filepath.IsLocal(file) || isBarrel(file) {
+				continue
+			}
+			name, err := versioned(file)
+			if err != nil {
+				return nil, err
+			}
+			if isCommonJS(file) {
+				stack = append(stack, name)
+			} else {
 				made.Preload = append(made.Preload, name)
 			}
 		}
 		slices.Sort(made.Preload)
+		fetched := map[string]bool{}
+		for len(stack) > 0 {
+			file := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			requires, ok := made.Requires[file]
+			if !ok || fetched[file] {
+				continue // seen, or an ES module, which the loader imports
+			}
+			fetched[file] = true
+			for _, target := range requires {
+				stack = append(stack, target)
+			}
+		}
+		made.Fetch = slices.Sorted(maps.Keys(fetched))
 	}
 	for file := range entries {
 		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
