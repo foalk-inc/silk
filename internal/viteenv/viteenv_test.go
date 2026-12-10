@@ -103,3 +103,17 @@ func TestNew_BadFile(t *testing.T) {
 
 	assert.ErrorContains(t, err, ".env: line 2 is not NAME=value")
 }
+
+// Notepad may save a .env file with a byte order mark, which is not part of
+// the first name.
+func TestNew_ByteOrderMark(t *testing.T) {
+	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, ".env"), append([]byte{0xEF, 0xBB, 0xBF}, "VITE_A=1\r\nVITE_B=2\r\n"...), 0o644))
+	env, err := New([]string{Plugin}, app, "development")
+	require.NoError(t, err)
+
+	got, err := env.Module("src/main.ts", `f(import.meta.env.VITE_A, import.meta.env.VITE_B);`)
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `f("1", "2");`)
+}

@@ -101,6 +101,7 @@ func New(plugins []string, appDir, mode string) (Env, error) {
 // they are, or in double quotes, where \n is a new line. ${NAME} is not
 // expanded.
 func parse(content []byte, values map[string]string) error {
+	content = bytes.TrimPrefix(content, []byte("\uFEFF")) // as Notepad may save it
 	lines := bufio.NewScanner(bytes.NewReader(content))
 	for n := 1; lines.Scan(); n++ {
 		line := strings.TrimSpace(lines.Text())
@@ -139,48 +140,51 @@ func (e Env) Module(file, code string) (string, error) {
 	if !strings.Contains(code, "import.meta.env") {
 		return code, nil
 	}
-	define := e.define
-	if !e.on {
-		define = map[string]string{"import.meta.env": marker}
+	reads, err := marked(file, code, api.LoaderJS)
+	if err != nil {
+		return "", err
 	}
+	if !e.on {
+		if bytes.Contains(reads, []byte(marker)) {
+			return "", missing(file)
+		}
+		return code, nil
+	}
+	e.noteUnset(file, reads)
 	result := api.Transform(code, api.TransformOptions{
-		Loader: api.LoaderJS, Format: api.FormatDefault, Charset: api.CharsetUTF8, Define: define,
+		Loader: api.LoaderJS, Format: api.FormatDefault, Charset: api.CharsetUTF8, Define: e.define,
 	})
 	if len(result.Errors) > 0 {
 		return "", fmt.Errorf("%s: %s", file, result.Errors[0].Text)
 	}
-	if !e.on {
-		if bytes.Contains(result.Code, []byte(marker)) {
-			return "", Missing(file)
-		}
-		return code, nil
-	}
-	if err := e.noteUnset(file, code); err != nil {
-		return "", err
-	}
 	return string(result.Code), nil
+}
+
+// marked is code, the app file named file read with loader, with each read
+// of import.meta.env made marker.
+func marked(file, code string, loader api.Loader) ([]byte, error) {
+	result := api.Transform(code, api.TransformOptions{
+		Loader: loader, Format: api.FormatDefault, Define: map[string]string{"import.meta.env": marker},
+	})
+	if len(result.Errors) > 0 {
+		return nil, fmt.Errorf("%s: %s", file, result.Errors[0].Text)
+	}
+	return result.Code, nil
 }
 
 // readName matches a read of one name of import.meta.env, once it is marker.
 var readName = regexp.MustCompile(regexp.QuoteMeta(marker) + `\.([A-Za-z_$][\w$]*)`)
 
-// noteUnset notes the names that code, of the app file named file, reads
-// and that have no value.
-func (e Env) noteUnset(file, code string) error {
-	result := api.Transform(code, api.TransformOptions{
-		Loader: api.LoaderJS, Format: api.FormatDefault, Define: map[string]string{"import.meta.env": marker},
-	})
-	if len(result.Errors) > 0 {
-		return fmt.Errorf("%s: %s", file, result.Errors[0].Text)
-	}
+// noteUnset notes the names that reads, the marked code of the app file
+// named file, reads and that have no value.
+func (e Env) noteUnset(file string, reads []byte) {
 	e.unset.mu.Lock()
 	defer e.unset.mu.Unlock()
-	for _, m := range readName.FindAllSubmatch(result.Code, -1) {
+	for _, m := range readName.FindAllSubmatch(reads, -1) {
 		if name := string(m[1]); strings.HasPrefix(name, prefix) && e.define["import.meta.env."+name] == "" {
 			e.unset.reads[fmt.Sprintf("%s reads import.meta.env.%s, which has no value; it is undefined in this build", file, name)] = true
 		}
 	}
-	return nil
 }
 
 // Unset tells, sorted, what the modules given the env so far read that has
@@ -204,13 +208,8 @@ func Reads(file string, source []byte) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	result := api.Transform(string(source), api.TransformOptions{
-		Loader: loader, Format: api.FormatDefault, Define: map[string]string{"import.meta.env": marker},
-	})
-	if len(result.Errors) > 0 {
-		return false, fmt.Errorf("%s: %s", file, result.Errors[0].Text)
-	}
-	return bytes.Contains(result.Code, []byte(marker)), nil
+	reads, err := marked(file, string(source), loader)
+	return bytes.Contains(reads, []byte(marker)), err
 }
 
 // loaders read the app's modules as written.
@@ -218,8 +217,8 @@ var loaders = map[string]api.Loader{
 	".js": api.LoaderJS, ".mjs": api.LoaderJS, ".jsx": api.LoaderJSX, ".ts": api.LoaderTS, ".tsx": api.LoaderTSX,
 }
 
-// Missing is the error for a module that reads import.meta.env without the
+// missing is the error for a module that reads import.meta.env without the
 // plugin.
-func Missing(file string) error {
+func missing(file string) error {
 	return fmt.Errorf("%s reads import.meta.env, which a browser does not have; add %q to udone.plugins in package.json", file, Plugin)
 }
