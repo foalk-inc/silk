@@ -244,6 +244,18 @@
         "jsx",
         "jsxs"
       ]
-    }
+    },
+    "fetch": [
+      "react-dom@19.3.1/cjs/react-dom-client.production.js",
+      "react-dom@19.3.1/cjs/react-dom.production.js",
+      "react-dom@19.3.1/client.js",
+      "react-dom@19.3.1/index.js",
+      "react@19.3.1/cjs/react-jsx-runtime.production.js",
+      "react@19.3.1/cjs/react.production.js",
+      "react@19.3.1/index.js",
+      "react@19.3.1/jsx-runtime.js",
+      "scheduler@0.28.0/cjs/scheduler.production.js",
+      "scheduler@0.28.0/index.js"
+    ]
   }
 }

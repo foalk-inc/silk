@@ -3,6 +3,7 @@
 package lab
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/ecdsa"
@@ -15,12 +16,14 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"math"
 	"math/big"
 	mathrand "math/rand/v2"
+	"mime"
 	"net"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -31,6 +34,12 @@ import (
 	"github.com/foalk-inc/udone/bench/internal/browser"
 )
 
+// maxStreams is how many requests a browser may have in flight on one
+// HTTP/2 connection. CDNs differ: on 2026-12-10 their SETTINGS frames said
+// 256 for Cloudflare, 128 for CloudFront, 100 for Fastly and Google Cloud
+// Storage. Take the middle one, which is also nginx's default, not Go's 250.
+const maxStreams = 128
+
 // Serve serves the directories below root at /<name>/ and the packages of
 // tree at /npm/<name>@<version>/, over HTTP/2 (or only HTTP/1.1), with no
 // delay of its own. It caches as a static host's defaults and a CDN do: the
@@ -38,35 +47,27 @@ import (
 // its version, is kept for a year. Text is gzipped when the browser accepts
 // it. It answers over TLS with cert, which the browser must trust: see
 // Certificate.
+//
+// Every file is read and gzipped once, before Serve returns, so the time a
+// load takes is the build's and not the disk's or the compressor's: an
+// output of a thousand files would otherwise pay for both a thousand times.
 func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http.Server, error) {
-	mux := http.NewServeMux()
-	files := http.FileServer(http.Dir(root))
-	packages := regexp.MustCompile(`^/npm/((?:@[^/]+/)?[^/@]+)@[^/]+/(.*)$`)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		if m := packages.FindStringSubmatch(r.URL.Path); m != nil && tree != "" {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			http.ServeFile(w, r, filepath.Join(tree, filepath.FromSlash(path.Join(m[1], m[2]))))
-			return
-		}
-		if path.Ext(r.URL.Path) == ".js" {
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		}
-		files.ServeHTTP(w, r)
-	})
+	s, err := load(root, tree)
+	if err != nil {
+		return nil, err
+	}
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
 		return nil, err
 	}
-	protocols := []string{"h2", "http/1.1"}
-	if http1 {
-		protocols = []string{"http/1.1"}
-	}
+	var protocols http.Protocols
+	protocols.SetHTTP1(true)
+	protocols.SetHTTP2(!http1)
 	srv := &http.Server{
-		Handler:           gzipped(mux),
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: protocols},
+		Handler:           s,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}},
+		Protocols:         &protocols,
+		HTTP2:             &http.HTTP2Config{MaxConcurrentStreams: maxStreams},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go func() {
@@ -76,37 +77,114 @@ func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http
 	return srv, nil
 }
 
-// gzipped compresses every answer of next for a browser that accepts gzip.
-// Pages, scripts and styles are all text here, and nothing else is served.
-func gzipped(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
-			next.ServeHTTP(w, r)
-			return
+// file is one file as served, as it is and gzipped.
+type file struct {
+	plain, gzipped []byte
+	contentType    string
+	modTime        time.Time
+}
+
+// site is the files Serve serves: pages by their URL path, and packages by
+// <name>/<path> in the tree, since a package's URL also names its version.
+type site struct {
+	pages, packages map[string]file
+}
+
+var packageURL = regexp.MustCompile(`^/npm/((?:@[^/]+/)?[^/@]+)@[^/]+/(.*)$`)
+
+// load reads and gzips every file below root and tree. tree may be "".
+func load(root, tree string) (site, error) {
+	s := site{pages: map[string]file{}, packages: map[string]file{}}
+	if err := readAll(root, s.pages, "/", false); err != nil {
+		return site{}, err
+	}
+	if tree == "" {
+		return s, nil
+	}
+	if err := readAll(tree, s.packages, "", true); err != nil {
+		return site{}, err
+	}
+	return s, nil
+}
+
+// readAll adds every file below dir to files, at prefix and its slashed path.
+// Packages are all served as scripts, as a CDN serves their modules.
+func readAll(dir string, files map[string]file, prefix string, packages bool) error {
+	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
 		}
-		w.Header().Set("Content-Encoding", "gzip")
-		w.Header().Add("Vary", "Accept-Encoding")
-		zw := gzip.NewWriter(w)
-		defer func() { _ = zw.Close() }() // not actionable: the client sees a cut body
-		next.ServeHTTP(gzipWriter{ResponseWriter: w, w: zw}, r)
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		var zipped bytes.Buffer
+		zw := gzip.NewWriter(&zipped)
+		if _, err := zw.Write(data); err != nil {
+			return err
+		}
+		if err := zw.Close(); err != nil {
+			return err
+		}
+		f := file{plain: data, gzipped: zipped.Bytes(), contentType: contentType(rel, data), modTime: info.ModTime()}
+		if packages {
+			f.contentType = "text/javascript; charset=utf-8"
+		}
+		files[prefix+filepath.ToSlash(rel)] = f
+		return nil
 	})
 }
 
-// gzipWriter sends what is written through w, and drops the length the
-// file server sets, which is that of the uncompressed file.
-type gzipWriter struct {
-	http.ResponseWriter
-	w io.Writer
+// contentType is what http.FileServer would send for name, but text/javascript
+// for a script whatever the system's table of types says (Windows' may say
+// text/plain).
+func contentType(name string, data []byte) string {
+	ext := filepath.Ext(name)
+	if ext == ".js" {
+		return "text/javascript; charset=utf-8"
+	}
+	if t := mime.TypeByExtension(ext); t != "" {
+		return t
+	}
+	return http.DetectContentType(data)
 }
 
-func (g gzipWriter) WriteHeader(code int) {
-	g.Header().Del("Content-Length")
-	g.ResponseWriter.WriteHeader(code)
-}
-
-func (g gzipWriter) Write(b []byte) (int, error) {
-	g.Header().Del("Content-Length")
-	return g.w.Write(b)
+// ServeHTTP answers with a file, gzipped when the browser accepts gzip, and
+// with 304 to a revalidation of a file that has not changed. A path that ends
+// in / is its index.html.
+func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Cache-Control", "no-cache")
+	p := r.URL.Path
+	if strings.HasSuffix(p, "/") {
+		p += "index.html"
+	}
+	f, ok := s.pages[path.Clean(p)]
+	if m := packageURL.FindStringSubmatch(p); m != nil && len(s.packages) > 0 {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		f, ok = s.packages[path.Join(m[1], m[2])]
+	}
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	h.Set("Content-Type", f.contentType)
+	h.Set("Vary", "Accept-Encoding")
+	body := f.plain
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		body = f.gzipped
+	}
+	http.ServeContent(w, r, "", f.modTime, bytes.NewReader(body))
 }
 
 // Certificate makes a certificate for 127.0.0.1 for one run, and the flag

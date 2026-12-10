@@ -530,15 +530,20 @@ func TestMake_Preload(t *testing.T) {
 	})
 	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
 		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
-		"index.js":     `exports.x = 1;`,
+		"index.js":     `exports.x = require("./lib.js").y + require("eager").a;`,
+		"lib.js":       `exports.y = 1;`,
 	})
-	packages := []npm.Package{eager, lazy, old}
+	later, _ := npmtest.Package(t, "later", "1.0.0", map[string]string{
+		"package.json": `{"name":"later","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.z = 1;`,
+	})
+	packages := []npm.Package{eager, lazy, old, later}
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
 	app := apptest.App(t, map[string]string{
 		"index.html":   mainPage,
-		"src/main.tsx": `import "eager"; import "old"; import("lazy");`,
+		"src/main.tsx": `import "eager"; import "old"; import("lazy"); import("later");`,
 	})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.CommonJSPlugin})
@@ -547,6 +552,9 @@ func TestMake_Preload(t *testing.T) {
 	assert.Equal(t, []string{"eager@1.0.0/index.js", "eager@1.0.0/inner.js"}, made.Production.Preload,
 		"the files static imports reach, not what only an import() or nobody reaches, and not CommonJS")
 	assert.Empty(t, made.Preload, "only build declares preloads, so the development map has none")
+	assert.Equal(t, []string{"old@1.0.0/index.js", "old@1.0.0/lib.js"}, made.Production.Fetch,
+		"the CommonJS files the loader fetches for what static imports reach, not the ES module it imports or what only an import() reaches")
+	assert.Empty(t, made.Fetch, "only build declares preloads")
 	assert.Contains(t, made.Production.Integrity, "lazy@1.0.0/deep.js", "the page may still load it, so it has its hash")
 }
 

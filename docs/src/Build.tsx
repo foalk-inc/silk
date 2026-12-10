@@ -33,7 +33,8 @@ export default function Build() {
         The same React counter built for production by udone and by Vite, then loaded in headless
         Chrome. udone's output loads its packages from a CDN; here they come from the same local
         server as the pages, so neither side has a CDN the other lacks. Every file is served
-        gzipped, as hosts and CDNs do.
+        gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
+        load, so neither adds to a load's time.
       </p>
 
       <h3>The build</h3>
@@ -147,6 +148,10 @@ export function LoadTable(props: { readonly report: BuildReport }) {
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
         </Show>
+      </p>
+      <p>
+        To emulate a network, Chrome has to watch every request, and that adds time to each. An
+        output that makes more requests, as udone's does, pays it more often.
       </p>
     </>
   );
