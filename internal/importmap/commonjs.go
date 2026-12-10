@@ -53,6 +53,8 @@ func (r *Record) Wrapper(specifier string) (string, bool) {
 	fmt.Fprintf(&b, "import { load } from %q;\n", loader)
 	fmt.Fprintf(&b, "const m = await load(%q);\n", file)
 	b.WriteString("export default m !== null && typeof m === \"object\" && m.__esModule && \"default\" in m ? m.default : m;\n")
+	// Through a local, since a name may be a reserved word, which only
+	// export { x as name } allows.
 	var names []string
 	for i, name := range r.Exports[file] {
 		fmt.Fprintf(&b, "const _%d = m.%s;\n", i, name)

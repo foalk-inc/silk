@@ -128,6 +128,11 @@ func (r *Record) Head(prefix, udone string) (string, error) {
 // A CommonJS package is an error unless plugins has CommonJSPlugin. With it,
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
+	for _, plugin := range plugins {
+		if plugin != CommonJSPlugin {
+			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, CommonJSPlugin)
+		}
+	}
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
 		AbsWorkingDir: pkgDir,
@@ -166,6 +171,9 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 	}
 	made := &Record{Imports: map[string]string{}, Integrity: map[string]string{}, Plugins: plugins}
 	commonJS := slices.Contains(plugins, CommonJSPlugin)
+	if commonJS {
+		made.Requires, made.Exports = map[string]map[string]string{}, map[string][]string{}
+	}
 	// Only package files count: esbuild may call an app module CommonJS too.
 	isCommonJS := func(file string) bool {
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
@@ -201,9 +209,6 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 				if requires[imp.Original], err = versioned(imp.Path); err != nil {
 					return nil, err
 				}
-			}
-			if made.Requires == nil {
-				made.Requires = map[string]map[string]string{}
 			}
 			made.Requires[name] = requires
 			continue
@@ -268,9 +273,6 @@ func Make(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm
 		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
 		if err != nil {
 			return nil, err
-		}
-		if made.Exports == nil {
-			made.Exports = map[string][]string{}
 		}
 		made.Exports[file] = names
 	}

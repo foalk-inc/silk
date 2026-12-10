@@ -181,6 +181,12 @@ func TestMake_CommonJS(t *testing.T) {
 		assert.ErrorContains(t, err, `imports "old", which is CommonJS; add "commonjs" to udone.plugins`)
 	})
 
+	t.Run("unknown plugin", func(t *testing.T) {
+		_, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, packages, []string{"comonjs"})
+
+		assert.ErrorContains(t, err, `unknown plugin "comonjs"`)
+	})
+
 	t.Run("with the plugin", func(t *testing.T) {
 		made, err := importmap.Make(ctx, wasmtest.Helper(t), app, tree, packages, []string{importmap.CommonJSPlugin})
 
