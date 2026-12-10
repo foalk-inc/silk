@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vite-env` plugin: your app's modules may read `import.meta.env` as Vite defines it, with the `VITE_` variables of `.env`, `.env.local`, `.env.[mode]`, `.env.[mode].local` and the environment, and `MODE`, `DEV`, `PROD`, `SSR` and `BASE_URL`. `build` warns of a name the app reads that has no value.
 - `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
 - `build` names the files it bundles the app into by their content, as `src/main.1a2b3c4d.js`, so a host can serve them `immutable` for a year and a returning visit loads the app without asking.
+- `build` names udone's own modules (the CommonJS loader and wrappers, the barrels' wrappers) by their content too, and writes each style sheet under `src` also as `src/style.1a2b3c4d.css`, which index.html links to. A returning visit then asks the host for index.html alone.
 
 An import of a style sheet or of JSON that a browser cannot load, and a read of `import.meta.env` without the `vite-env` plugin, are now errors, where they used to build into a blank page.
 

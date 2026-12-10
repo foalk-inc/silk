@@ -125,12 +125,13 @@ func testSite(tb testing.TB) (root, tree string) {
 	tb.Helper()
 	root, tree = tb.TempDir(), tb.TempDir()
 	files := map[string]string{
-		filepath.Join(root, "vite", "index.html"):               "<!doctype html><script type=module src=./assets/a.js></script>",
-		filepath.Join(root, "vite", "assets", "a.js"):           script,
-		filepath.Join(root, "udone", "src", "main.1a2b3c4d.js"): script,
-		filepath.Join(root, "udone", "src", "plain.js"):         script,
-		filepath.Join(tree, "react", "index.js"):                "export default 'react';",
-		filepath.Join(tree, "@scope", "pkg", "dist", "m.js"):    "export const m = 1;",
+		filepath.Join(root, "vite", "index.html"):                 "<!doctype html><script type=module src=./assets/a.js></script>",
+		filepath.Join(root, "vite", "assets", "a.js"):             script,
+		filepath.Join(root, "udone", "src", "main.1a2b3c4d.js"):   script,
+		filepath.Join(root, "udone", "src", "plain.js"):           script,
+		filepath.Join(root, "udone", "src", "style.1a2b3c4d.css"): "p{color:red}",
+		filepath.Join(tree, "react", "index.js"):                  "export default 'react';",
+		filepath.Join(tree, "@scope", "pkg", "dist", "m.js"):      "export const m = 1;",
 	}
 	for name, body := range files {
 		require.NoError(tb, os.MkdirAll(filepath.Dir(name), 0o755))
@@ -162,6 +163,8 @@ func TestSite_ServeHTTP(t *testing.T) {
 			body: script, typ: js, cache: app},
 		"script named by its hash": {path: "/udone/src/main.1a2b3c4d.js", gzip: true, status: http.StatusOK,
 			body: script, typ: js, cache: year},
+		"style sheet named by its hash": {path: "/udone/src/style.1a2b3c4d.css", status: http.StatusOK,
+			body: "p{color:red}", typ: "text/css", cache: year},
 		"vite asset": {path: "/vite/assets/a.js", gzip: true, status: http.StatusOK,
 			body: script, typ: js, cache: year},
 		"page by name, with no redirect": {path: "/vite/index.html", gzip: true, status: http.StatusOK,

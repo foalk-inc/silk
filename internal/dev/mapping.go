@@ -69,7 +69,7 @@ func (m *mapping) size() (imports, hashed int) {
 func (m *mapping) head(prefix, udone string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	head, err := m.made.Head(prefix, udone, "development")
+	head, err := m.made.Head(prefix, func(path string) string { return udone + path }, "development")
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +92,7 @@ func (m *mapping) loader(prefix string) (string, error) {
 func (m *mapping) wrapper(specifier string) (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Wrapper(specifier)
+	return m.made.Wrapper(specifier, importmap.LoaderPath)
 }
 
 func (m *mapping) barrel(specifier string) (string, bool) {

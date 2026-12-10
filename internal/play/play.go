@@ -330,7 +330,7 @@ func buildExecutableImportMap(m *importmap.Map, nodeEnv string, compiled, files 
 		}
 		imports["@udone/cjs.js"] = dataURL(loaderCode)
 		for _, spec := range m.CommonJS {
-			wrapperCode, ok := m.Wrapper(spec)
+			wrapperCode, ok := m.Wrapper(spec, importmap.LoaderPath)
 			if !ok {
 				continue
 			}

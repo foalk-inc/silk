@@ -92,9 +92,10 @@ type site struct {
 }
 
 // hashed matches the paths of files named by their content, which a host can
-// keep for good: udone's scripts (main.1a2b3c4d.js) and whatever Vite writes
-// below assets/, whose names all carry a hash.
-var hashed = regexp.MustCompile(`(/assets/[^/]+|\.[0-9a-f]{8}\.js)$`)
+// keep for good: udone's scripts and style sheets (main.1a2b3c4d.js,
+// style.1a2b3c4d.css) and whatever Vite writes below assets/, whose names all
+// carry a hash.
+var hashed = regexp.MustCompile(`(/assets/[^/]+|\.[0-9a-f]{8}\.(js|css))$`)
 
 var packageURL = regexp.MustCompile(`^/npm/((?:@[^/]+/)?[^/@]+)@[^/]+/(.*)$`)
 

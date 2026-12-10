@@ -41,17 +41,17 @@ func (r *Map) Loader(prefix, nodeEnv string) (string, error) {
 	return "const config = " + string(config) + ";\n" + loaderJS, nil
 }
 
-// Wrapper is the ES module for a CommonJS specifier of the record. Its
+// Wrapper is the ES module for a CommonJS specifier of the record, which
+// imports the loader from loader, its path below udone's own files. Its
 // default export is module.exports, or its default when the file was compiled
 // from an ES module, as bundlers do; each name in Exports is a named export.
-func (r *Map) Wrapper(specifier string) (string, bool) {
+func (r *Map) Wrapper(specifier, loader string) (string, bool) {
 	if !slices.Contains(r.CommonJS, specifier) {
 		return "", false
 	}
 	file := r.Imports[specifier]
-	loader := strings.Repeat("../", strings.Count(WrapperPath(specifier), "/")) + LoaderPath
 	var b strings.Builder
-	fmt.Fprintf(&b, "import { load } from %q;\n", loader)
+	fmt.Fprintf(&b, "import { load } from %q;\n", strings.Repeat("../", strings.Count(WrapperPath(specifier), "/"))+loader)
 	fmt.Fprintf(&b, "const m = await load(%q);\n", file)
 	b.WriteString("export default m !== null && typeof m === \"object\" && m.__esModule && \"default\" in m ? m.default : m;\n")
 	// Through a local, since a name may be a reserved word, which only
