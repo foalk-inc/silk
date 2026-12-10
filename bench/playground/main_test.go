@@ -75,7 +75,10 @@ func TestHandlerHeadersAndGzip(t *testing.T) {
 
 func TestReportJSON(t *testing.T) {
 	rep := report{
+		Date:    "2026-12-11",
+		Commit:  "abc1234",
 		Browser: "Chrome/158.0",
+		Machine: "linux/amd64, 4 cpus",
 		Runs:    3,
 		Edits:   5,
 		Engines: []engineReport{{Name: "udone", COOPCOEP: false}},
@@ -83,4 +86,7 @@ func TestReportJSON(t *testing.T) {
 	b, err := json.Marshal(rep)
 	require.NoError(t, err)
 	assert.Contains(t, string(b), `"coop_coep_required":false`)
+	assert.Contains(t, string(b), `"date":"2026-12-11"`)
+	assert.Contains(t, string(b), `"commit":"abc1234"`)
+	assert.Contains(t, string(b), `"machine":"linux/amd64, 4 cpus"`)
 }

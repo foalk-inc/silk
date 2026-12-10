@@ -9,6 +9,9 @@ on:
       runs:
         description: Runs per tool and cache state
         default: "15"
+      only:
+        description: Run only one benchmark (e.g. playground); empty runs all
+        default: ""
   # A change to the benchmarks runs them briefly, so they keep working.
   pull_request:
     paths:
@@ -76,6 +79,7 @@ jobs:
           google-chrome --version
       - run: go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       - name: A new worktree
+        if: inputs.only == '' || inputs.only == 'worktree'
         env:
           RUNS: ${{ inputs.runs || '2' }}
           MANY_RUNS: ${{ inputs.runs && '5' || '1' }}
@@ -83,6 +87,7 @@ jobs:
           go run ./bench/worktree -udone "$RUNNER_TEMP/udone" -wasm "$WASM" \
             -n "$RUNS" -many-runs "$MANY_RUNS" -json "$RUNNER_TEMP/worktrees.json"
       - name: Production build, against Vite
+        if: inputs.only == '' || inputs.only == 'build'
         env:
           BUILDS: ${{ inputs.runs && '10' || '2' }}
           LOADS: ${{ inputs.runs && '40' || '2' }}
@@ -90,25 +95,30 @@ jobs:
           go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -builds "$BUILDS" -n "$LOADS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build.json"
       - name: Production build of a large app, against Vite
+        if: inputs.only == '' || inputs.only == 'build-large'
         env:
           BUILDS: ${{ inputs.runs && '5' || '1' }}
           LOADS: ${{ inputs.runs && '20' || '2' }}
         run: |
           go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 1000 -builds "$BUILDS" -n "$LOADS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build-large.json"
       - name: Dev server on large apps, against Vite
+        if: inputs.only == '' || inputs.only == 'large'
         env:
           STARTS: ${{ inputs.runs && '10' || '1' }}
         run: |
           go run ./bench/large -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -modules 100,1000 -n "$STARTS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/large.json"
       - name: Edits in the dev server, against Vite
+        if: inputs.only == '' || inputs.only == 'hmr'
         env:
           EDITS: ${{ inputs.runs && '30' || '2' }}
         run: |
           go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -n "$EDITS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr.json"
       - name: Footprint of each tool
+        if: inputs.only == '' || inputs.only == 'footprint'
         run: |
           go run ./bench/footprint -udone "$RUNNER_TEMP/udone" -wasm "$WASM"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/footprint.json"
       - name: Page load of a build
+        if: inputs.only == '' || inputs.only == 'pageload'
         env:
           PAGE_RUNS: ${{ inputs.runs && '40' || '2' }}
         run: |
@@ -123,6 +133,20 @@ jobs:
             go run ./bench/pageload -dist "$RUNNER_TEMP/dist" -tree "$tree" -n "$PAGE_RUNS" \
               -commit "$(git rev-parse --short HEAD)" $args -json "$RUNNER_TEMP/pageload$name.json"
           done
+      - name: Browser playground, against Sandpack and WebContainer
+        if: inputs.only == '' || inputs.only == 'playground'
+        env:
+          PLAY_RUNS: ${{ inputs.runs && '5' || '1' }}
+          PLAY_EDITS: ${{ inputs.runs && '5' || '2' }}
+        run: |
+          GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o "$RUNNER_TEMP/udone.wasm" ./cmd/udone-wasm
+          go run ./bench/playground \
+            -wasm "$RUNNER_TEMP/udone.wasm" \
+            -wasm-exec "$(go env GOROOT)/lib/wasm/wasm_exec.js" \
+            -solid-wasm "$WASM" \
+            -n "$PLAY_RUNS" -edits "$PLAY_EDITS" \
+            -commit "$(git rev-parse --short HEAD)" \
+            -json "$RUNNER_TEMP/playground.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench
