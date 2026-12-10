@@ -1,6 +1,5 @@
 /* ---------- Tokens ----------
-   The palette is a white porcelain bowl of kake udon: porcelain white, an
-   indigo band, clear dashi gold, scallion green and kamaboko pink. Light by
+   Porcelain white with an indigo accent and a touch of dashi gold. Light by
    default; indigo ink in the dark. */
 :root {
   color-scheme: light dark;
@@ -15,8 +14,6 @@
   --accent: #2c5aa0;
   --accent-soft: #e9b44c;
   --negi: #4f9a3a;
-  --kamaboko: #e46f86;
-  --noodle: #fbf1d6;
   --on-accent: #ffffff;
   --fw-react: #1f8fb0;
   --fw-preact: #7a5be0;
@@ -34,21 +31,12 @@
   --code-tint: rgb(255 255 255 / 0.05);
   --code-tint-strong: rgb(255 255 255 / 0.12);
   --code-dot: rgb(255 255 255 / 0.18);
-  /* The bowl in the hero: white porcelain with an indigo band. */
-  --bowl: #ffffff;
-  --bowl-edge: #cfd5df;
-  --bowl-foot: #e7eaf0;
-  --bowl-band: #2c5aa0;
-  --broth: #efcf8a;
-  --chopstick: #c9a073;
-  --kamaboko-core: #fff8f2;
   --radius: 16px;
   --content: 72rem;
   --font-sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", Roboto, sans-serif;
   --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   --shadow: 0 24px 60px -36px rgb(29 35 48 / 0.35);
   --shadow-small: 0 2px 8px -2px rgb(29 35 48 / 0.15);
-  --shadow-bowl: 0 24px 32px rgb(29 35 48 / 0.12);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -64,18 +52,12 @@
     --accent: #8fb4ff;
     --accent-soft: #f0c062;
     --negi: #8ccf6e;
-    --kamaboko: #f29aab;
     --on-accent: #0f141c;
     --fw-react: #61d0ea;
     --fw-preact: #b59cff;
     --fw-solid: #7ea6f5;
-    --bowl: #e9edf3;
-    --bowl-edge: #aeb7c6;
-    --bowl-foot: #c9d0dc;
-    --bowl-band: #3d6cb8;
     --shadow: 0 30px 80px -35px rgb(0 0 0 / 0.8);
     --shadow-small: 0 2px 8px -2px rgb(0 0 0 / 0.5);
-    --shadow-bowl: 0 30px 40px rgb(0 0 0 / 0.45);
   }
 }
 
@@ -160,7 +142,7 @@ code {
 }
 
 .logo-bowl {
-  fill: var(--bowl-band);
+  fill: var(--accent);
 }
 
 .logo-noodles {
@@ -418,92 +400,6 @@ code {
   background: var(--code-tint-strong);
 }
 
-/* ---------- Bowl ---------- */
-.bowl {
-  width: min(100%, 30rem);
-  justify-self: center;
-  overflow: visible;
-  padding: 1rem;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent-soft) 30%, transparent),
-    transparent);
-  filter: drop-shadow(var(--shadow-bowl));
-}
-
-.steam path {
-  stroke: color-mix(in srgb, var(--text-faint) 60%, transparent);
-  animation: steam 4s ease-in-out infinite;
-}
-
-.steam path:nth-child(2) {
-  animation-delay: -1.3s;
-}
-
-.steam path:nth-child(3) {
-  animation-delay: -2.6s;
-}
-
-@keyframes steam {
-  0% {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-14px);
-  }
-}
-
-.chopsticks rect {
-  fill: var(--chopstick);
-}
-
-.broth {
-  fill: var(--broth);
-}
-
-.noodles path {
-  stroke: var(--noodle);
-}
-
-.kamaboko-edge {
-  fill: var(--kamaboko);
-}
-
-.kamaboko-core {
-  fill: var(--kamaboko-core);
-}
-
-.negi circle {
-  fill: none;
-  stroke: var(--negi);
-  stroke-width: 3;
-}
-
-.bowl-body {
-  fill: var(--bowl);
-  stroke: var(--bowl-edge);
-  stroke-width: 2;
-}
-
-.bowl-band {
-  stroke: var(--bowl-band);
-  opacity: 0.8;
-}
-
-.bowl-rim {
-  stroke: var(--bowl-edge);
-}
-
-.bowl-foot {
-  fill: var(--bowl-foot);
-  stroke: var(--bowl-edge);
-  stroke-width: 2;
-}
-
 /* ---------- Frameworks ---------- */
 .frameworks {
   max-width: var(--content);
@@ -744,35 +640,21 @@ code {
   list-style: none;
   display: grid;
   gap: 1rem;
-  counter-reset: step;
 }
 
 .step {
-  position: relative;
   padding: 1.75rem;
   border-radius: var(--radius);
   border: 1px solid var(--line);
-  background:
-    radial-gradient(14rem 8rem at 100% 0%, color-mix(in srgb, var(--accent-soft) 18%, transparent),
-    transparent 70%),
-    var(--panel);
+  background: var(--panel);
 }
 
-.step-ja {
+.step-number {
   margin: 0;
   color: var(--accent);
-  font-size: 2rem;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.step-en {
-  margin: 0;
-  color: var(--text-faint);
-  font-size: 0.8rem;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 .step h3 {
@@ -784,12 +666,6 @@ code {
   margin: 0;
   color: var(--text-dim);
   font-size: 0.95rem;
-}
-
-.split {
-  display: grid;
-  gap: 1rem;
-  align-items: stretch;
 }
 
 .code {
@@ -898,10 +774,6 @@ code {
   .features-3,
   .steps {
     grid-template-columns: repeat(3, 1fr);
-  }
-
-  .split {
-    grid-template-columns: 1fr 1.2fr;
   }
 
   .oss {

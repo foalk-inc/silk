@@ -1,4 +1,4 @@
-// The udone mark: a bowl with noodles, drawn in currentColor.
+// The udone mark: a bowl with noodles and steam, colored by the style sheet.
 export default function Logo() {
   return (
     <svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true">

@@ -2,11 +2,10 @@ import { For } from "solid-js";
 import ButtonLink from "../components/ButtonLink.tsx";
 import FeatureGrid from "../components/FeatureGrid.tsx";
 import type { Feature } from "../components/FeatureGrid.tsx";
-import Bowl from "../features/hero/Bowl.tsx";
 import Install from "../features/hero/Install.tsx";
+import Terminal from "../features/hero/Terminal.tsx";
+import type { Line } from "../features/hero/Terminal.tsx";
 import DemoFrame from "../features/demo/DemoFrame.tsx";
-import Terminal from "../features/how-it-works/Terminal.tsx";
-import type { Line } from "../features/how-it-works/Terminal.tsx";
 
 const repo = "https://github.com/foalk-inc/udone";
 const docs = "https://docs.udone.dev";
@@ -57,23 +56,17 @@ const features: readonly Feature[] = [
 
 const steps = [
   {
-    ja: "打つ",
-    en: "Knead",
     title: "Write TSX, nothing else",
     body:
       "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
   },
   {
-    ja: "茹でる",
-    en: "Boil",
-    title: "Compiled while you wait for nothing",
+    title: "Compiled when the browser asks",
     body:
       "The dev server compiles each module when the browser asks for it, with Solid's own compiler or esbuild, inside one binary.",
   },
   {
-    ja: "盛る",
-    en: "Serve",
-    title: "Straight into the bowl",
+    title: "Packages served as published",
     body:
       "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
   },
@@ -106,8 +99,7 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span>{" "}
-            The frontend toolchain with nothing in the bowl but noodles
+            <span class="pill">Preview</span> A frontend toolchain in one binary
           </p>
           <h1 class="hero-title">
             No Node.js.
@@ -129,7 +121,7 @@ export default function Home() {
           </div>
           <Install />
         </div>
-        <Bowl />
+        <Terminal title="~/projects" lines={session} />
       </section>
 
       <section class="frameworks" aria-label="Frameworks">
@@ -166,53 +158,47 @@ export default function Home() {
 
       <section class="section" aria-labelledby="how-title">
         <p class="kicker">How it works</p>
-        <h2 id="how-title" class="section-title">Knead, boil, serve</h2>
+        <h2 id="how-title" class="section-title">From TSX to the browser, with nothing between</h2>
         <ol class="steps">
           <For each={steps}>
-            {(step) => (
+            {(step, i) => (
               <li class="step">
-                <p class="step-ja" lang="ja">
-                  {step.ja}
-                </p>
-                <p class="step-en">{step.en}</p>
+                <p class="step-number">0{i() + 1}</p>
                 <h3>{step.title}</h3>
                 <p>{step.body}</p>
               </li>
             )}
           </For>
         </ol>
-        <div class="split">
-          <Terminal title="~/projects" lines={session} />
-          <pre class="code" aria-label="The import map udone writes into index.html">
-            <code>
-              <span class="t-punct">&lt;</span>
-              <span class="t-tag">script</span> <span class="t-attr">type</span>
-              <span class="t-punct">=</span>
-              <span class="t-str">"importmap"</span>
-              <span class="t-punct">&gt;</span>
-              {"\n{\n  "}
-              <span class="t-key">"imports"</span>
-              {": {\n    "}
-              <span class="t-key">"react"</span>
-              {": "}
-              <span class="t-str">"/@udone/cjs/react.js"</span>
-              {",\n    "}
-              <span class="t-key">"solid-js"</span>
-              {": "}
-              <span class="t-str">"https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js"</span>
-              {"\n  },\n  "}
-              <span class="t-key">"integrity"</span>
-              {": {\n    "}
-              <span class="t-str">"https://cdn.jsdelivr.net/…/solid.js"</span>
-              {": "}
-              <span class="t-str">"sha384-…"</span>
-              {"\n  }\n}\n"}
-              <span class="t-punct">&lt;/</span>
-              <span class="t-tag">script</span>
-              <span class="t-punct">&gt;</span>
-            </code>
-          </pre>
-        </div>
+        <pre class="code" aria-label="The import map udone writes into index.html">
+          <code>
+            <span class="t-punct">&lt;</span>
+            <span class="t-tag">script</span> <span class="t-attr">type</span>
+            <span class="t-punct">=</span>
+            <span class="t-str">"importmap"</span>
+            <span class="t-punct">&gt;</span>
+            {"\n{\n  "}
+            <span class="t-key">"imports"</span>
+            {": {\n    "}
+            <span class="t-key">"react"</span>
+            {": "}
+            <span class="t-str">"/@udone/cjs/react.js"</span>
+            {",\n    "}
+            <span class="t-key">"solid-js"</span>
+            {": "}
+            <span class="t-str">"https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.js"</span>
+            {"\n  },\n  "}
+            <span class="t-key">"integrity"</span>
+            {": {\n    "}
+            <span class="t-str">"https://cdn.jsdelivr.net/…/solid.js"</span>
+            {": "}
+            <span class="t-str">"sha384-…"</span>
+            {"\n  }\n}\n"}
+            <span class="t-punct">&lt;/</span>
+            <span class="t-tag">script</span>
+            <span class="t-punct">&gt;</span>
+          </code>
+        </pre>
       </section>
 
       <section class="section" aria-labelledby="safe-title">
