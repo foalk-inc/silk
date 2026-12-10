@@ -145,7 +145,7 @@ func (s *server) change(ctx context.Context, name string) message {
 		return message{Type: "css", ID: id}
 	case (ext == ".js" || ext == ".mjs") && strings.HasPrefix(name, "src/"):
 		if source, err := fs.ReadFile(s.app, name); err == nil {
-			if _, err := s.compat.Rewrite(s.dir, name, string(source), false); err != nil {
+			if _, err := s.module(name, string(source)); err != nil {
 				s.log.Error("hmr: import", "id", id, "err", err)
 				return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
 			}
@@ -158,7 +158,7 @@ func (s *server) change(ctx context.Context, name string) message {
 		code, err := s.c.Compile(ctx, path.Base(name), source)
 		if err == nil {
 			// For its errors, which the page then shows.
-			_, err = s.compat.Rewrite(s.dir, name, code, false)
+			_, err = s.module(name, code)
 		}
 		if err != nil {
 			s.log.Error("hmr: compile", "id", id, "err", err)

@@ -35,7 +35,7 @@ func TestBuild_Compat(t *testing.T) {
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", made.Lock, plugins))
+	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", made.Lock, plugins))
 
 	read := func(name string) string {
 		content, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(name)))

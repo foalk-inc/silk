@@ -19,6 +19,7 @@ import (
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 )
 
 // udone is where the output holds udone's own files, relative to it.
@@ -43,29 +44,38 @@ type styleCompiler interface {
 // Packages are served as published, so their files are not minified.
 // styles compiles the style sheets that import Tailwind; it is nil without
 // the tailwind plugin.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) error {
+//
+// It returns what the user should know of the build that did not stop it.
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) (warnings []string, err error) {
 	c = &cachedCompiler{c: c}
 	made, entries, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := clearOut(appDir, outDir); err != nil {
-		return err
+		return nil, err
 	}
 	imports := compat.Of(plugins)
-	scripts, err := bundle(ctx, c, imports, appDir, outDir, entries)
+	env, err := viteenv.New(plugins, appDir, "production")
 	if err != nil {
-		return err
+		return nil, err
+	}
+	scripts, err := bundle(ctx, c, imports, env, appDir, outDir, entries)
+	if err != nil {
+		return nil, err
 	}
 	head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	head += preloads(cdn, scripts, &made.Production)
-	if err := copyApp(ctx, styles, imports, appDir, outDir, head, scripts); err != nil {
-		return err
+	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
+		return nil, err
 	}
-	return writeModules(outDir, cdn, &made.Production)
+	if err := writeModules(outDir, cdn, &made.Production); err != nil {
+		return nil, err
+	}
+	return env.Unset(), nil
 }
 
 // preloads declares up front the modules the page loads whatever it does: the
@@ -150,7 +160,7 @@ func writeModules(outDir, cdn string, made *importmap.Map) error {
 // copyApp writes the app's files into outDir, but for the modules that bundle
 // wrote into scripts, and inserts the import map into index.html. A
 // plain .js is copied too, for a URL may name it.
-func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, appDir, outDir, head string, scripts *bundled) error {
+func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry := range scripts.entries {
 		// bundle names the entry's file by its content, but the entry's
@@ -202,11 +212,16 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			return nil // bundled
 		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
-			// A plain module is copied as it is, unless a plugin has its
-			// imports rewritten.
-			code, err := imports.Rewrite(appDir, filepath.ToSlash(rel), string(content), false)
+			// A plain module is copied as it is, unless a plugin gives it
+			// import.meta.env or has its imports rewritten.
+			code, err := env.Module(filepath.ToSlash(rel), string(content))
+			if err == nil {
+				code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, false)
+			}
 			if err == nil && imports.Any() {
 				content, err = relativeImports(code)
+			} else if err == nil {
+				content = []byte(code)
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)

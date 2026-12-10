@@ -393,8 +393,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
+		warnings, err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins)
+		if err != nil {
 			return err
+		}
+		for _, w := range warnings {
+			fmt.Fprintf(os.Stderr, "warning: %s\n", w)
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 		if err != nil {

@@ -1,0 +1,225 @@
+// Package viteenv gives the app's modules import.meta.env as Vite defines
+// it, when the vite-env plugin is on: the VITE_ variables of the app's .env
+// files and of the environment, and MODE, DEV, PROD, SSR and BASE_URL. A
+// browser's import.meta has no env, so without the plugin a module that reads
+// it is an error, rather than a blank page.
+//
+// The values are written into the app's code, which anyone can read: as with
+// Vite, only names that start with VITE_ get there, and they must hold no
+// secret.
+package viteenv
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/evanw/esbuild/pkg/api"
+)
+
+// Plugin is the name package.json turns it on by.
+const Plugin = "vite-env"
+
+// prefix starts the names that reach the page.
+const prefix = "VITE_"
+
+// Env is what the app's modules get as import.meta.env.
+type Env struct {
+	on     bool
+	define map[string]string // what esbuild replaces, with what
+	unset  *unset            // the reads of names that have no value
+}
+
+// unset gathers, from modules read at once, the reads of names that have no
+// value.
+type unset struct {
+	mu    sync.Mutex
+	reads map[string]bool
+}
+
+// New reads the env of the app in appDir for mode, "development" or
+// "production", if plugins has Plugin. Its files are read in Vite's order,
+// a later one winning: .env, .env.local, .env.[mode], .env.[mode].local. A
+// variable of the environment wins over them all.
+func New(plugins []string, appDir, mode string) (Env, error) {
+	if !slices.Contains(plugins, Plugin) {
+		return Env{}, nil
+	}
+	values := map[string]string{}
+	for _, name := range []string{".env", ".env.local", ".env." + mode, ".env." + mode + ".local"} {
+		content, err := os.ReadFile(filepath.Join(appDir, name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return Env{}, err
+		}
+		if err := parse(content, values); err != nil {
+			return Env{}, fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	for _, kv := range os.Environ() {
+		if name, value, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, prefix) {
+			values[name] = value
+		}
+	}
+	all := map[string]any{"MODE": mode, "DEV": mode != "production", "PROD": mode == "production", "SSR": false, "BASE_URL": "/"}
+	for name, value := range values {
+		if strings.HasPrefix(name, prefix) {
+			all[name] = value
+		}
+	}
+	define := map[string]string{}
+	for name, value := range all {
+		literal, err := json.Marshal(value)
+		if err != nil {
+			return Env{}, err
+		}
+		define["import.meta.env."+name] = string(literal)
+	}
+	// A name that is not there reads as undefined, as in Vite.
+	object, err := json.Marshal(all)
+	if err != nil {
+		return Env{}, err
+	}
+	define["import.meta.env"] = string(object)
+	return Env{on: true, define: define, unset: &unset{reads: map[string]bool{}}}, nil
+}
+
+// parse adds the variables of a .env file to values: NAME=value lines, with
+// an optional "export ", # comments, and values in single quotes, taken as
+// they are, or in double quotes, where \n is a new line. ${NAME} is not
+// expanded.
+func parse(content []byte, values map[string]string) error {
+	lines := bufio.NewScanner(bytes.NewReader(content))
+	for n := 1; lines.Scan(); n++ {
+		line := strings.TrimSpace(lines.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		name, value, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || strings.ContainsAny(name, " \t") {
+			return fmt.Errorf("line %d is not NAME=value", n)
+		}
+		value = strings.TrimSpace(value)
+		switch {
+		case len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'':
+			value = value[1 : len(value)-1]
+		case len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"':
+			value = strings.ReplaceAll(value[1:len(value)-1], `\n`, "\n")
+		default:
+			if i := strings.Index(value, " #"); i >= 0 {
+				value = strings.TrimSpace(value[:i])
+			}
+		}
+		values[name] = value
+	}
+	return lines.Err()
+}
+
+// marker is what import.meta.env becomes when the plugin is off, to find out
+// whether code reads it: esbuild replaces the expression, not text in strings
+// or comments.
+const marker = "__udoneImportMetaEnv"
+
+// Module gives code, the compiled module of the app file named file, the
+// env. Without the plugin, one that reads import.meta.env is an error.
+func (e Env) Module(file, code string) (string, error) {
+	if !strings.Contains(code, "import.meta.env") {
+		return code, nil
+	}
+	define := e.define
+	if !e.on {
+		define = map[string]string{"import.meta.env": marker}
+	}
+	result := api.Transform(code, api.TransformOptions{
+		Loader: api.LoaderJS, Format: api.FormatDefault, Charset: api.CharsetUTF8, Define: define,
+	})
+	if len(result.Errors) > 0 {
+		return "", fmt.Errorf("%s: %s", file, result.Errors[0].Text)
+	}
+	if !e.on {
+		if bytes.Contains(result.Code, []byte(marker)) {
+			return "", Missing(file)
+		}
+		return code, nil
+	}
+	if err := e.noteUnset(file, code); err != nil {
+		return "", err
+	}
+	return string(result.Code), nil
+}
+
+// readName matches a read of one name of import.meta.env, once it is marker.
+var readName = regexp.MustCompile(regexp.QuoteMeta(marker) + `\.([A-Za-z_$][\w$]*)`)
+
+// noteUnset notes the names that code, of the app file named file, reads
+// and that have no value.
+func (e Env) noteUnset(file, code string) error {
+	result := api.Transform(code, api.TransformOptions{
+		Loader: api.LoaderJS, Format: api.FormatDefault, Define: map[string]string{"import.meta.env": marker},
+	})
+	if len(result.Errors) > 0 {
+		return fmt.Errorf("%s: %s", file, result.Errors[0].Text)
+	}
+	e.unset.mu.Lock()
+	defer e.unset.mu.Unlock()
+	for _, m := range readName.FindAllSubmatch(result.Code, -1) {
+		if name := string(m[1]); strings.HasPrefix(name, prefix) && e.define["import.meta.env."+name] == "" {
+			e.unset.reads[fmt.Sprintf("%s reads import.meta.env.%s, which has no value; it is undefined in this build", file, name)] = true
+		}
+	}
+	return nil
+}
+
+// Unset tells, sorted, what the modules given the env so far read that has
+// no value.
+func (e Env) Unset() []string {
+	if e.unset == nil {
+		return nil
+	}
+	e.unset.mu.Lock()
+	defer e.unset.mu.Unlock()
+	return slices.Sorted(maps.Keys(e.unset.reads))
+}
+
+// Reads reports whether source, the app file named file as written, reads
+// import.meta.env.
+func Reads(file string, source []byte) (bool, error) {
+	if !bytes.Contains(source, []byte("import.meta.env")) {
+		return false, nil
+	}
+	loader, ok := loaders[filepath.Ext(file)]
+	if !ok {
+		return false, nil
+	}
+	result := api.Transform(string(source), api.TransformOptions{
+		Loader: loader, Format: api.FormatDefault, Define: map[string]string{"import.meta.env": marker},
+	})
+	if len(result.Errors) > 0 {
+		return false, fmt.Errorf("%s: %s", file, result.Errors[0].Text)
+	}
+	return bytes.Contains(result.Code, []byte(marker)), nil
+}
+
+// loaders read the app's modules as written.
+var loaders = map[string]api.Loader{
+	".js": api.LoaderJS, ".mjs": api.LoaderJS, ".jsx": api.LoaderJSX, ".ts": api.LoaderTS, ".tsx": api.LoaderTSX,
+}
+
+// Missing is the error for a module that reads import.meta.env without the
+// plugin.
+func Missing(file string) error {
+	return fmt.Errorf("%s reads import.meta.env, which a browser does not have; add %q to udone.plugins in package.json", file, Plugin)
+}

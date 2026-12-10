@@ -9,6 +9,7 @@ import (
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -97,4 +98,18 @@ func TestMake_NeedPlugins_LinkedSheet(t *testing.T) {
 	_, err := Make(t.Context(), c, c, app, pkgDir, nil, nil)
 
 	assert.ErrorContains(t, err, "tailwind       src/style.css uses Tailwind")
+}
+
+func TestMake_NeedPlugins_ViteEnv(t *testing.T) {
+	app, pkgDir := t.TempDir(), t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(app, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(`<script type="module" src="/src/main.tsx"></script>`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.tsx"), []byte(`const api: string = import.meta.env.VITE_API; console.log(api);`), 0o644))
+	c := jsx.Compiler{ImportSource: "react"}
+
+	_, err := Make(t.Context(), c, c, app, pkgDir, nil, nil)
+	assert.ErrorContains(t, err, "vite-env       src/main.tsx reads import.meta.env, to read import.meta.env as Vite defines it")
+
+	_, err = Make(t.Context(), c, c, app, pkgDir, nil, []string{viteenv.Plugin})
+	assert.NoError(t, err)
 }

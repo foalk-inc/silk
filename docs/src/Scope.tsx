@@ -70,6 +70,11 @@ const handled: readonly Handled[] = [
     body: 'import "./index.css" adds the sheet to the page.',
     since: "0.4.0",
   },
+  {
+    name: "import.meta.env (vite-env plugin)",
+    body: "The VITE_ variables of .env files and the environment are written into your modules, as Vite does.",
+    since: "0.4.0",
+  },
 ];
 
 interface NotHandled {

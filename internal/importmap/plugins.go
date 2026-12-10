@@ -8,6 +8,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 )
 
 // builtInPlugin is a plugin udone has, with what it lets an app do.
@@ -21,6 +22,7 @@ var builtIn = []builtInPlugin{
 	{ReactRefreshPlugin, "keep React components' state across edits in dev"},
 	{tailwind.Plugin, "compile Tailwind CSS 4"},
 	{compat.TSPlugin, "import as TypeScript resolves: without extensions, of folders, and through the aliases in package.json"},
+	{viteenv.Plugin, "read import.meta.env as Vite defines it: the VITE_ variables of .env files, MODE, DEV and PROD"},
 }
 
 // unknownPlugin is the error for a plugin udone does not have.

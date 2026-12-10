@@ -34,7 +34,7 @@ func TestBuild_Tailwind(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), fakeStyles{}, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), fakeStyles{}, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
 	compiled, err := os.ReadFile(filepath.Join(out, "src", "style.css"))
 	require.NoError(t, err)
@@ -54,7 +54,7 @@ func TestBuild_TailwindWithoutThePlugin(t *testing.T) {
 		"src/style.css": `@import "tailwindcss";`,
 	})
 
-	err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+	err := build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
 
 	assert.ErrorContains(t, err, `add "tailwind" to udone.plugins`)
 }
