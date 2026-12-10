@@ -76,8 +76,11 @@ func Write(name string, r *Record) (bool, error) {
 }
 
 // processShim gives packages written for bundlers the process.env.NODE_ENV
-// a bundler would have put in its place. A classic script runs before any
-// module, so it is in place before the packages load.
+// a bundler would have put in its place, and nothing else of Node: NODE_ENV
+// is the de facto flag for development checks, while Buffer, global and the
+// rest belong to Node itself. A classic script runs before any module, so it
+// is in place before the packages load. Both dev and build use development
+// builds, hence one value.
 const processShim = `<script>globalThis.process = { env: { NODE_ENV: "development" } };</script>`
 
 // Head is what index.html gets in place of <!-- importmap -->: the import map
