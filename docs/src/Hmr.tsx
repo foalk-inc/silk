@@ -1,11 +1,21 @@
-import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { ChartBadges, GroupedBarChart } from "./components/BarChart.tsx";
 import { hmr } from "./hmr.data.ts";
 
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/hmr -udone ./udone -wasm udone-solid.wasm -json report.json`;
 
+const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/hmr.data.ts";
+
 export default function Hmr() {
+  const find = (tool: string, edit: string) =>
+    hmr.results.find((r) => r.tool === tool && r.edit === edit);
+
+  const compUdone = find("udone", "component");
+  const compVite = find("vite", "component");
+  const cssUdone = find("udone", "css");
+  const cssVite = find("vite", "css");
+
   return (
     <>
       <p>
@@ -14,48 +24,61 @@ export default function Hmr() {
         the file write until the page shows the change. The counter is clicked to 1 first; if it
         still shows 1 after the edit, the page kept its state.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Edit</th>
-            <th scope="col">Time to show</th>
-            <th scope="col">Middle half</th>
-            <th scope="col">State kept</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={hmr.results}>
-            {(r) => (
-              <tr>
-                <th scope="row">{r.tool === "vite" ? "Vite" : r.tool}</th>
-                <td>{r.edit === "css" ? "Stylesheet" : "Component"}</td>
-                <td>{r.ms.median.toFixed(0)} ms</td>
-                <td>
-                  {r.ms.p25.toFixed(0)}–{r.ms.p75.toFixed(0)} ms
-                </td>
-                <td>
-                  {r.kept} of {r.runs}
-                </td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+
+      <GroupedBarChart
+        title="Time to show an edit"
+        cue="Shorter is better"
+        series={[
+          { label: "udone", tone: "udone" },
+          { label: "Vite", tone: "other" },
+        ]}
+        rows={[
+          {
+            label: "Component",
+            values: [compUdone?.ms.median ?? 0, compVite?.ms.median ?? 0],
+            details: [
+              `${(compUdone?.ms.median ?? 0).toFixed(0)} ms`,
+              `${(compVite?.ms.median ?? 0).toFixed(0)} ms`,
+            ],
+          },
+          {
+            label: "Stylesheet",
+            values: [cssUdone?.ms.median ?? 0, cssVite?.ms.median ?? 0],
+            details: [
+              `${(cssUdone?.ms.median ?? 0).toFixed(0)} ms`,
+              `${(cssVite?.ms.median ?? 0).toFixed(0)} ms`,
+            ],
+          },
+        ]}
+      />
+
+      <ChartBadges
+        title="State preservation"
+        items={hmr.results.map((r) => ({
+          label: `${r.tool === "vite" ? "Vite" : r.tool} · ${r.edit === "css" ? "Stylesheet" : "Component"}`,
+          value: `${r.kept} of ${r.runs} kept state`,
+          highlight: r.tool === "udone",
+        }))}
+      />
+
       <p data-since="0.4.0">
         Both keep the counter's state: the React example turns on the{" "}
         <a href="/plugins">react-refresh plugin</a>.
       </p>
       <p>
-        Vite shows both edits in about half the time udone takes. Solid edits in udone keep their
-        state too; this benchmark does not measure them yet.
+        Vite is several times faster. udone notices edits by checking the files every 100 ms, which
+        alone adds about 50 ms (<a href="https://github.com/foalk-inc/udone/issues/76">#76</a>); the
+        fix open in <a href="https://github.com/foalk-inc/udone/pull/95">#95</a> is not in these
+        numbers. Solid edits in udone keep their state too; this benchmark does not measure them
+        yet.
       </p>
 
       <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
-        The tool is <code>bench/hmr</code>; these are its <code>-json</code> output at revision{" "}
-        <code>{hmr.commit}</code>, with {hmr.versions.join(", ")}.
+        The tool is <code>bench/hmr</code>; the <a href={rawData}>raw numbers on GitHub</a> are its{" "}
+        <code>-json</code> output at revision <code>{hmr.commit}</code>, with{" "}
+        {hmr.versions.join(", ")}.
       </p>
     </>
   );

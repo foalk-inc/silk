@@ -1,6 +1,6 @@
-import { For } from "solid-js";
-import { LoadTable } from "./Build.tsx";
+import { LoadChart } from "./Build.tsx";
 import CodeBlock from "./components/CodeBlock.tsx";
+import { BarChart, GroupedBarChart } from "./components/BarChart.tsx";
 import { buildLarge } from "./build.data.ts";
 import { large } from "./large.data.ts";
 
@@ -8,11 +8,17 @@ const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/large -udone ./udone -wasm udone-solid.wasm -json dev.json
 go run ./bench/build -udone ./udone -wasm udone-solid.wasm -modules 1000 -json build.json`;
 
+const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/large.data.ts";
+
 function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
 export default function Large() {
+  const modules = Array.from(new Set(large.results.map((r) => r.modules)));
+  const findStart = (tool: string, modCount: number, start: string) =>
+    large.results.find((r) => r.tool === tool && r.modules === modCount && r.start === start);
+
   return (
     <>
       <p>
@@ -28,73 +34,77 @@ export default function Large() {
         starts without it, as a new clone has none, <em>again</em> with it. udone keeps nothing per
         app.
       </p>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Components</th>
-            <th scope="col">Start</th>
-            <th scope="col">Server</th>
-            <th scope="col">Page</th>
-            <th scope="col">Total</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={large.results}>
-            {(r) => (
-              <tr>
-                <th scope="row">{r.tool === "vite" ? "Vite" : r.tool}</th>
-                <td>{r.modules}</td>
-                <td>{r.start}</td>
-                <td>{seconds(r.serverMs.median)}</td>
-                <td>{seconds(r.pageMs.median)}</td>
-                <td>{seconds(r.totalMs.median)}</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
-      <p>
-        Medians of {large.results[0]?.runs} starts each. At 100 components udone shows the page
-        first. At 1000 Vite does, in a little over half udone's time: udone's server takes longer
-        to start, and its page longer to render.
-      </p>
+      <GroupedBarChart
+        title="Dev server start to first page"
+        cue="Shorter is better"
+        series={[
+          { label: "First start", tone: "other" },
+          { label: "With cache (again)", tone: "udone" },
+        ]}
+        rows={modules.flatMap((modCount) => {
+          const udone = findStart("udone", modCount, "first") ?? findStart("udone", modCount, "again");
+          const viteFirst = findStart("vite", modCount, "first");
+          const viteAgain = findStart("vite", modCount, "again");
+          return [
+            {
+              label: `udone (${modCount})`,
+              highlight: true,
+              values: [udone?.totalMs.median ?? 0, udone?.totalMs.median ?? 0],
+              details: [
+                seconds(udone?.totalMs.median ?? 0),
+                seconds(udone?.totalMs.median ?? 0),
+              ],
+            },
+            {
+              label: `Vite (${modCount})`,
+              values: [viteFirst?.totalMs.median ?? 0, viteAgain?.totalMs.median ?? 0],
+              details: [
+                seconds(viteFirst?.totalMs.median ?? 0),
+                seconds(viteAgain?.totalMs.median ?? 0),
+              ],
+            },
+          ];
+        })}
+      />
+      <p>Medians of {large.results[0]?.runs} starts each.</p>
 
       <h3>Production build of {buildLarge.modules} components</h3>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Tool</th>
-            <th scope="col">Build time</th>
-            <th scope="col">Files written</th>
-          </tr>
-        </thead>
-        <tbody>
-          <For each={buildLarge.builds}>
-            {(b) => (
-              <tr>
-                <th scope="row">{b.tool === "vite" ? "Vite" : b.tool}</th>
-                <td>{seconds(b.medianMs)}</td>
-                <td>{b.files}</td>
-              </tr>
-            )}
-          </For>
-        </tbody>
-      </table>
+      <div class="chart-grid">
+        <BarChart
+          title="Build time"
+          cue="Shorter is better"
+          items={buildLarge.builds.map((b) => ({
+            label: b.tool === "vite" ? "Vite" : b.tool,
+            value: b.medianMs,
+            highlight: b.tool === "udone",
+            detail: seconds(b.medianMs),
+          }))}
+        />
+        <BarChart
+          title="Files written"
+          cue="Fewer is better"
+          items={buildLarge.builds.map((b) => ({
+            label: b.tool === "vite" ? "Vite" : b.tool,
+            value: b.files,
+            highlight: b.tool === "udone",
+            detail: `${b.files} files`,
+          }))}
+        />
+      </div>
       <p>
-        At this size udone takes over five times as long as Vite to build. Its output shows its
-        first content later than Vite's on every network: about a fifth later over HTTP/2, over two
-        thirds later over HTTP/1.1, and about half later on a returning visit. The load is tracked
-        in{" "}
-        <a href="https://github.com/foalk-inc/udone/issues/83">#83</a>.
+        At this size udone is slower to build and its output loads several times slower than Vite's:
+        over a thousand modules, each its own request. A returning visit helps little, as each of
+        those files is still checked with the server. This is udone's weakest result, and
+        it is being worked on in <a href="https://github.com/foalk-inc/udone/issues/83">#83</a>.
       </p>
-      <LoadTable report={buildLarge} />
+      <LoadChart report={buildLarge} />
 
       <h3>Run it yourself</h3>
       <CodeBlock code={reproduce} label="Reproduce" />
       <p>
-        The tools are <code>bench/large</code> and <code>bench/build</code>; these are their{" "}
-        <code>-json</code> output at revision <code>{large.commit}</code>.
+        The tools are <code>bench/large</code> and <code>bench/build</code>; the{" "}
+        <a href={rawData}>raw numbers on GitHub</a> are their <code>-json</code> output at revision{" "}
+        <code>{large.commit}</code>.
       </p>
     </>
   );
