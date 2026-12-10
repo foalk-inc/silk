@@ -1,4 +1,5 @@
-import { createSignal, For, onCleanup } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import Window from "../../components/Window.tsx";
 
 export type Line = { kind: "cmd" | "out" | "ok" | "dim"; text: string };
 
@@ -16,24 +17,20 @@ export default function Terminal(props: { title: string; lines: readonly Line[] 
   }
 
   return (
-    <figure class="terminal" aria-label={props.title}>
-      <div class="window-bar" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-        <p>{props.title}</p>
-      </div>
-      <pre>
+    <Window title={props.title} label="A terminal session with udone">
+      <pre class="terminal">
         <For each={props.lines}>
           {(line, i) => (
             <code class={`line line-${line.kind}${i() < shown() ? " shown" : ""}`}>
-              {line.kind === "cmd" ? <span class="prompt">$ </span> : null}
+              <Show when={line.kind === "cmd"}>
+                <span class="prompt">$ </span>
+              </Show>
               {line.text}
               {"\n"}
             </code>
           )}
         </For>
       </pre>
-    </figure>
+    </Window>
   );
 }

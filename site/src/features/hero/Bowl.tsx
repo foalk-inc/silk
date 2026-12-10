@@ -29,7 +29,13 @@ export default function Bowl() {
         <circle cx="224" cy="116" r="3.5" />
       </g>
       <path class="bowl-body" d="M30 128c0 66 50 106 130 106s130-40 130-106z" />
-      <path class="bowl-band" fill="none" stroke-width="4" stroke-linecap="round" d="M48 176c18 10 34-8 52 2s34 10 52 0 34-10 52 0 34 10 52-2 14-6 14-6" />
+      <path
+        class="bowl-band"
+        fill="none"
+        stroke-width="4"
+        stroke-linecap="round"
+        d="M48 176c18 10 34-8 52 2s34 10 52 0 34-10 52 0 34 10 52-2 14-6 14-6"
+      />
       <ellipse class="bowl-rim" cx="160" cy="128" rx="130" ry="33" fill="none" stroke-width="5" />
       <path class="bowl-foot" d="M112 232h96l-8 16h-80z" />
     </svg>

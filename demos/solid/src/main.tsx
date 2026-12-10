@@ -23,7 +23,8 @@ function Tasks() {
     setTasks([...tasks(), { id: Date.now(), text, done: false }]);
     setDraft("");
   };
-  const toggle = (id: number) => setTasks(tasks().map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
+  const toggle = (id: number) =>
+    setTasks(tasks().map((t) => (t.id === id ? { ...t, done: !t.done } : t)));
   const remove = (id: number) => setTasks(tasks().filter((t) => t.id !== id));
 
   return (
@@ -34,13 +35,23 @@ function Tasks() {
       </header>
       <p class="sub">Compiled by Solid's own compiler, inside udone.</p>
       <form onSubmit={add}>
-        <input type="text" aria-label="New task" placeholder="Add a task" value={draft()} onInput={(e) => setDraft(e.currentTarget.value)} />
+        <input
+          type="text"
+          aria-label="New task"
+          placeholder="Add a task"
+          value={draft()}
+          onInput={(e) => setDraft(e.currentTarget.value)}
+        />
         <button type="submit">Add</button>
       </form>
       <div class="filters" role="group" aria-label="Show">
         <For each={filters}>
           {(f) => (
-            <button type="button" aria-pressed={filter() === f} onClick={() => setFilter(f)}>
+            <button
+              type="button"
+              aria-pressed={filter() === f ? "true" : "false"}
+              onClick={() => setFilter(f)}
+            >
               {f}
             </button>
           )}
@@ -55,7 +66,12 @@ function Tasks() {
                   <input type="checkbox" checked={t.done} onChange={() => toggle(t.id)} />
                   <span>{t.text}</span>
                 </label>
-                <button type="button" class="remove" aria-label={`Remove ${t.text}`} onClick={() => remove(t.id)}>
+                <button
+                  type="button"
+                  class="remove"
+                  aria-label={`Remove ${t.text}`}
+                  onClick={() => remove(t.id)}
+                >
                   ×
                 </button>
               </li>

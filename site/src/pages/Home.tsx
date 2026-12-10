@@ -1,11 +1,12 @@
 import { For } from "solid-js";
-import Bowl from "../components/Bowl.tsx";
-import InstallTabs from "../components/InstallTabs.tsx";
-import Terminal from "../components/Terminal.tsx";
-import type { Line } from "../components/Terminal.tsx";
-import DemoFrame from "../components/DemoFrame.tsx";
-import Icon from "../components/Icon.tsx";
-import type { IconName } from "../components/Icon.tsx";
+import ButtonLink from "../components/ButtonLink.tsx";
+import FeatureGrid from "../components/FeatureGrid.tsx";
+import type { Feature } from "../components/FeatureGrid.tsx";
+import Bowl from "../features/hero/Bowl.tsx";
+import Install from "../features/hero/Install.tsx";
+import DemoFrame from "../features/demo/DemoFrame.tsx";
+import Terminal from "../features/how-it-works/Terminal.tsx";
+import type { Line } from "../features/how-it-works/Terminal.tsx";
 
 const repo = "https://github.com/foalk-inc/udone";
 const docs = "https://docs.udone.dev";
@@ -27,26 +28,30 @@ const frameworks = [
   { name: "Solid", note: "official compiler", class: "fw-solid" },
 ] as const;
 
-const features: readonly { icon: IconName; title: string; body: string }[] = [
+const features: readonly Feature[] = [
   {
     icon: "bolt",
     title: "Instant start",
-    body: "No install step and nothing to pre-bundle. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
+    body:
+      "No install step and nothing to pre-bundle. dev serves your files over native ESM the moment it starts, compiling each module as the browser asks for it.",
   },
   {
     icon: "folder",
     title: "No node_modules",
-    body: "An app is its own files: a new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, so agents working side by side never wait.",
+    body:
+      "An app is its own files: a new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, so agents working side by side never wait.",
   },
   {
     icon: "layers",
     title: "Edits that keep state",
-    body: "Saving applies the change in place. In Solid, components you did not touch keep their state; CSS swaps without a reload; errors show in the page.",
+    body:
+      "Saving applies the change in place. In Solid, components you did not touch keep their state; CSS swaps without a reload; errors show in the page.",
   },
   {
     icon: "globe",
     title: "Static, optimized output",
-    body: "build writes plain files for any host and path: minified, every module declared up front with modulepreload, packages served from the CDN with their hashes.",
+    body:
+      "build writes plain files for any host and path: minified, every module declared up front with modulepreload, packages served from the CDN with their hashes.",
   },
 ];
 
@@ -55,37 +60,43 @@ const steps = [
     ja: "打つ",
     en: "Knead",
     title: "Write TSX, nothing else",
-    body: "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
+    body:
+      "udone new writes the app and declares what it imports. package.json and js.lock are the whole setup.",
   },
   {
     ja: "茹でる",
     en: "Boil",
     title: "Compiled while you wait for nothing",
-    body: "The dev server compiles each module when the browser asks for it, with Solid's own compiler or esbuild, inside one binary.",
+    body:
+      "The dev server compiles each module when the browser asks for it, with Solid's own compiler or esbuild, inside one binary.",
   },
   {
     ja: "盛る",
     en: "Serve",
     title: "Straight into the bowl",
-    body: "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
+    body:
+      "Packages go to the browser as the npm package holds them, through an import map with a hash for every file. Nothing is bundled.",
   },
 ] as const;
 
-const safety: readonly { icon: IconName; title: string; body: string }[] = [
+const safety: readonly Feature[] = [
   {
     icon: "shield",
     title: "No install scripts, ever",
-    body: "There is no postinstall, and no package code is evaluated on your machine to resolve, install or build.",
+    body:
+      "There is no postinstall, and no package code is evaluated on your machine to resolve, install or build.",
   },
   {
     icon: "box",
     title: "Every file checked",
-    body: "Packages are verified against npm's sha512 integrity, and the browser checks each file against a sha384 hash before it runs it.",
+    body:
+      "Packages are verified against npm's sha512 integrity, and the browser checks each file against a sha384 hash before it runs it.",
   },
   {
     icon: "globe",
     title: "No telemetry",
-    body: "udone talks to the npm registry and the CDN, and to nothing else. The dev server answers only to your own machine.",
+    body:
+      "udone talks to the npm registry and the CDN, and to nothing else. The dev server answers only to your own machine.",
   },
 ];
 
@@ -95,7 +106,8 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span> The frontend toolchain with nothing in the bowl but noodles
+            <span class="pill">Preview</span>{" "}
+            The frontend toolchain with nothing in the bowl but noodles
           </p>
           <h1 class="hero-title">
             No Node.js.
@@ -108,14 +120,14 @@ export default function Home() {
             does the rest.
           </p>
           <div class="hero-actions">
-            <a class="btn btn-primary" href={docs}>
+            <ButtonLink variant="primary" href={docs}>
               Get started
-            </a>
-            <a class="btn btn-ghost" href={repo}>
+            </ButtonLink>
+            <ButtonLink variant="ghost" href={repo}>
               View on GitHub
-            </a>
+            </ButtonLink>
           </div>
-          <InstallTabs />
+          <Install />
         </div>
         <Bowl />
       </section>
@@ -136,26 +148,18 @@ export default function Home() {
 
       <section class="section" aria-labelledby="dx-title">
         <p class="kicker">Developer experience</p>
-        <h2 id="dx-title" class="section-title">Frontend development, as simple as a bowl of udon</h2>
-        <ul class="features features-4">
-          <For each={features}>
-            {(feature) => (
-              <li class="feature">
-                <Icon name={feature.icon} />
-                <h3>{feature.title}</h3>
-                <p>{feature.body}</p>
-              </li>
-            )}
-          </For>
-        </ul>
+        <h2 id="dx-title" class="section-title">
+          Frontend development, as simple as a bowl of udon
+        </h2>
+        <FeatureGrid items={features} columns={4} />
       </section>
 
       <section class="section" id="demo" aria-labelledby="demo-title">
         <p class="kicker">Live</p>
         <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
         <p class="section-lead">
-          The same task app, built by udone with React, Solid and Preact. Each one below is the
-          real thing, loaded from this site and the CDN as you watch. Add a task.
+          The same task app, built by udone with React, Solid and Preact. Each one below is the real
+          thing, loaded from this site and the CDN as you watch. Add a task.
         </p>
         <DemoFrame />
       </section>
@@ -218,17 +222,7 @@ export default function Home() {
           npm packages can run code the moment you install them. With udone they never get the
           chance: package code only ever runs in the browser, after the browser has checked it.
         </p>
-        <ul class="features features-3">
-          <For each={safety}>
-            {(item) => (
-              <li class="feature">
-                <Icon name={item.icon} />
-                <h3>{item.title}</h3>
-                <p>{item.body}</p>
-              </li>
-            )}
-          </For>
-        </ul>
+        <FeatureGrid items={safety} columns={3} />
       </section>
 
       <section class="section oss" aria-labelledby="oss-title">
@@ -241,15 +235,15 @@ export default function Home() {
           </p>
         </div>
         <div class="oss-links">
-          <a class="btn btn-ghost" href={repo}>
+          <ButtonLink variant="ghost" href={repo}>
             GitHub
-          </a>
-          <a class="btn btn-ghost" href={`${repo}/discussions`}>
+          </ButtonLink>
+          <ButtonLink variant="ghost" href={`${repo}/discussions`}>
             Discussions
-          </a>
-          <a class="btn btn-ghost" href={`${docs}/decisions`}>
+          </ButtonLink>
+          <ButtonLink variant="ghost" href={`${docs}/decisions`}>
             Design decisions
-          </a>
+          </ButtonLink>
         </div>
       </section>
 
@@ -257,9 +251,9 @@ export default function Home() {
         <h2 id="cta-title">Start building with udone</h2>
         <p>Hot, simple, and nothing in the bowl you did not ask for.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href={docs}>
+          <ButtonLink variant="primary" href={docs}>
             Get started
-          </a>
+          </ButtonLink>
         </div>
       </section>
     </>

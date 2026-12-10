@@ -5,25 +5,25 @@ const columns = [
   {
     title: "udone",
     links: [
-      ["Getting started", "https://docs.udone.dev/"],
-      ["Commands", "https://docs.udone.dev/commands"],
-      ["Plugins", "https://docs.udone.dev/plugins"],
+      { label: "Getting started", href: "https://docs.udone.dev/" },
+      { label: "Commands", href: "https://docs.udone.dev/commands" },
+      { label: "Plugins", href: "https://docs.udone.dev/plugins" },
     ],
   },
   {
     title: "Resources",
     links: [
-      ["Design decisions", "https://docs.udone.dev/decisions"],
-      ["Roadmap", "https://github.com/foalk-inc/udone/discussions/31"],
-      ["Demos", "/#demo"],
+      { label: "Design decisions", href: "https://docs.udone.dev/decisions" },
+      { label: "Roadmap", href: "https://github.com/foalk-inc/udone/discussions/31" },
+      { label: "Demos", href: "/#demo" },
     ],
   },
   {
     title: "Community",
     links: [
-      ["GitHub", "https://github.com/foalk-inc/udone"],
-      ["Discussions", "https://github.com/foalk-inc/udone/discussions"],
-      ["Issues", "https://github.com/foalk-inc/udone/issues"],
+      { label: "GitHub", href: "https://github.com/foalk-inc/udone" },
+      { label: "Discussions", href: "https://github.com/foalk-inc/udone/discussions" },
+      { label: "Issues", href: "https://github.com/foalk-inc/udone/issues" },
     ],
   },
 ] as const;
@@ -36,7 +36,9 @@ export default function SiteFooter() {
           <Logo />
           udone
         </span>
-        <p>Experimental and MIT licensed. This site, the docs and the demos are built with udone.</p>
+        <p>
+          Experimental and MIT licensed. This site, the docs and the demos are built with udone.
+        </p>
       </div>
       <For each={columns}>
         {(column) => (
@@ -44,9 +46,9 @@ export default function SiteFooter() {
             <p class="footer-title">{column.title}</p>
             <ul>
               <For each={column.links}>
-                {([label, href]) => (
+                {(link) => (
                   <li>
-                    <a href={href}>{label}</a>
+                    <a href={link.href}>{link.label}</a>
                   </li>
                 )}
               </For>
