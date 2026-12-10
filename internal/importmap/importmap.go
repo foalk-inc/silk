@@ -58,6 +58,11 @@ type Map struct {
 	// Exports names what the CommonJS file of each specifier in CommonJS
 	// exports, found statically, so that ES modules can import them by name.
 	Exports map[string][]string `json:"exports,omitempty"`
+	// Preload, in the production map only, lists, sorted, the ES module files
+	// its entries reach through static imports. A page can declare them up
+	// front, so the browser need not find them one import at a time. A file
+	// only an import() reaches is left out.
+	Preload []string `json:"preload,omitempty"`
 }
 
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
@@ -147,25 +152,32 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, CommonJSPlugin)
 		}
 	}
-	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, []string{"development"}, nil)
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, false)
 	if err != nil {
 		return nil, err
 	}
-	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, nil, map[string]string{"process.env.NODE_ENV": `"production"`})
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, true)
 	if err != nil {
 		return nil, err
 	}
 	return &Record{Plugins: plugins, Map: *developed, Production: *produced}, nil
 }
 
-// makeMap walks the app once, resolving `exports` with the given conditions.
-func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins, conditions []string, define map[string]string) (*Map, error) {
-	roots, err := Entries(appDir)
+// makeMap walks the app once for the development or the production build:
+// the `development` condition against none, and process.env.NODE_ENV set to
+// "production" or not. Only the production map lists what to preload, since
+// only build declares it.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string, production bool) (*Map, error) {
+	conditions, define := []string{"development"}, map[string]string(nil)
+	if production {
+		conditions, define = nil, map[string]string{"process.env.NODE_ENV": `"production"`}
+	}
+	starts, err := Entries(appDir)
 	if err != nil {
 		return nil, err
 	}
 	result := api.Build(api.BuildOptions{
-		EntryPoints:   roots,
+		EntryPoints:   starts,
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
@@ -178,17 +190,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if len(result.Errors) > 0 {
 		return nil, errors.New(result.Errors[0].Text)
 	}
-	var meta struct {
-		Inputs map[string]struct {
-			Imports []struct {
-				Path     string `json:"path"`
-				Kind     string `json:"kind"`
-				Original string `json:"original"`
-				External bool   `json:"external"`
-			} `json:"imports"`
-			Format string `json:"format"`
-		} `json:"inputs"`
-	}
+	var meta metafile
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
 		return nil, err
 	}
@@ -300,6 +302,26 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	slices.Sort(made.CommonJS)
+	if production {
+		roots := make([]string, len(starts))
+		for i, entry := range starts {
+			rel, err := filepath.Rel(pkgDir, entry)
+			if err != nil {
+				return nil, err
+			}
+			roots[i] = filepath.ToSlash(rel)
+		}
+		for file := range meta.static(roots) {
+			if filepath.IsLocal(file) && !isCommonJS(file) {
+				name, err := versioned(file)
+				if err != nil {
+					return nil, err
+				}
+				made.Preload = append(made.Preload, name)
+			}
+		}
+		slices.Sort(made.Preload)
+	}
 	for file := range entries {
 		names, err := exportNames(pkgDir, made.Requires, file, map[string]bool{})
 		if err != nil {
@@ -310,15 +332,60 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	return made, nil
 }
 
-// AppImports lists the package specifiers the app's own modules import,
-// starting from entries. It needs no package files.
-func AppImports(ctx context.Context, c compiler, appDir string, entries []string) (map[string]bool, error) {
+// metafile is the part of esbuild's metafile that the walks read. File names
+// are relative to the working directory of the build.
+type metafile struct {
+	Inputs map[string]struct {
+		Imports []struct {
+			Path     string `json:"path"`
+			Kind     string `json:"kind"`
+			Original string `json:"original"`
+			External bool   `json:"external"`
+		} `json:"imports"`
+		Format string `json:"format"`
+	} `json:"inputs"`
+}
+
+// static is the set of files that roots reach through static imports, the
+// roots included. A file only an import() reaches is not in it, since the
+// page loads it later, if at all.
+func (m metafile) static(roots []string) map[string]bool {
+	reached := map[string]bool{}
+	stack := slices.Clone(roots)
+	for len(stack) > 0 {
+		file := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if reached[file] {
+			continue
+		}
+		reached[file] = true
+		for _, imp := range m.Inputs[file].Imports {
+			if imp.Kind == "import-statement" && !imp.External {
+				stack = append(stack, imp.Path)
+			}
+		}
+	}
+	return reached
+}
+
+// App is what a walk of the app's own modules finds.
+type App struct {
+	// Imports are the package specifiers the modules import.
+	Imports map[string]bool
+	// Static lists, sorted, the modules, relative to the app, that the entries
+	// reach through static imports, the entries not included.
+	Static []string
+}
+
+// WalkApp finds what the app's own modules import, starting from entries. It
+// needs no package files.
+func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (*App, error) {
 	var mu sync.Mutex
 	found := map[string]bool{}
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   entries,
 		AbsWorkingDir: appDir,
-		Bundle:        true, Write: false, Outdir: "unused",
+		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
 		LogLevel: api.LogLevelSilent,
@@ -345,7 +412,26 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 	if len(result.Errors) > 0 {
 		return nil, errors.New(result.Errors[0].Text)
 	}
-	return found, nil
+	var meta metafile
+	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
+		return nil, err
+	}
+	roots := make([]string, len(entries))
+	for i, entry := range entries {
+		rel, err := filepath.Rel(appDir, entry)
+		if err != nil {
+			return nil, err
+		}
+		roots[i] = filepath.ToSlash(rel)
+	}
+	app := &App{Imports: found}
+	for file := range meta.static(roots) {
+		if !slices.Contains(roots, file) {
+			app.Static = append(app.Static, file)
+		}
+	}
+	slices.Sort(app.Static)
+	return app, nil
 }
 
 // loader lets esbuild read the files that c compiles.
