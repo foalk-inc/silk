@@ -88,7 +88,7 @@ func run(ctx context.Context, dist, tree string, port int, chrome string, runs, 
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(root)
+	defer func() { _ = os.RemoveAll(root) }() // not actionable: a temporary directory
 	for _, variant := range []string{"preload", "plain"} {
 		if err := os.CopyFS(filepath.Join(root, variant), os.DirFS(dist)); err != nil {
 			return err
@@ -111,7 +111,7 @@ func run(ctx context.Context, dist, tree string, port int, chrome string, runs, 
 	if err != nil {
 		return err
 	}
-	defer srv.Close()
+	defer func() { _ = srv.Close() }() // not actionable: the run is over
 
 	browser, err := launch(ctx, chrome)
 	if err != nil {
@@ -159,7 +159,7 @@ func run(ctx context.Context, dist, tree string, port int, chrome string, runs, 
 	if http1 {
 		r.Protocol = "http/1.1"
 	}
-	r.write(os.Stdout)
+	fmt.Print(r)
 	if jsonPath == "" {
 		return nil
 	}
@@ -248,16 +248,19 @@ func compare(results map[string][]sample) []metric {
 	return metrics
 }
 
-func (r report) write(w io.Writer) {
-	fmt.Fprintf(w, "%s, %s, rtt %d ms, %.0f Mbit/s, %d runs per variant, stalled %v\n", r.Browser, r.Protocol, r.RTT, r.Mbps, r.Runs, r.Stalled)
-	fmt.Fprintf(w, "\n%-12s %36s %36s  %s\n", "", "plain (median [p25 p75] cv max)", "preload (median [p25 p75] cv max)", "change of the median, 95% interval")
+// String is the table the command prints.
+func (r report) String() string {
+	var w strings.Builder
+	fmt.Fprintf(&w, "%s, %s, rtt %d ms, %.0f Mbit/s, %d runs per variant, stalled %v\n", r.Browser, r.Protocol, r.RTT, r.Mbps, r.Runs, r.Stalled)
+	fmt.Fprintf(&w, "\n%-12s %36s %36s  %s\n", "", "plain (median [p25 p75] cv max)", "preload (median [p25 p75] cv max)", "change of the median, 95% interval")
 	cell := func(s stats) string {
 		return fmt.Sprintf("%.0f [%.0f %.0f] %.1f%% %.0f", s.Median, s.P25, s.P75, s.CV, s.Max)
 	}
 	for _, m := range r.Metrics {
-		fmt.Fprintf(w, "%-12s %36s %36s  %+.1f%% [%+.1f%%, %+.1f%%]\n", m.Name, cell(m.Plain), cell(m.Preload), m.Change, m.Low, m.High)
+		fmt.Fprintf(&w, "%-12s %36s %36s  %+.1f%% [%+.1f%%, %+.1f%%]\n", m.Name, cell(m.Plain), cell(m.Preload), m.Change, m.Low, m.High)
 	}
-	fmt.Fprintln(w, "\nThe change is real only if its interval excludes 0; a cv above 5% means the machine was not quiet.")
+	fmt.Fprintln(&w, "\nThe change is real only if its interval excludes 0; a cv above 5% means the machine was not quiet.")
+	return w.String()
 }
 
 func summarize(v []float64) stats {

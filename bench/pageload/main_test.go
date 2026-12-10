@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"testing"
 
@@ -93,10 +92,9 @@ func TestReport_Write(t *testing.T) {
 	r := report{Browser: "Chrome/1", Protocol: "h2", RTT: 50, Mbps: 20, Runs: 3, Stalled: map[string]int{},
 		Metrics: []metric{{Name: "ready", Plain: stats{Median: 886}, Preload: stats{Median: 604}, Change: -31.9, Low: -32.8, High: -30.9}}}
 
-	var out bytes.Buffer
-	r.write(&out)
-	assert.Contains(t, out.String(), "h2, rtt 50 ms, 20 Mbit/s, 3 runs per variant")
-	assert.Contains(t, out.String(), "-31.9% [-32.8%, -30.9%]")
+	out := r.String()
+	assert.Contains(t, out, "h2, rtt 50 ms, 20 Mbit/s, 3 runs per variant")
+	assert.Contains(t, out, "-31.9% [-32.8%, -30.9%]")
 }
 
 func TestPreloadLink(t *testing.T) {
