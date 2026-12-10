@@ -54,7 +54,11 @@ export default function Large() {
           </For>
         </tbody>
       </table>
-      <p>Medians of {large.results[0]?.runs} starts each.</p>
+      <p>
+        Medians of {large.results[0]?.runs} starts each. At 100 components udone shows the page
+        first. At 1000 Vite does, in a little over half udone's time: udone's server takes longer
+        to start, and its page longer to render.
+      </p>
 
       <h3>Production build of {buildLarge.modules} components</h3>
       <table>
@@ -78,10 +82,11 @@ export default function Large() {
         </tbody>
       </table>
       <p>
-        At this size udone is slower to build and its output loads several times slower than Vite's:
-        over a thousand modules, each its own request. A returning visit helps little, as each of
-        those files is still checked with the server. This is udone's weakest result, and
-        it is being worked on in <a href="https://github.com/foalk-inc/udone/issues/83">#83</a>.
+        At this size udone takes over five times as long as Vite to build. Its output shows its
+        first content later than Vite's on every network: about a fifth later over HTTP/2, over two
+        thirds later over HTTP/1.1, and about half later on a returning visit. The load is tracked
+        in{" "}
+        <a href="https://github.com/foalk-inc/udone/issues/83">#83</a>.
       </p>
       <LoadTable report={buildLarge} />
 
