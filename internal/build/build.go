@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"io/fs"
 	"os"
 	"path"
@@ -34,17 +35,62 @@ type compiler interface {
 // c must compile for production, and CSS under src is minified here.
 // Packages are served as published, so their files are not minified.
 func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, plugins []string) error {
-	made, err := builtRecord(ctx, c, appDir, lockID, plugins)
+	made, app, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
 		return err
 	}
 	if err := clearOut(appDir, outDir); err != nil {
 		return err
 	}
-	if err := copyApp(ctx, c, appDir, outDir, cdn, made); err != nil {
+	head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
+	if err != nil {
+		return err
+	}
+	head += preloads(cdn, app.Static, &made.Production)
+	if err := copyApp(ctx, c, appDir, outDir, head, made); err != nil {
 		return err
 	}
 	return writeCommonJS(outDir, cdn, &made.Production)
+}
+
+// preloads declares up front the modules the page loads whatever it does: the
+// app's, which the entries reach through static imports, and the packages',
+// which the record lists with their hashes, so that the browser need not find
+// them one import at a time. With CommonJS packages that includes the loader
+// and the wrappers. A module only an import() reaches is not preloaded.
+func preloads(cdn string, static []string, made *importmap.Map) string {
+	var b strings.Builder
+	link := func(href, integrity string) {
+		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
+		if integrity != "" {
+			b.WriteString(` integrity="` + html.EscapeString(integrity) + `"`)
+		}
+		b.WriteString(">")
+	}
+	for _, file := range static {
+		if ext := path.Ext(file); ext == ".js" || importmap.Compiled(ext) {
+			link("./"+builtName(file), "")
+		}
+	}
+	if len(made.CommonJS) > 0 {
+		link("./"+udone+"/"+importmap.LoaderPath, "")
+		for _, specifier := range made.CommonJS {
+			link("./"+udone+"/"+importmap.WrapperPath(specifier), "")
+		}
+	}
+	for _, file := range made.Preload {
+		link(cdn+file, made.Integrity[file])
+	}
+	return b.String()
+}
+
+// builtName is the name, relative to the output, of the file at name below
+// src: compiled files are written as .js.
+func builtName(name string) string {
+	if ext := path.Ext(name); strings.HasPrefix(name, "src/") && importmap.Compiled(ext) {
+		return strings.TrimSuffix(name, ext) + ".js"
+	}
+	return name
 }
 
 // writeCommonJS writes the loader and a wrapper per CommonJS specifier.
@@ -74,7 +120,7 @@ func writeCommonJS(outDir, cdn string, made *importmap.Map) error {
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
 // import map into index.html.
-func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *importmap.Record) error {
+func copyApp(ctx context.Context, c compiler, appDir, outDir, head string, made *importmap.Record) error {
 	written := map[string]string{} // output file -> the app file it came from
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -100,10 +146,6 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			head, err := made.Production.Head(cdn, "./"+udone+"/", "production")
-			if err != nil {
-				return err
-			}
 			content = []byte(builtPage(string(content), head))
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			minified := api.Transform(string(content), api.TransformOptions{
@@ -122,7 +164,7 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 			if content, err = relativeImports(code); err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
-			target = strings.TrimSuffix(target, filepath.Ext(rel)) + ".js"
+			target = filepath.Join(outDir, filepath.FromSlash(builtName(filepath.ToSlash(rel))))
 		}
 		if prior, ok := written[target]; ok {
 			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
@@ -137,38 +179,38 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 
 // builtRecord reads js.importmap.json and checks that it was made from the
 // current js.lock and plugins and covers every package the app imports.
-func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, error) {
+func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, *importmap.App, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, errors.New("js.importmap.json is missing; run install")
+		return nil, nil, errors.New("js.importmap.json is missing; run install")
 	} else if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if made.Lock != lockID {
-		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
+		return nil, nil, errors.New("js.importmap.json was made from another js.lock; run install")
 	}
 	if !slices.Equal(made.Plugins, plugins) {
-		return nil, errors.New("js.importmap.json was made with other plugins; run install")
+		return nil, nil, errors.New("js.importmap.json was made with other plugins; run install")
 	}
 	entries, err := importmap.Entries(appDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	wanted, err := importmap.AppImports(ctx, c, appDir, entries)
+	app, err := importmap.WalkApp(ctx, c, appDir, entries)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var missing []string
-	for specifier := range wanted {
+	for specifier := range app.Imports {
 		if _, ok := made.Production.Imports[specifier]; !ok {
 			missing = append(missing, specifier)
 		}
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))
+		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))
 	}
-	return &made, nil
+	return &made, app, nil
 }
 
 // skipped reports whether rel, relative to the app, stays out of the output.
@@ -209,11 +251,7 @@ var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 func builtPage(page, head string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
-		target := m[2]
-		if strings.HasPrefix(target, "src/") && importmap.Compiled(path.Ext(target)) {
-			target = strings.TrimSuffix(target, path.Ext(target)) + ".js"
-		}
-		return m[1] + `="./` + target + `"`
+		return m[1] + `="./` + builtName(m[2]) + `"`
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }

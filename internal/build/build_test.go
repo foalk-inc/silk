@@ -33,6 +33,7 @@ func testBuildApp(tb testing.TB, files map[string]string) string {
 				"@solidjs/web": "@solidjs/web@2.0.5/dist/web.js", // the compiler's import
 			},
 			Integrity: map[string]string{"greet@1.0.0/index.js": "sha384-x"},
+			Preload:   []string{"greet@1.0.0/index.js"},
 		},
 	}
 	app := apptest.App(tb, files)
@@ -91,6 +92,8 @@ func TestBuild(t *testing.T) {
 	assert.Equal(t, `<link rel="stylesheet" href="./src/style.css" />`+
 		`<script type="importmap">{"imports":{"@solidjs/web":"https://cdn.test/npm/@solidjs/web@2.0.5/dist/web.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},`+
 		`"integrity":{"https://cdn.test/npm/greet@1.0.0/index.js":"sha384-x"}}</script>`+
+		`<link rel="modulepreload" href="./src/parts/Counter.js">`+
+		`<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`+
 		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
 }
 
@@ -123,6 +126,30 @@ func TestBuild_Languages(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `src="./src/main.js"`)
+}
+
+func TestBuild_Preload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":     testPage,
+		"src/main.tsx":   `import "./a.ts"; import "./plain.js"; import "greet"; import("./Lazy.tsx");`,
+		"src/a.ts":       `import "./deep/b.jsx"; export const a = 1;`,
+		"src/deep/b.jsx": `export const b = 1;`,
+		"src/plain.js":   `export const plain = 1;`,
+		"src/Lazy.tsx":   `export const lazy = 1;`,
+	})
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	for _, want := range []string{"./src/a.js", "./src/deep/b.js", "./src/plain.js"} {
+		assert.Contains(t, string(page), `<link rel="modulepreload" href="`+want+`">`)
+	}
+	assert.NotContains(t, string(page), "Lazy", "a module only an import() reaches loads when it is wanted")
+	assert.NotContains(t, string(page), `modulepreload" href="./src/main.js"`, "the entry is the page's own script")
 }
 
 func TestBuild_SameOutput(t *testing.T) {
@@ -175,6 +202,8 @@ func TestBuild_CommonJS(t *testing.T) {
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `"old":"./@udone/cjs/old.js"`)
+	assert.Contains(t, string(page), `<link rel="modulepreload" href="./@udone/cjs.js"><link rel="modulepreload" href="./@udone/cjs/old.js">`,
+		"the loader and the wrapper load first thing")
 }
 
 func TestBuild_DevelopmentOnlyRecord(t *testing.T) {

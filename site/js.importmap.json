@@ -15,6 +15,14 @@
     "solid-js@2.0.5/dist/refresh.dev.js": "sha384-1l1rSFDD+w1QICUz5JOzGt14moHANbiwt0l1ypIUwY8b3rECt/3ISdAPEKeDSt3o",
     "solid-js@2.0.5/dist/solid.dev.js": "sha384-i0FLOyi7KfNZ70q+XnFkNWEclj9FPHy79zLy212gzyB1pVGQO8DAmdJ4gEbN3lTh"
   },
+  "preload": [
+    "@solidjs/signals@2.0.5/dist/dev-shared.js",
+    "@solidjs/signals@2.0.5/dist/dev.js",
+    "@solidjs/web@2.0.5/dist/web.dev.js",
+    "solid-js@2.0.5/dist/internal.js",
+    "solid-js@2.0.5/dist/refresh.dev.js",
+    "solid-js@2.0.5/dist/solid.dev.js"
+  ],
   "production": {
     "imports": {
       "@solidjs/signals": "@solidjs/signals@2.0.5/dist/prod/index.js",
@@ -70,6 +78,55 @@
       "@solidjs/web@2.0.5/dist/web.js": "sha384-+t85/lvEjtauBuRdBUGHLm2+0EJcHE3o5CWnMlBNueuoz6qxWIKxTwivyrFAMRLY",
       "solid-js@2.0.5/dist/internal.js": "sha384-FfXQwf5V+mfttOexqRz0I7I2ladZNpmmk3VYexfLanQkoPk+mALCykmXPqd65qfe",
       "solid-js@2.0.5/dist/solid.js": "sha384-du6a9cNFPKdZBY14K/GNZcaXm+oPiYUohXpe887s4p70gctSV6QhvXtpg7LRmQMW"
-    }
+    },
+    "preload": [
+      "@solidjs/signals@2.0.5/dist/prod/affects-marks.js",
+      "@solidjs/signals@2.0.5/dist/prod/affects.js",
+      "@solidjs/signals@2.0.5/dist/prod/boundaries.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/action.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/async.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/attribution-hooks.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/constants.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/context.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/copies.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/core.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/dev.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/effect.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/error-hooks.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/error.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/external.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/graph.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/guesses.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/heap.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/identities.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/invariants.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/lanes.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/owner.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/scheduler.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/truth.js",
+      "@solidjs/signals@2.0.5/dist/prod/core/verdict.js",
+      "@solidjs/signals@2.0.5/dist/prod/deferred.js",
+      "@solidjs/signals@2.0.5/dist/prod/flatten.js",
+      "@solidjs/signals@2.0.5/dist/prod/from.js",
+      "@solidjs/signals@2.0.5/dist/prod/index.js",
+      "@solidjs/signals@2.0.5/dist/prod/map.js",
+      "@solidjs/signals@2.0.5/dist/prod/reveal.js",
+      "@solidjs/signals@2.0.5/dist/prod/signals.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/affects.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/edges.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/hooks.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/index.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/storePath.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/thin.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/thinList.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/thinOptimistic.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/thinParents.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/thinProjection.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/types.js",
+      "@solidjs/signals@2.0.5/dist/prod/store/utils.js",
+      "@solidjs/web@2.0.5/dist/web.js",
+      "solid-js@2.0.5/dist/internal.js",
+      "solid-js@2.0.5/dist/solid.js"
+    ]
   }
 }

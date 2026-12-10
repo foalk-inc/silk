@@ -390,3 +390,59 @@ func TestMap_Head_ProcessEnv(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, got, `NODE_ENV: "production"`)
 }
+
+func TestMake_Preload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	eager, _ := npmtest.Package(t, "eager", "1.0.0", map[string]string{
+		"package.json": `{"name":"eager","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `import "./inner.js"; export const a = 1;`,
+		"inner.js":     `export const b = 1;`,
+		"unused.js":    `export const c = 1;`,
+	})
+	lazy, _ := npmtest.Package(t, "lazy", "1.0.0", map[string]string{
+		"package.json": `{"name":"lazy","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `import "./deep.js"; export const l = 1;`,
+		"deep.js":      `export const d = 1;`,
+	})
+	old, _ := npmtest.Package(t, "old", "1.0.0", map[string]string{
+		"package.json": `{"name":"old","version":"1.0.0","main":"index.js"}`,
+		"index.js":     `exports.x = 1;`,
+	})
+	packages := []npm.Package{eager, lazy, old}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
+	app := apptest.App(t, map[string]string{
+		"index.html":   mainPage,
+		"src/main.tsx": `import "eager"; import "old"; import("lazy");`,
+	})
+
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.CommonJSPlugin})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"eager@1.0.0/index.js", "eager@1.0.0/inner.js"}, made.Production.Preload,
+		"the files static imports reach, not what only an import() or nobody reaches, and not CommonJS")
+	assert.Contains(t, made.Production.Integrity, "lazy@1.0.0/deep.js", "the page may still load it, so it has its hash")
+}
+
+func TestWalkApp_Static(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"index.html":      mainPage,
+		"src/main.tsx":    `import "./a.ts"; import "./plain.js"; import "pkg"; import("./Lazy.tsx");`,
+		"src/a.ts":        `import "./deep/b.jsx"; export const a = 1;`,
+		"src/deep/b.jsx":  `export const b = 1;`,
+		"src/plain.js":    `export const plain = 1;`,
+		"src/Lazy.tsx":    `import "./onlyLazy.ts"; export const lazy = 1;`,
+		"src/onlyLazy.ts": `export const x = 1;`,
+	})
+	entries, err := importmap.Entries(app)
+	require.NoError(t, err)
+
+	walked, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), app, entries)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/a.ts", "src/deep/b.jsx", "src/plain.js"}, walked.Static,
+		"static imports only, below the entry, as written in the app")
+	assert.Equal(t, map[string]bool{"pkg": true}, walked.Imports)
+}

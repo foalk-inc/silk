@@ -52,12 +52,12 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	if err != nil {
 		return Result{}, err
 	}
-	imported, err := importmap.AppImports(ctx, c, appDir, files)
+	walked, err := importmap.WalkApp(ctx, c, appDir, files)
 	if err != nil {
 		return Result{}, err
 	}
 	used := map[string]bool{}
-	for specifier := range imported {
+	for specifier := range walked.Imports {
 		if name := importmap.PackageName(specifier); npmName.MatchString(name) {
 			used[name] = true
 		}
