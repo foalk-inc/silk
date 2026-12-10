@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="theme-color" content="#ffffff" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>udone: No Node.js. Just Web.</title>
+    <title>udone: No Node.js. Just a browser.</title>
     <meta name="description" content="udone builds React, Preact and Solid apps with native ES modules and import maps: no node_modules, no install scripts, one binary." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -12,7 +12,14 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>This site needs JavaScript. The source is at <a href="https://github.com/foalk-inc/udone">github.com/foalk-inc/udone</a>.</noscript>
+    <!-- What a reader without JavaScript gets, coding agents included. -->
+    <noscript>
+      <h1>udone: a frontend toolchain in one binary, with no Node.js</h1>
+      <p>Install on macOS or Linux: <code>curl -fsSL https://udone.dev/install.sh | sh</code></p>
+      <p>Install on Windows (PowerShell): <code>irm https://udone.dev/install.ps1 | iex</code></p>
+      <p>Then: <code>udone new my-app</code>, <code>cd my-app</code>, <code>udone dev</code></p>
+      <p>Docs: <a href="https://docs.udone.dev">docs.udone.dev</a>. Source: <a href="https://github.com/foalk-inc/udone">github.com/foalk-inc/udone</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

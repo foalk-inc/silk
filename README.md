@@ -1,6 +1,6 @@
 # udone
 
-**No Node.js. Just Web.** — A browser-native frontend toolchain.
+**No Node.js. Just a browser.** — A browser-native frontend toolchain.
 
 udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
