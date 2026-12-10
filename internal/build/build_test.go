@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -289,6 +291,26 @@ func TestClearOut(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A path through \\localhost\C$ is another volume than C: to Go, as a
+// second drive is, so this needs no second drive.
+func TestClearOut_OtherVolume(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("volumes are a Windows notion")
+	}
+	app := filepath.Join(t.TempDir(), "app")
+	apptest.Write(t, filepath.Join(app, "src", "main.tsx"), "")
+	out := filepath.Join(t.TempDir(), "site")
+	unc := `\\localhost\` + strings.Replace(out, ":", "$", 1)
+	if _, err := os.Stat(filepath.Dir(unc)); err != nil {
+		t.Skip("no administrative share here:", err)
+	}
+
+	err := clearOut(app, unc)
+
+	assert.NoError(t, err)
+	assert.DirExists(t, out)
 }
 
 func TestRelativeImports(t *testing.T) {

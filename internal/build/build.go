@@ -226,11 +226,8 @@ func skipped(rel string) bool {
 // hold files that are not a previous build, so it is only written over. A
 // directory that holds the app is refused.
 func clearOut(appDir, outDir string) error {
-	rel, err := filepath.Rel(outDir, appDir)
-	if err != nil {
-		return err
-	}
-	if rel == "." || filepath.IsLocal(rel) {
+	// On different Windows volumes, Rel fails: neither holds the other.
+	if rel, err := filepath.Rel(outDir, appDir); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 		return fmt.Errorf("-out %s contains the app; choose a directory of its own", outDir)
 	}
 	if inSrc, err := filepath.Rel(filepath.Join(appDir, "src"), outDir); err == nil && (inSrc == "." || filepath.IsLocal(inSrc)) {
