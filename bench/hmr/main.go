@@ -19,13 +19,10 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +44,7 @@ func main() {
 		os.Exit(2)
 	}
 	ctx := context.Background()
-	root, err := output(ctx, ".", "git", "rev-parse", "--show-toplevel")
+	root, err := lab.Output(ctx, ".", "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -99,7 +96,7 @@ type tool struct {
 var heading = regexp.MustCompile(`<h1>\{props\.title\}[^<]*</h1>`)
 
 func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report, error) {
-	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: machine()}
+	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: lab.Machine()}
 	work, err := os.MkdirTemp("", "udone-hmr-*")
 	if err != nil {
 		return rep, err
@@ -115,22 +112,24 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 		return rep, err
 	}
 	cache := filepath.Join(work, "cache")
-	if _, err := output(ctx, root, bin, "tidy", "-wasm", wasm, "-cache", cache, udone.dir); err != nil {
+	if _, err := lab.Output(ctx, root, bin, "tidy", "-wasm", wasm, "-cache", cache, udone.dir); err != nil {
 		return rep, err
 	}
-	if _, err := output(ctx, vite.dir, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+	if _, err := lab.Output(ctx, vite.dir, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
 		return rep, err
 	}
 
-	ports, err := freePorts(2)
-	if err != nil {
-		return rep, err
+	var ports [2]int
+	for i := range ports {
+		if ports[i], err = lab.FreePort(); err != nil {
+			return rep, err
+		}
 	}
 	udoneAddr := fmt.Sprintf("127.0.0.1:%d", ports[0])
 	udone.url = "http://" + udoneAddr + "/"
 	udone.cmd = exec.CommandContext(ctx, bin, "dev", "-wasm", wasm, "-cache", cache, "-addr", udoneAddr, udone.dir)
 	vite.url = fmt.Sprintf("http://127.0.0.1:%d/", ports[1])
-	vite.cmd = exec.CommandContext(ctx, "node", filepath.Join("node_modules", "vite", "bin", "vite.js"),
+	vite.cmd = exec.CommandContext(ctx, "node", lab.Vite,
 		"--host", "127.0.0.1", "--port", strconv.Itoa(ports[1]), "--strictPort")
 	vite.cmd.Dir = vite.dir
 	tools := []*tool{udone, vite}
@@ -139,7 +138,7 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 			return rep, err
 		}
 		defer func() { _ = t.cmd.Process.Kill(); _ = t.cmd.Wait() }() // not actionable: the run is over
-		if err := up(ctx, t.url); err != nil {
+		if err := lab.Up(ctx, t.url); err != nil {
 			return rep, fmt.Errorf("%s: %w", t.name, err)
 		}
 	}
@@ -188,7 +187,7 @@ func run(ctx context.Context, root, bin, wasm, chrome string, runs int) (report,
 			rep.Results = append(rep.Results, result{Tool: t.name, Edit: edit, Runs: len(times[key]), Ms: lab.Summarize(times[key]), Kept: kept[key]})
 		}
 	}
-	rep.Versions = versions(ctx, vite.dir)
+	rep.Versions = lab.Versions(ctx, vite.dir)
 	return rep, nil
 }
 
@@ -254,42 +253,6 @@ func (t *tool) edit(ctx context.Context, kind string, i int) (ms float64, kept b
 	return ms, strings.Contains(v, "count: 1"), nil
 }
 
-// up waits for url to answer.
-func up(ctx context.Context, url string) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if err != nil {
-			return err
-		}
-		if resp, err := http.DefaultClient.Do(req); err == nil {
-			_ = resp.Body.Close() // not actionable: only the answer counts
-			if resp.StatusCode == http.StatusOK {
-				return nil
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%s never answered: %w", url, ctx.Err())
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
-}
-
-func freePorts(n int) ([]int, error) {
-	var ports []int
-	for range n {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			return nil, err
-		}
-		ports = append(ports, ln.Addr().(*net.TCPAddr).Port)
-		defer func() { _ = ln.Close() }() // not actionable: frees the port for the server
-	}
-	return ports, nil
-}
-
 // String is the table the command prints.
 func (r report) String() string {
 	var w strings.Builder
@@ -299,36 +262,4 @@ func (r report) String() string {
 	}
 	fmt.Fprintf(&w, "\n%s\n", strings.Join(r.Versions, "\n"))
 	return w.String()
-}
-
-func output(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-func versions(ctx context.Context, viteApp string) []string {
-	var out []string
-	for _, c := range []struct {
-		name string
-		args []string
-	}{
-		{"node", []string{"--version"}},
-		{"vite", []string{filepath.Join("node_modules", "vite", "bin", "vite.js"), "--version"}},
-	} {
-		v, err := output(ctx, viteApp, "node", c.args...)
-		if err != nil {
-			v = "unknown" // a label in the report; the benchmark itself has run
-		}
-		out = append(out, c.name+" "+v)
-	}
-	return out
-}
-
-func machine() string {
-	return fmt.Sprintf("%s/%s, %d cpus", runtime.GOOS, runtime.GOARCH, runtime.NumCPU())
 }

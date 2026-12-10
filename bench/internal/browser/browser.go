@@ -202,6 +202,7 @@ type Network struct {
 // may put content there before its scripts run, so the load event, which waits
 // for the module scripts and what they import, counts too.
 const readyScript = `
+performance.setResourceTimingBufferSize(1e6); // the default, 250, cuts a large app's count
 window.__ready = null;
 new MutationObserver((_, o) => {
   const r = document.querySelector('#root');

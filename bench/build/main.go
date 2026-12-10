@@ -23,11 +23,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/foalk-inc/udone/bench/internal/app"
 	"github.com/foalk-inc/udone/bench/internal/browser"
 	"github.com/foalk-inc/udone/bench/internal/lab"
 )
@@ -38,6 +38,7 @@ func main() {
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")
 	port := flag.Int("port", 8443, "port of the server for the page loads")
 	builds := flag.Int("builds", 10, "builds per tool")
+	modules := flag.Int("modules", 0, "build a generated app of this many components, not the counter")
 	loads := flag.Int("n", 20, "page loads per tool and network")
 	commit := flag.String("commit", "", "revision of udone, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
@@ -47,11 +48,11 @@ func main() {
 		os.Exit(2)
 	}
 	ctx := context.Background()
-	root, err := output(ctx, ".", "git", "rev-parse", "--show-toplevel")
+	root, err := lab.Output(ctx, ".", "git", "rev-parse", "--show-toplevel")
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg := config{root: root, bin: *bin, wasm: *wasm, chrome: *chrome, port: *port, builds: *builds, loads: *loads}
+	cfg := config{root: root, bin: *bin, wasm: *wasm, chrome: *chrome, port: *port, builds: *builds, loads: *loads, modules: *modules}
 	rep, err := run(ctx, cfg)
 	if err != nil {
 		log.Fatal(err)
@@ -73,6 +74,7 @@ func main() {
 type config struct {
 	root, bin, wasm, chrome string
 	port, builds, loads     int
+	modules                 int // 0: the counter as committed
 }
 
 // build is what one tool's production build costs and writes.
@@ -89,13 +91,14 @@ type report struct {
 	Date      string       `json:"date"`
 	Commit    string       `json:"commit,omitempty"`
 	Machine   string       `json:"machine"`
+	Modules   int          `json:"modules"` // 0: the counter
 	Builds    []build      `json:"builds"`
 	PageLoads []lab.Report `json:"pageLoads"` // a is vite, b is udone
 	Versions  []string     `json:"versions"`
 }
 
 func run(ctx context.Context, cfg config) (report, error) {
-	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: machine()}
+	rep := report{Date: time.Now().UTC().Format(time.DateOnly), Machine: lab.Machine()}
 	work, err := os.MkdirTemp("", "udone-build-*")
 	if err != nil {
 		return rep, err
@@ -112,11 +115,19 @@ func run(ctx context.Context, cfg config) (report, error) {
 	if err := os.CopyFS(viteApp, os.DirFS(filepath.Join(cfg.root, "bench", "worktree", "vite-react"))); err != nil {
 		return rep, err
 	}
+	if cfg.modules > 0 {
+		rep.Modules = cfg.modules
+		for _, dir := range []string{udoneApp, viteApp} {
+			if err := app.Generate(dir, cfg.modules); err != nil {
+				return rep, err
+			}
+		}
+	}
 	cache := filepath.Join(work, "cache")
-	if _, err := output(ctx, cfg.root, cfg.bin, "tidy", "-wasm", cfg.wasm, "-cache", cache, udoneApp); err != nil {
+	if _, err := lab.Output(ctx, cfg.root, cfg.bin, "tidy", "-wasm", cfg.wasm, "-cache", cache, udoneApp); err != nil {
 		return rep, err
 	}
-	if _, err := output(ctx, viteApp, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
+	if _, err := lab.Output(ctx, viteApp, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"); err != nil {
 		return rep, err
 	}
 	trees, err := filepath.Glob(filepath.Join(cache, "trees", "*"))
@@ -131,7 +142,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 		cmd  func(out string) *exec.Cmd
 	}{
 		{"vite", func(out string) *exec.Cmd {
-			cmd := exec.CommandContext(ctx, "node", filepath.Join("node_modules", "vite", "bin", "vite.js"), "build", "--base", "./", "--outDir", out, "--emptyOutDir", "--logLevel", "warn")
+			cmd := exec.CommandContext(ctx, "node", lab.Vite, "build", "--base", "./", "--outDir", out, "--emptyOutDir", "--logLevel", "warn")
 			cmd.Dir = viteApp
 			return cmd
 		}},
@@ -188,7 +199,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 		}
 		rep.PageLoads = append(rep.PageLoads, r)
 	}
-	rep.Versions = versions(ctx, viteApp)
+	rep.Versions = lab.Versions(ctx, viteApp)
 	return rep, nil
 }
 
@@ -244,36 +255,4 @@ func (r report) String() string {
 	}
 	fmt.Fprintf(&w, "\n%s\n", strings.Join(r.Versions, "\n"))
 	return w.String()
-}
-
-func output(ctx context.Context, dir, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return "", fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, out)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-func versions(ctx context.Context, viteApp string) []string {
-	var out []string
-	for _, c := range []struct {
-		name string
-		args []string
-	}{
-		{"node", []string{"--version"}},
-		{"vite", []string{filepath.Join("node_modules", "vite", "bin", "vite.js"), "--version"}},
-	} {
-		v, err := output(ctx, viteApp, "node", c.args...)
-		if err != nil {
-			v = "unknown" // a label in the report; the benchmark itself has run
-		}
-		out = append(out, c.name+" "+v)
-	}
-	return out
-}
-
-func machine() string {
-	return fmt.Sprintf("%s/%s, %d cpus", runtime.GOOS, runtime.GOARCH, runtime.NumCPU())
 }
