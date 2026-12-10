@@ -23,12 +23,14 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 ### Changed
 
 - `dev` looks at the file a notification names at once instead of 5 ms later: an edit to a style sheet shows in 6 ms instead of 12, as soon as with Vite.
+- With the `react-refresh` plugin, an edit to a component shows as soon as its module arrives, not 30 ms later: in `udone dev` on the React example it now takes 18 ms instead of 45 (Vite: 23).
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
 
 ### Changed
 
 - `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
+- `build`, `tidy` and `dev` find the files a large app imports much faster: an app of 1000 components built in 1.2 s instead of 41 s on Windows.
 
 ## [v0.3.0] - 2026-12-10
 

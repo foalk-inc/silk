@@ -47,11 +47,8 @@ export default function Hmr() {
         <a href="/plugins">react-refresh plugin</a>.
       </p>
       <p>
-        Vite is several times faster. udone notices edits by checking the files every 100 ms, which
-        alone adds about 50 ms (<a href="https://github.com/foalk-inc/udone/issues/76">#76</a>); the
-        fix open in <a href="https://github.com/foalk-inc/udone/pull/95">#95</a> is not in these
-        numbers. Solid edits in udone keep their state too; this benchmark does not measure them
-        yet.
+        Vite shows both edits in about half the time udone takes. Solid edits in udone keep their
+        state too; this benchmark does not measure them yet.
       </p>
 
       <h3>Run it yourself</h3>

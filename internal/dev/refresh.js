@@ -17,7 +17,7 @@
       onCommitFiberUnmount() {},
     };
   }
-  let runtime, timer;
+  let runtime;
   // A module can be updated in place only if all it exports are components.
   const boundary = (exports) => {
     const values = Object.values(exports);
@@ -49,8 +49,9 @@
           hot.accept((next) => {
             if (!boundary(next)) return location.reload();
             registerExports(next);
-            clearTimeout(timer);
-            timer = setTimeout(() => runtime.performReactRefresh(), 30);
+            // At once: each module comes in its own message, so a delay
+            // would have nothing to gather and only slow the edit down.
+            runtime.performReactRefresh();
           });
         });
       },
