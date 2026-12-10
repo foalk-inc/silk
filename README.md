@@ -56,7 +56,7 @@ On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the 
 
 The framework is the one `package.json` declares; declaring more than one is an error.
 
-| Declared | TSX compiled by | HMR |
+| Declared | TSX and JSX compiled by | HMR |
 |---|---|---|
 | `solid-js` | the official Solid compiler (WASM) | yes, keeping component state |
 | `react` | esbuild, automatic JSX runtime | no: an edit reloads the page |

@@ -129,7 +129,7 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
-// src/main.tsx once for the development files and once for the production
+// the entries once for the development files and once for the production
 // files, writes nothing, and reports which files were reached. Every package
 // file gets a hash, taken from the unpacked tree in pkgDir. The result's Lock
 // is left for the caller to set.
@@ -160,15 +160,19 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 
 // makeMap walks the app once, resolving `exports` with the given conditions.
 func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins, conditions []string, define map[string]string) (*Map, error) {
+	roots, err := Entries(appDir)
+	if err != nil {
+		return nil, err
+	}
 	result := api.Build(api.BuildOptions{
-		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
+		EntryPoints:   roots,
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
-		Plugins: []api.Plugin{{Name: "tsx", Setup: func(b api.PluginBuild) {
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
+		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -335,7 +339,7 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 				found[args.Path] = true
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			})
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
+			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -344,7 +348,7 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 	return found, nil
 }
 
-// loader lets esbuild read TSX as c compiles it.
+// loader lets esbuild read the files that c compiles.
 func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
 	return func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 		source, err := os.ReadFile(args.Path)

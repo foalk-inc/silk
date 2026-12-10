@@ -75,6 +75,7 @@ func writeCommonJS(outDir, cdn string, made *importmap.Map) error {
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
 // import map into index.html.
 func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *importmap.Record) error {
+	written := map[string]string{} // output file -> the app file it came from
 	return filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -113,14 +114,20 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 				return fmt.Errorf("%s: %s", filepath.ToSlash(rel), minified.Errors[0].Text)
 			}
 			content = minified.Code
-		case filepath.Ext(rel) == ".tsx" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			code, err := c.Compile(ctx, filepath.Base(rel), content)
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
-			content = []byte(relativeImports(code))
-			target = strings.TrimSuffix(target, ".tsx") + ".js"
+			if content, err = relativeImports(code); err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
+			target = strings.TrimSuffix(target, filepath.Ext(rel)) + ".js"
 		}
+		if prior, ok := written[target]; ok {
+			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
+		}
+		written[target] = filepath.ToSlash(rel)
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
@@ -143,7 +150,11 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 	if !slices.Equal(made.Plugins, plugins) {
 		return nil, errors.New("js.importmap.json was made with other plugins; run install")
 	}
-	wanted, err := importmap.AppImports(ctx, c, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
+	entries, err := importmap.Entries(appDir)
+	if err != nil {
+		return nil, err
+	}
+	wanted, err := importmap.AppImports(ctx, c, appDir, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -199,8 +210,8 @@ func builtPage(page, head string) string {
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
 		target := m[2]
-		if strings.HasPrefix(target, "src/") && path.Ext(target) == ".tsx" {
-			target = strings.TrimSuffix(target, ".tsx") + ".js"
+		if strings.HasPrefix(target, "src/") && importmap.Compiled(path.Ext(target)) {
+			target = strings.TrimSuffix(target, path.Ext(target)) + ".js"
 		}
 		return m[1] + `="./` + target + `"`
 	})
@@ -211,18 +222,24 @@ func builtPage(page, head string) string {
 // compiler prints, always in double quotes.
 var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
 
-// relativeImports points relative imports at the built files: dev serves
-// "./Counter" as Counter.tsx, a static host only has Counter.js.
-func relativeImports(code string) string {
-	return relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
+// relativeImports points relative imports at the built files: an import of
+// Counter.tsx must load Counter.js. An import without an extension is an
+// error, as it is in dev.
+func relativeImports(code string) ([]byte, error) {
+	var missing string
+	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
 		m := relativeSpecifier.FindStringSubmatch(found)
 		specifier := m[2]
-		switch path.Ext(specifier) {
-		case "":
-			specifier += ".js"
-		case ".tsx":
-			specifier = strings.TrimSuffix(specifier, ".tsx") + ".js"
+		switch ext := path.Ext(specifier); {
+		case ext == "":
+			missing = specifier
+		case importmap.Compiled(ext):
+			specifier = strings.TrimSuffix(specifier, ext) + ".js"
 		}
 		return m[1] + `"` + specifier + `"`
 	})
+	if missing != "" {
+		return nil, fmt.Errorf("imports %q without its file name; write the extension too", missing)
+	}
+	return []byte(built), nil
 }

@@ -1,7 +1,7 @@
 import { createMemo, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
-import { docsPages } from "./pages";
-import type { DocsPage } from "./pages";
+import { docsPages } from "./pages.tsx";
+import type { DocsPage } from "./pages.tsx";
 
 export default function DocsLayout(props: { page: DocsPage }) {
   const next = createMemo(() => docsPages[docsPages.indexOf(props.page) + 1]);

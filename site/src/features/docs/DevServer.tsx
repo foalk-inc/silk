@@ -1,5 +1,5 @@
-import CodeBlock from "../../components/CodeBlock";
-import StatusNote from "../../components/StatusNote";
+import CodeBlock from "../../components/CodeBlock.tsx";
+import StatusNote from "../../components/StatusNote.tsx";
 
 const urls = `cached:     /@udone/npm/solid-js@2.0.5/dist/solid.dev.js
 not cached: https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js`;
@@ -21,9 +21,11 @@ export default function DevServer() {
           <code>&lt;!-- importmap --&gt;</code>, followed by the HMR client.
         </li>
         <li>
-          <code>.tsx</code> modules under <code>src</code> are compiled on request. An import
-          without an extension, such as <code>./Counter</code>, loads <code>Counter.tsx</code>.
-          Other files under <code>src</code> are served as they are.
+          <code>.tsx</code>, <code>.ts</code> and <code>.jsx</code> modules under <code>src</code>{" "}
+          are compiled on request. Every import names its file with the extension, such as{" "}
+          <code>./Counter.tsx</code>; one without is an error, in dev and in{" "}
+          <code>build</code>. A plain <code>.js</code> and the other files under{" "}
+          <code>src</code> are served as they are.
         </li>
         <li>Nothing is bundled. The browser loads each module as its own file.</li>
       </ul>
@@ -60,8 +62,10 @@ export default function DevServer() {
         <p>Known limits of the prototype:</p>
         <ul>
           <li>
-            Files are watched by polling every 100 ms, and only <code>.tsx</code> and{" "}
-            <code>.css</code> under <code>src</code>.
+            Files are watched by polling every 100 ms, and only <code>.tsx</code>,{" "}
+            <code>.ts</code>, <code>.jsx</code>, <code>.js</code> and <code>.css</code> under{" "}
+            <code>src</code>. Only Solid components are swapped in place; an edit to other
+            modules reloads the page.
           </li>
           <li>The page does not reconnect after the server stops.</li>
         </ul>

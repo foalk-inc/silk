@@ -1,6 +1,6 @@
 import { For } from "solid-js";
-import CodeBlock from "../../components/CodeBlock";
-import StatusNote from "../../components/StatusNote";
+import CodeBlock from "../../components/CodeBlock.tsx";
+import StatusNote from "../../components/StatusNote.tsx";
 
 const usage = `go run ./serve -wasm <udone-solid.wasm> [flags] dev|install|update|tidy|build`;
 
@@ -23,7 +23,7 @@ const commands = [
   },
   {
     name: "build",
-    body: "Writes the app as static files for any host and base path. TSX under src is compiled to .js and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+    body: "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js (two files that would build to the same .js are an error) and the other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
 ] as const;
 

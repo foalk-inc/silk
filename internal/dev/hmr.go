@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	"github.com/foalk-inc/udone/internal/importmap"
 )
 
 //go:embed client.js
@@ -93,7 +94,7 @@ func (s *server) watch(ctx context.Context) {
 				return err
 			}
 			// Editors save through temporary files; only react to sources.
-			if ext := path.Ext(name); ext != ".tsx" && ext != ".css" {
+			if ext := path.Ext(name); ext != ".css" && ext != ".js" && !importmap.Compiled(ext) {
 				return nil
 			}
 			info, err := entry.Info()
@@ -108,7 +109,7 @@ func (s *server) watch(ctx context.Context) {
 				return nil
 			}
 			m := s.change(ctx, name)
-			if path.Ext(name) == ".tsx" && m.Type != "error" {
+			if path.Ext(name) != ".css" && m.Type != "error" {
 				// A page cannot gain import map entries, so it is reloaded.
 				switch updated, err := s.imports.refresh(ctx); {
 				case err != nil:
@@ -136,11 +137,11 @@ func (s *server) watch(ctx context.Context) {
 func (s *server) change(ctx context.Context, name string) message {
 	start := time.Now()
 	id := "/" + name
-	switch path.Ext(name) {
-	case ".css":
+	switch ext := path.Ext(name); {
+	case ext == ".css":
 		s.log.Info("hmr: css", "id", id)
 		return message{Type: "css", ID: id}
-	case ".tsx":
+	case importmap.Compiled(ext):
 		source, err := fs.ReadFile(s.app, name)
 		if err != nil {
 			return message{Type: "reload"}

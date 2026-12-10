@@ -1,6 +1,6 @@
 import { For } from "solid-js";
-import CodeBlock from "../components/CodeBlock";
-import StatusNote from "../components/StatusNote";
+import CodeBlock from "../components/CodeBlock.tsx";
+import StatusNote from "../components/StatusNote.tsx";
 
 const goals = [
   "A single binary, with nothing else to install",

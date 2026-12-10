@@ -1,0 +1,59 @@
+package importmap_test
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestEntries(t *testing.T) {
+	tests := map[string]struct {
+		page    string
+		want    []string
+		wantErr string
+	}{
+		"tsx":     {page: `<script type="module" src="/src/main.tsx"></script>`, want: []string{"src/main.tsx"}},
+		"ts":      {page: `<script type="module" src="/src/main.ts"></script>`, want: []string{"src/main.ts"}},
+		"js":      {page: `<script src="/lib/a.js"></script><script type="module" src="/src/main.js"></script>`, want: []string{"src/main.js"}},
+		"attrs":   {page: `<script defer src="/src/a.jsx" type="module">`, want: []string{"src/a.jsx"}},
+		"several": {page: `<script type="module" src="/src/a.ts"></script><script type="module" src="/src/b.ts"></script>`, want: []string{"src/a.ts", "src/b.ts"}},
+		"inline":  {page: `<script type="module">import "/src/a.ts"</script>`, wantErr: "no <script"},
+		"none":    {page: `<p>hi</p>`, wantErr: "no <script"},
+		"outside": {page: `<script type="module" src="/../x.ts"></script>`, wantErr: "not a file of the app"},
+		"no file": {page: `<script type="module" src="/src"></script>`, wantErr: "not a file of the app"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"index.html": tt.page})
+
+			got, err := importmap.Entries(app)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, filepath.Join(app, filepath.FromSlash(w)))
+			}
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
+func TestEntries_NoPage(t *testing.T) {
+	_, err := importmap.Entries(t.TempDir())
+
+	assert.Error(t, err)
+}
+
+func TestCompiled(t *testing.T) {
+	for ext, want := range map[string]bool{".tsx": true, ".ts": true, ".jsx": true, ".js": false, ".css": false, "": false} {
+		assert.Equal(t, want, importmap.Compiled(ext), ext)
+	}
+}
