@@ -49,22 +49,42 @@ func (r *Map) Wrapper(specifier, loader string) (string, bool) {
 	if !slices.Contains(r.CommonJS, specifier) {
 		return "", false
 	}
-	file := r.Imports[specifier]
 	var b strings.Builder
 	fmt.Fprintf(&b, "import { load } from %q;\n", strings.Repeat("../", strings.Count(WrapperPath(specifier), "/"))+loader)
-	fmt.Fprintf(&b, "const m = await load(%q);\n", file)
+	fmt.Fprintf(&b, "const m = await load(%q);\n", r.Imports[specifier])
+	r.reexport(&b, specifier)
+	return b.String(), true
+}
+
+// ModuleWrapper is the wrapper of a CommonJS specifier whose file was
+// converted to an ES module that exports r, which runs the file once and
+// returns its module.exports; url is that module's, relative to the wrapper.
+// It exports what Wrapper does, and needs no loader.
+func (r *Map) ModuleWrapper(specifier, url string) (string, bool) {
+	if !slices.Contains(r.CommonJS, specifier) {
+		return "", false
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "import { r } from %q;\n", url)
+	b.WriteString("const m = r();\n")
+	r.reexport(&b, specifier)
+	return b.String(), true
+}
+
+// reexport writes the exports of the wrapper of specifier, whose
+// module.exports is m.
+func (r *Map) reexport(b *strings.Builder, specifier string) {
 	b.WriteString("export default m !== null && typeof m === \"object\" && m.__esModule && \"default\" in m ? m.default : m;\n")
 	// Through a local, since a name may be a reserved word, which only
 	// export { x as name } allows.
 	var names []string
-	for i, name := range r.Exports[file] {
-		fmt.Fprintf(&b, "const _%d = m.%s;\n", i, name)
+	for i, name := range r.Exports[r.Imports[specifier]] {
+		fmt.Fprintf(b, "const _%d = m.%s;\n", i, name)
 		names = append(names, fmt.Sprintf("_%d as %s", i, name))
 	}
 	if len(names) > 0 {
 		b.WriteString("export { " + strings.Join(names, ", ") + " };\n")
 	}
-	return b.String(), true
 }
 
 var (

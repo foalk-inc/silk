@@ -3,6 +3,7 @@ package build
 import (
 	"crypto/sha256"
 	"crypto/sha512"
+	"encoding/json"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/importmap"
@@ -41,8 +43,10 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 		if integrity(source) != made.Integrity[file] {
 			return "", nil, fmt.Errorf("%s in the cache does not match js.importmap.json; delete %s and build again", file, pkgDir)
 		}
-		_, commonJS := made.Requires[file]
-		code, err := minifyPackage(file, source, commonJS)
+		code, err := minifyPackage(file, source, api.FormatESModule)
+		if _, commonJS := made.Requires[file]; commonJS && isScript(file) {
+			code, err = commonJSModule(file, source, made)
+		}
 		if err != nil {
 			return "", nil, err
 		}
@@ -61,18 +65,22 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 	return dir, hosted, nil
 }
 
-// minifyPackage minifies a package file, as an ES module or, for the loader
-// to run, as the body of a CommonJS function. Both builds set
-// process.env.NODE_ENV to "production", as the page does.
-func minifyPackage(file string, source []byte, commonJS bool) ([]byte, error) {
+// isScript reports whether a package file is JavaScript, which hostPackages
+// minifies.
+func isScript(file string) bool {
 	switch path.Ext(file) {
 	case ".js", ".mjs", ".cjs":
-	default:
-		return source, nil
+		return true
 	}
-	format := api.FormatESModule
-	if commonJS {
-		format = api.FormatCommonJS
+	return false
+}
+
+// minifyPackage minifies a package file, as an ES module or as the body of a
+// CommonJS function. Both set process.env.NODE_ENV to "production", as the
+// page does.
+func minifyPackage(file string, source []byte, format api.Format) ([]byte, error) {
+	if !isScript(file) {
+		return source, nil
 	}
 	result := api.Transform(string(source), api.TransformOptions{
 		Loader: api.LoaderJS, Format: format, Sourcefile: file,
@@ -86,6 +94,96 @@ func minifyPackage(file string, source []byte, commonJS bool) ([]byte, error) {
 		return nil, fmt.Errorf("minifying %s: %s", file, result.Errors[0].Text)
 	}
 	return result.Code, nil
+}
+
+// commonJSModule converts the CommonJS file to an ES module that the browser
+// loads like any other, so that it needs no loader: the module exports r,
+// which runs the file's code once, on the first call, and returns its
+// module.exports, as the loader's require does. It imports the r of each
+// CommonJS file the code can require, and the namespace of each ES module,
+// and its require returns those, so the code runs when it is first required,
+// as in Node.
+//
+// The code runs in a function with module, exports, require and process, as
+// the loader runs it. A file that starts with "use strict" is that function's
+// body; any other is the source of a new Function, as in the loader, since a
+// module is always strict.
+func commonJSModule(file string, source []byte, made *importmap.Map) ([]byte, error) {
+	requires := made.Requires[file]
+	var b strings.Builder
+	var cases strings.Builder
+	for i, specifier := range slices.Sorted(maps.Keys(requires)) {
+		target := requires[specifier]
+		url := relativeURL(path.Dir(file), target)
+		if _, commonJS := made.Requires[target]; commonJS {
+			fmt.Fprintf(&b, "import { r as __udone_%d } from %q;\n", i, url)
+			fmt.Fprintf(&cases, "case %q: return __udone_%d();\n", specifier, i)
+		} else {
+			fmt.Fprintf(&b, "import * as __udone_%d from %q;\n", i, url)
+			fmt.Fprintf(&cases, "case %q: return __udone_%d;\n", specifier, i)
+		}
+	}
+	b.WriteString(`const __udone_process = { env: { NODE_ENV: "production" } };
+function __udone_require(specifier) {
+switch (specifier) {
+` + cases.String() + `}
+const error = new Error("Cannot find module '" + specifier + "' from ` + strings.ReplaceAll(file, `"`, `\"`) + `");
+error.code = "MODULE_NOT_FOUND";
+throw error;
+}
+let __udone_module;
+function __udone_run() {
+if (__udone_module === undefined) {
+__udone_module = { exports: {} };
+__udone_code.call(__udone_module.exports, __udone_module, __udone_module.exports, __udone_require, __udone_process);
+}
+return __udone_module.exports;
+}
+export { __udone_run as r };
+`)
+	head := b.String()
+	// Minified first on its own, where process.env.NODE_ENV is replaced: in
+	// the function, process is a parameter.
+	body, err := minifyPackage(file, source, api.FormatCommonJS)
+	if err != nil {
+		return nil, err
+	}
+	if strict(body) {
+		code, err := minifyPackage(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
+		if err == nil {
+			return code, nil
+		}
+	}
+	quoted, err := json.Marshal(string(body))
+	if err != nil {
+		return nil, err
+	}
+	return minifyPackage(file, []byte(head+`const __udone_code = new Function("module", "exports", "require", "process", `+string(quoted)+");\n"), api.FormatESModule)
+}
+
+// strict reports whether JavaScript source starts with a "use strict"
+// directive, after any comments.
+func strict(source []byte) bool {
+	s := strings.TrimPrefix(string(source), "\xef\xbb\xbf") // a byte order mark
+	for {
+		s = strings.TrimLeft(s, " \t\r\n")
+		switch {
+		case strings.HasPrefix(s, "//"), strings.HasPrefix(s, "#!"):
+			end := strings.IndexByte(s, '\n')
+			if end < 0 {
+				return false
+			}
+			s = s[end:]
+		case strings.HasPrefix(s, "/*"):
+			end := strings.Index(s, "*/")
+			if end < 0 {
+				return false
+			}
+			s = s[end+2:]
+		default:
+			return strings.HasPrefix(s, `"use strict"`) || strings.HasPrefix(s, `'use strict'`)
+		}
+	}
 }
 
 // integrity is the Subresource Integrity hash of content, as the record

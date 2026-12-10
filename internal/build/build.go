@@ -64,16 +64,16 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, err
 	}
-	packages, prefix, loaderPrefix := &made.Production, cdn, cdn
+	packages, prefix, dir := &made.Production, cdn, ""
 	if pkgDir != "" {
-		dir, hosted, err := hostPackages(outDir, pkgDir, &made.Production)
+		var hosted *importmap.Map
+		dir, hosted, err = hostPackages(outDir, pkgDir, &made.Production)
 		if err != nil {
 			return nil, err
 		}
-		// The loader resolves its prefix against its own URL, below udone's files.
-		packages, prefix, loaderPrefix = hosted, "./"+dir, "./"+strings.TrimPrefix(dir, udone+"/")
+		packages, prefix = hosted, "./"+dir
 	}
-	own, err := writeModules(outDir, loaderPrefix, packages)
+	own, err := writeModules(outDir, cdn, dir, packages)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, err
 	}
-	head += preloads(prefix, scripts, packages, own)
+	head += preloads(prefix, dir != "", scripts, packages, own)
 	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
 		return nil, err
 	}
@@ -93,8 +93,9 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 // which the record lists with their hashes, so that the browser need not find
 // them one import at a time. That includes udone's own modules: the CommonJS
 // loader and wrappers, and the barrels' wrappers, and the CommonJS files the
-// loader fetches. The page's own scripts need no preload.
-func preloads(cdn string, scripts *bundled, made *importmap.Map, own ownModules) string {
+// loader fetches, or that are modules when hosted. The page's own scripts
+// need no preload.
+func preloads(cdn string, hosted bool, scripts *bundled, made *importmap.Map, own ownModules) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
 		b.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(href) + `"`)
@@ -107,7 +108,9 @@ func preloads(cdn string, scripts *bundled, made *importmap.Map, own ownModules)
 		link("./"+scripts.script, "")
 	}
 	if len(made.CommonJS) > 0 {
-		link(own.url(importmap.LoaderPath), "")
+		if !hosted {
+			link(own.url(importmap.LoaderPath), "")
+		}
 		for _, specifier := range made.CommonJS {
 			link(own.url(importmap.WrapperPath(specifier)), "")
 		}
@@ -117,6 +120,13 @@ func preloads(cdn string, scripts *bundled, made *importmap.Map, own ownModules)
 	}
 	for _, file := range made.Preload {
 		link(cdn+file, made.Integrity[file])
+	}
+	if hosted {
+		// hostPackages made the CommonJS files modules.
+		for _, file := range made.Fetch {
+			link(cdn+file, made.Integrity[file])
+		}
+		return b.String()
 	}
 	// The loader fetches the CommonJS files only once the wrappers run, which
 	// is after the browser has fetched and linked every module of the app.
@@ -151,14 +161,24 @@ func (o ownModules) url(path string) string {
 // CommonJS specifier, and a wrapper per barrel. Like the app's scripts, each
 // is named by its content, so that a host can keep it for good: a returning
 // visit then revalidates index.html alone. The wrappers name the loader, so
-// it is written first.
-func writeModules(outDir, cdn string, made *importmap.Map) (ownModules, error) {
+// it is written first. With the packages hosted below dir, whose CommonJS
+// files hostPackages made modules, there is no loader, and each wrapper
+// imports its file.
+func writeModules(outDir, cdn, dir string, made *importmap.Map) (ownModules, error) {
 	own := ownModules{}
 	write := func(path, code string) error {
 		own[path] = contentName(path, code)
 		return writeFile(outDir, udone+"/"+own[path], code)
 	}
-	if len(made.CommonJS) > 0 {
+	if dir != "" {
+		for _, specifier := range made.CommonJS {
+			wrapper := udone + "/" + importmap.WrapperPath(specifier)
+			code, _ := made.ModuleWrapper(specifier, relativeURL(path.Dir(wrapper), dir+made.Imports[specifier])) // a CommonJS specifier has one
+			if err := write(importmap.WrapperPath(specifier), code); err != nil {
+				return nil, err
+			}
+		}
+	} else if len(made.CommonJS) > 0 {
 		loader, err := made.Loader(cdn, "production")
 		if err != nil {
 			return nil, err
@@ -166,11 +186,11 @@ func writeModules(outDir, cdn string, made *importmap.Map) (ownModules, error) {
 		if err := write(importmap.LoaderPath, loader); err != nil {
 			return nil, err
 		}
-	}
-	for _, specifier := range made.CommonJS {
-		wrapper, _ := made.Wrapper(specifier, own[importmap.LoaderPath]) // a CommonJS specifier has one
-		if err := write(importmap.WrapperPath(specifier), wrapper); err != nil {
-			return nil, err
+		for _, specifier := range made.CommonJS {
+			wrapper, _ := made.Wrapper(specifier, own[importmap.LoaderPath]) // a CommonJS specifier has one
+			if err := write(importmap.WrapperPath(specifier), wrapper); err != nil {
+				return nil, err
+			}
 		}
 	}
 	for specifier, b := range made.Barrels {
