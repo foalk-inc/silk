@@ -94,6 +94,52 @@ func TestBuild(t *testing.T) {
 		`<script type="module" src="./src/main.js"></script><a href="https://example.test/">x</a>`, string(page))
 }
 
+func TestBuild_Languages(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":   `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
+		"src/main.ts":  `import { hello } from "greet"; import { double } from "./util"; import Card from "./Card.jsx"; import "./plain.js"; const n: number = double(2); console.log(hello, Card, n);`,
+		"src/util.ts":  `export const double = (n: number): number => n * 2;`,
+		"src/Card.jsx": `export default function Card() { return <p>card</p>; }`,
+		"src/plain.js": `console.log("plain");`,
+	})
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+
+	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(main), `from"./util.js"`)
+	assert.Contains(t, string(main), `from"./Card.js"`)
+	assert.Contains(t, string(main), `import"./plain.js"`)
+	assert.NotContains(t, string(main), "number", "types must be stripped")
+	card, err := os.ReadFile(filepath.Join(out, "src", "Card.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(card), `from"@solidjs/web"`, "JSX must be compiled by Solid")
+	plain, err := os.ReadFile(filepath.Join(out, "src", "plain.js"))
+	require.NoError(t, err)
+	assert.Equal(t, `console.log("plain");`, string(plain), "plain JavaScript is copied as it is")
+	page, err := os.ReadFile(filepath.Join(out, "index.html"))
+	require.NoError(t, err)
+	assert.Contains(t, string(page), `src="./src/main.js"`)
+}
+
+func TestBuild_SameOutput(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":   testPage,
+		"src/main.tsx": `import "./a"; import "greet";`,
+		"src/a.ts":     `export const a = 1;`,
+		"src/a.jsx":    `export const a = 2;`,
+	})
+
+	err := Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+
+	assert.ErrorContains(t, err, "both build to src/a.js")
+}
+
 func TestBuild_CommonJS(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -221,6 +267,9 @@ func TestRelativeImports(t *testing.T) {
 		"extensionless":  {code: `import A from "./A";`, want: `import A from "./A.js";`},
 		"parent":         {code: `export { b } from "../b";`, want: `export { b } from "../b.js";`},
 		"tsx":            {code: `import "./c.tsx";`, want: `import "./c.js";`},
+		"ts":             {code: `import "./c.ts";`, want: `import "./c.js";`},
+		"jsx":            {code: `import "./c.jsx";`, want: `import "./c.js";`},
+		"js":             {code: `import "./c.js";`, want: `import "./c.js";`},
 		"dynamic":        {code: `import("./d")`, want: `import("./d.js")`},
 		"minified":       {code: `import o from"./A";import"./c.tsx";export{b}from"../b";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
 		"other file":     {code: `import "./e.css";`, want: `import "./e.css";`},

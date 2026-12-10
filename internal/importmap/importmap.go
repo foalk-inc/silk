@@ -95,7 +95,7 @@ func (r *Map) BrowserMap(prefix, converted string) ([]byte, error) {
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
-// src/main.tsx once for the development files and once for the production
+// the entry once for the development files and once for the production
 // files, writes nothing, and reports which files were reached. Every package
 // file gets a hash, taken from the unpacked tree in pkgDir. The result's Lock
 // is left for the caller to set.
@@ -120,15 +120,19 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 // browser never loads them: the specifiers that reach them are listed in
 // CommonJS instead.
 func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, conditions []string) (*Map, error) {
+	entry, err := Entry(appDir)
+	if err != nil {
+		return nil, err
+	}
 	result := api.Build(api.BuildOptions{
-		EntryPoints:   []string{filepath.Join(appDir, "src", "main.tsx")},
+		EntryPoints:   []string{entry},
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions,
-		Plugins: []api.Plugin{{Name: "tsx", Setup: func(b api.PluginBuild) {
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
+		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -255,7 +259,7 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 				found[args.Path] = true
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			})
-			b.OnLoad(api.OnLoadOptions{Filter: `\.tsx$`}, loader(ctx, c))
+			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
@@ -264,7 +268,10 @@ func AppImports(ctx context.Context, c compiler, appDir string, entries []string
 	return found, nil
 }
 
-// loader lets esbuild read TSX as c compiles it.
+// compiledFilter matches the files that c compiles.
+const compiledFilter = `\.(tsx|ts|jsx)$`
+
+// loader lets esbuild read the files that c compiles.
 func loader(ctx context.Context, c compiler) func(api.OnLoadArgs) (api.OnLoadResult, error) {
 	return func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 		source, err := os.ReadFile(args.Path)

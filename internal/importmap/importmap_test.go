@@ -77,6 +77,33 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	assert.ErrorContains(t, err, "cannot load as written")
 }
 
+func TestMake_Entry(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
+		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
+		"index.js":     `export const hello = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
+	tests := map[string]string{
+		"src/main.ts":  `import { hello } from "greet"; const n: number = hello; console.log(n);`,
+		"src/main.jsx": `import { hello } from "greet"; console.log(hello);`,
+		"src/main.js":  `import { hello } from "greet"; console.log(hello);`,
+	}
+	for file, source := range tests {
+		t.Run(file, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{file: source})
+
+			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet})
+
+			require.NoError(t, err)
+			assert.Equal(t, "greet@1.0.0/index.js", made.Production.Imports["greet"])
+		})
+	}
+}
+
 func TestMake_Unresolved(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

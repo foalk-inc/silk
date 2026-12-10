@@ -90,7 +90,11 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	wanted, err := importmap.AppImports(ctx, m.c, m.appDir, []string{filepath.Join(m.appDir, "src", "main.tsx")})
+	entry, err := importmap.Entry(m.appDir)
+	if err != nil {
+		return false, err
+	}
+	wanted, err := importmap.AppImports(ctx, m.c, m.appDir, []string{entry})
 	if err != nil {
 		return false, err
 	}

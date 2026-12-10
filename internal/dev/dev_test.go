@@ -31,6 +31,10 @@ func testServe(tb testing.TB, ctx context.Context) (string, context.CancelFunc, 
 		"index.html":   `<html><!-- importmap --><script type="module" src="/src/main.tsx"></script></html>`,
 		"src/main.tsx": importsGreet,
 		"src/a.css":    `p { color: red }`,
+		"src/util.ts":  `export const double = (n: number): number => n * 2;`,
+		"src/plain.js": `export const plain = 1;`,
+		"src/dup.ts":   `export const a = 1;`,
+		"src/dup.jsx":  `export const a = 2;`,
 	})
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
@@ -80,6 +84,17 @@ func TestServe(t *testing.T) {
 		"extensionless module": {
 			path: "/src/main", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `from "greet"`,
 		},
+		"ts module": {
+			path: "/src/util.ts", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `double = (n) => n * 2`,
+		},
+		"extensionless ts module": {
+			path: "/src/util", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `double = (n) => n * 2`,
+		},
+		"ambiguous extensionless module": {path: "/src/dup", wantStatus: http.StatusInternalServerError, wantType: "text/plain", wantBody: "src/dup is ambiguous"},
+		"plain js as it is": {
+			path: "/src/plain.js", wantStatus: http.StatusOK, wantType: "text/javascript", wantBody: `export const plain = 1;`,
+		},
+		"plain js needs its extension": {path: "/src/plain", wantStatus: http.StatusNotFound},
 		"style sheet as it is": {
 			path: "/src/a.css", wantStatus: http.StatusOK, wantType: "text/css", wantBody: `color: red`,
 		},

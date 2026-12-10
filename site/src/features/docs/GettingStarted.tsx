@@ -75,7 +75,8 @@ export default function GettingStarted() {
       <h2>What an app looks like</h2>
       <CodeBlock code={app} label="Directory layout" />
       <p>
-        <code>src/main.tsx</code> is the entry point. In <code>index.html</code>, refer to your
+        <code>src/main.tsx</code> is the entry point; <code>main.ts</code>, <code>main.jsx</code>{" "}
+        and <code>main.js</code> work too, but only one may exist. In <code>index.html</code>, refer to your
         files from the app root, as in <code>/src/main.tsx</code>; <code>build</code> makes these
         URLs relative.
       </p>

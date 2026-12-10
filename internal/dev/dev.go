@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"golang.org/x/sync/errgroup"
 )
@@ -165,14 +166,21 @@ func (s *server) page(prefix string) http.HandlerFunc {
 	}
 }
 
-// source serves files below src, compiling TSX.
+// source serves files below src, compiling TSX, TS and JSX.
 func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		name += ".tsx"
+		var err error
+		if name, err = importmap.Extensionless(s.app, name); errors.Is(err, fs.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		} else if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
-	if path.Ext(name) != ".tsx" {
+	if !importmap.Compiled(path.Ext(name)) {
 		http.ServeFileFS(w, r, s.app, name)
 		return
 	}
