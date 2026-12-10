@@ -98,19 +98,19 @@ With the `tailwind` plugin, `dev` and `build` compile the style sheets under `sr
 
 `udone editor` lets your editor's TypeScript find the app's packages and their types, with no `node_modules`. It writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. An editor that ships TypeScript, such as VS Code, needs nothing else.
 
-`udone new` writes it too, and `udone tidy` keeps it up to date. It is for the editor only (udone never reads it) and holds paths of your machine, so keep it out of git, as the templates do. After a clone, run `udone editor`.
+`udone new` writes it too, and `udone tidy` keeps it up to date.
 
-TypeScript options go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
+udone reads only `package.json`; `tsconfig.json` is its output for the editor. It holds paths of your machine, so keep it out of git, as the templates do, and run `udone editor` after a clone. TypeScript options, aliases among them, go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
 
 ```json
 {
   "udone": {
-    "compilerOptions": { "noUnusedLocals": true }
+    "compilerOptions": { "noUnusedLocals": true, "paths": { "@/*": ["./src/*"] } }
   }
 }
 ```
 
-A `tsconfig.json` that udone did not write is left as it is. With the `ts-resolve` plugin, udone follows the `paths` aliases in such a file. To let udone write the file instead, move them to `udone.compilerOptions.paths` in `package.json`.
+udone does not overwrite a `tsconfig.json` it did not write: move its options to `package.json` and remove it.
 
 A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 

@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
 - Types in your editor, without `node_modules`: `udone editor` writes the app's `tsconfig.json`, pointing every import at its types in the cache. `new` writes it too, and `tidy` keeps it up to date. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
-- `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
+- `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use an alias declared in `package.json`, such as `@/lib/utils`. udone reads no `tsconfig.json`.
 - `css-import` plugin: your app's modules may `import "./index.css"`.
 - `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
 
