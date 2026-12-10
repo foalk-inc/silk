@@ -6,7 +6,6 @@
 //	udone dev [flags] [DIR] serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone update [flags] [DIR] resolve everything again
 //	udone version           print the version
 //
 // DIR is the app, the current directory by default. Flags come before it.
@@ -24,11 +23,13 @@
 // ("udone": {"plugins": ["commonjs"]}): a loader then runs their files in the
 // browser as published. With the preact-compat plugin, code written for React
 // runs on Preact instead: react and react-dom resolve to preact/compat, and no
-// CommonJS is involved.
+// CommonJS is involved. With the react-refresh plugin, an edit of a React
+// component keeps the page's state, as React Fast Refresh does.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs tidy and a dev restart.
-// Only Solid has HMR; for React and Preact, an edit reloads the page.
+// Solid has HMR, and React with the react-refresh plugin; otherwise, and for
+// Preact, an edit reloads the page.
 package main
 
 import (
@@ -42,6 +43,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -56,7 +58,9 @@ import (
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/scaffold"
+	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/tidy"
+	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
 )
 
@@ -78,19 +82,20 @@ Usage:
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
-  udone update [flags] [DIR] resolve every package again
+                             (-u also takes the newest versions)
+  udone upgrade              replace udone with the latest release
   udone version              print the version
 
 DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy", "update"}
+var commands = []string{"new", "dev", "build", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	verbose                                             bool
+	update, verbose                                     bool
 }
 
 func main() {
@@ -123,11 +128,46 @@ func cli(args []string) int {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, cfg, log); err != nil {
+	if cfg.command == "upgrade" {
+		err = upgradeSelf(ctx, os.Getenv("UDONE_VERSION"))
+	} else {
+		err = run(ctx, cfg, log)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
 		return 1
 	}
 	return 0
+}
+
+// upgradeSelf replaces this binary with the release of wanted, or the latest
+// when it is empty.
+func upgradeSelf(ctx context.Context, wanted string) error {
+	if version == "dev" {
+		return errors.New("this udone was built from source; upgrade replaces released binaries only")
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return err
+	}
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe})
+	if err != nil {
+		return err
+	}
+	if !replaced {
+		fmt.Printf("%s is up to date\n", versionLine())
+		return nil
+	}
+	installed, err := exec.CommandContext(ctx, exe, "version").Output()
+	if err != nil {
+		return fmt.Errorf("the new udone does not run: %w", err)
+	}
+	fmt.Printf("upgraded from %s to %s", versionLine(), installed)
+	fmt.Printf("To verify where it was built: gh attestation verify %s --repo %s\n", exe, upgrade.Repo)
+	return nil
 }
 
 func versionLine() string {
@@ -148,6 +188,14 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		return config{command: "help"}, nil
 	case "version", "-version", "--version":
 		return config{command: "version"}, nil
+	case "upgrade":
+		if len(args) > 1 {
+			return config{}, errors.New("udone upgrade takes no arguments; set UDONE_VERSION for a particular version")
+		}
+		return config{command: "upgrade"}, nil
+	}
+	if cfg.command == "update" { // either may be meant
+		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")
 	}
 	if !slices.Contains(commands, cfg.command) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage, "\n"))
@@ -167,6 +215,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	set.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
 	set.BoolVar(&cfg.verbose, "v", false, "also log every request and fetched package")
 	switch cfg.command {
+	case "tidy":
+		set.BoolVar(&cfg.update, "u", false, "resolve every package again, taking the newest versions package.json allows")
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 	case "build":
@@ -250,7 +300,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	locked := oldLock
-	if cfg.command == "update" {
+	if cfg.update {
 		locked = nil
 	}
 	if cfg.command == "tidy" {
@@ -293,6 +343,34 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
+	releases := tailwind.Releases
+	if frozen {
+		releases = "" // only tidy pins an executable
+	}
+	pin, err := tailwindPin(ctx, releases, declared, packages, appDir)
+	if err != nil {
+		return err
+	}
+	// Left nil, not a nil pointer, without the plugin.
+	var styles interface {
+		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
+	}
+	if pin != nil && frozen {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		opened, err := tailwind.Open(ctx, tailwind.Options{
+			Pin: pin, Releases: tailwind.Releases, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir, LockID: lockID,
+			Downloading: func(version string) {
+				fmt.Fprintf(os.Stderr, "downloading Tailwind %s (about 100 MB, once)\n", version)
+			},
+		})
+		if err != nil {
+			return err
+		}
+		styles = opened
+	}
 
 	switch cfg.command {
 	case "build":
@@ -304,7 +382,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := build.Build(ctx, production, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
+		if err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
 			return err
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
@@ -321,7 +399,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: development, Production: production, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 		})
 	}
@@ -334,7 +412,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	made.Lock = lockID
+	made.Lock, made.Tailwind = lockID, pin
 	// Written only after every package passed its integrity check.
 	if cfg.command == "tidy" {
 		if err := replace(manifestPath, content); err != nil {
@@ -354,6 +432,20 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	return nil
 }
 
+// tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
+// nil without the plugin. The one js.importmap.json records is kept as long as
+// js.lock has its version.
+func tailwindPin(ctx context.Context, releases string, declared npm.Manifest, packages []npm.Package, appDir string) (*tailwind.Pin, error) {
+	if !slices.Contains(declared.Udone.Plugins, tailwind.Plugin) {
+		return nil, nil
+	}
+	record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return tailwind.PinFor(ctx, releases, packages, record.Tailwind)
+}
+
 // warn tells the user what in the app makes its page slow.
 func warn(slow []importmap.Slow) {
 	for _, s := range slow {
@@ -368,9 +460,14 @@ type compiler interface {
 // compilerFor picks the TSX compiler for the framework that m declares, for
 // production or development. With none, TSX is only stripped of its types.
 // With the preact-compat plugin the framework is Preact, even if m declares
-// react too for packages that ask for it.
+// react too for packages that ask for it. With the react-refresh plugin it is
+// React, even before tidy has declared react, and the development compiler
+// registers components for Fast Refresh.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
 	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
+		if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+			return nil, fmt.Errorf("the %s plugin is for React, not Preact with %s", importmap.ReactRefreshPlugin, importmap.PreactCompatPlugin)
+		}
 		if !m.Declares("preact") {
 			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
 		}
@@ -378,6 +475,14 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
 		}
 		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+	}
+	if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
+		for _, other := range []string{"preact", "solid-js"} {
+			if m.Declares(other) {
+				return nil, fmt.Errorf("the %s plugin is for React; package.json declares %s", importmap.ReactRefreshPlugin, other)
+			}
+		}
+		return jsx.Compiler{ImportSource: "react", Production: production, Refresh: !production}, nil
 	}
 	var solid compiler = h
 	if production {

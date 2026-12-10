@@ -1,0 +1,59 @@
+// React Fast Refresh, with the react-refresh plugin. A classic script, so it
+// runs before any module: React DOM looks for the DevTools hook when it loads,
+// before react-refresh's runtime may have, so a hook must already be there to
+// hold it. The runtime takes it from the hook later.
+(() => {
+  if (!window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+    let id = 0;
+    window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      renderers: new Map(),
+      supportsFiber: true,
+      inject(renderer) {
+        this.renderers.set(++id, renderer);
+        return id;
+      },
+      onScheduleFiberRoot() {},
+      onCommitFiberRoot() {},
+      onCommitFiberUnmount() {},
+    };
+  }
+  let runtime, timer;
+  // A module can be updated in place only if all it exports are components.
+  const boundary = (exports) => {
+    const values = Object.values(exports);
+    return values.length > 0 && values.every((value) => runtime.isLikelyComponentType(value));
+  };
+  // Each compiled module with components calls this, see internal/jsx.
+  window.__udoneRefresh = (r, url, signature) => {
+    if (!runtime) {
+      runtime = r;
+      runtime.injectIntoGlobalHook(window);
+    }
+    const id = url.replace(/\?.*/, "");
+    const register = (type, name) => {
+      runtime.register(type, `${id} ${name}`);
+      runtime.setSignature(type, signature);
+    };
+    // Exports the module's own names miss, such as an anonymous default.
+    const registerExports = (exports) => {
+      for (const [name, value] of Object.entries(exports)) {
+        if (runtime.isLikelyComponentType(value)) register(value, `exports ${name}`);
+      }
+    };
+    return {
+      register,
+      accept(hot) {
+        import(url).then((exports) => {
+          if (!boundary(exports)) return; // not accepted: an edit reloads
+          registerExports(exports);
+          hot.accept((next) => {
+            if (!boundary(next)) return location.reload();
+            registerExports(next);
+            clearTimeout(timer);
+            timer = setTimeout(() => runtime.performReactRefresh(), 30);
+          });
+        });
+      },
+    };
+  };
+})();

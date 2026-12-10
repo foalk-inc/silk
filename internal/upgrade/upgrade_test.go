@@ -1,0 +1,127 @@
+package upgrade_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/upgrade"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// release serves files as a release's, and returns its URL.
+func release(t *testing.T, files map[string]string) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := files[r.URL.Path[1:]]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_, err := w.Write([]byte(body))
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+func sums(name, content string) string {
+	return fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(content)), name)
+}
+
+// installed writes content as the binary to upgrade.
+func installed(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "udone")
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o755))
+	return path
+}
+
+func TestRun(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	exe := installed(t, "old")
+	url := release(t, map[string]string{"SHA256SUMS": sums("udone-x", "new"), "udone-x": "new"})
+
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: url, Asset: "udone-x", Executable: exe})
+
+	require.NoError(t, err)
+	assert.True(t, replaced)
+	got, err := os.ReadFile(exe)
+	require.NoError(t, err)
+	assert.Equal(t, "new", string(got))
+	assert.NoFileExists(t, exe+".new")
+}
+
+func TestRun_AlreadyThatBinary(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	exe := installed(t, "new")
+	// No binary to download: it must not be asked for.
+	url := release(t, map[string]string{"SHA256SUMS": sums("udone-x", "new")})
+
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: url, Asset: "udone-x", Executable: exe})
+
+	require.NoError(t, err)
+	assert.False(t, replaced)
+}
+
+// What a previous upgrade left, on Windows, goes at the next.
+func TestRun_RemovesTheOldBinary(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	exe := installed(t, "new")
+	require.NoError(t, os.WriteFile(exe+".old", []byte("old"), 0o755))
+	url := release(t, map[string]string{"SHA256SUMS": sums("udone-x", "new")})
+
+	_, err := upgrade.Run(ctx, upgrade.Options{Release: url, Asset: "udone-x", Executable: exe})
+
+	require.NoError(t, err)
+	assert.NoFileExists(t, exe+".old")
+}
+
+func TestRun_Refused(t *testing.T) {
+	tests := map[string]struct {
+		files map[string]string
+		want  string
+	}{
+		"not the binary the sums name": {
+			files: map[string]string{"SHA256SUMS": sums("udone-x", "new"), "udone-x": "tampered"},
+			want:  "checksum mismatch",
+		},
+		"no binary for this system": {
+			files: map[string]string{"SHA256SUMS": sums("udone-y", "new")},
+			want:  "no entry for udone-x",
+		},
+		"no such release": {files: map[string]string{}, want: "404"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			exe := installed(t, "old")
+
+			replaced, err := upgrade.Run(ctx, upgrade.Options{Release: release(t, tt.files), Asset: "udone-x", Executable: exe})
+
+			assert.ErrorContains(t, err, tt.want)
+			assert.False(t, replaced)
+			got, err := os.ReadFile(exe)
+			require.NoError(t, err)
+			assert.Equal(t, "old", string(got))
+			assert.NoFileExists(t, exe+".new")
+		})
+	}
+}
+
+func TestRelease(t *testing.T) {
+	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/latest/download", upgrade.Release(""))
+	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/download/v0.2.0", upgrade.Release("0.2.0"))
+	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/download/v0.2.0", upgrade.Release("v0.2.0"))
+}

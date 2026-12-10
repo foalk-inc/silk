@@ -10,6 +10,7 @@ import (
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/wasm"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCompilerFor(t *testing.T) {
@@ -40,6 +41,27 @@ func TestCompilerFor(t *testing.T) {
 		},
 		"preact-compat with solid": {
 			deps: map[string]string{"preact": "^11", "solid-js": "^2"}, plugins: []string{"preact-compat"}, wantErr: "declares solid-js",
+		},
+		"react-refresh": {
+			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"},
+			want: jsx.Compiler{ImportSource: "react", Refresh: true},
+		},
+		"react-refresh, production": {
+			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"}, production: true,
+			want: jsx.Compiler{ImportSource: "react", Production: true},
+		},
+		"react-refresh before tidy declares react": {
+			plugins: []string{"commonjs", "react-refresh"},
+			want:    jsx.Compiler{ImportSource: "react", Refresh: true},
+		},
+		"react-refresh with preact": {
+			deps: map[string]string{"preact": "^11"}, plugins: []string{"react-refresh"}, wantErr: "declares preact",
+		},
+		"react-refresh with solid": {
+			deps: map[string]string{"solid-js": "^2", "react": "^19"}, plugins: []string{"react-refresh"}, wantErr: "declares solid-js",
+		},
+		"react-refresh with preact-compat": {
+			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat", "react-refresh"}, wantErr: "not Preact",
 		},
 		"preact-compat without preact": {
 			deps: map[string]string{"react": "^19"}, plugins: []string{"preact-compat"}, wantErr: "needs preact",
@@ -72,6 +94,7 @@ func TestParse(t *testing.T) {
 		"no command":   {args: nil, wantErr: "Usage:"},
 		"help":         {args: []string{"--help"}, want: config{command: "help"}},
 		"version":      {args: []string{"version"}, want: config{command: "version"}},
+		"upgrade":      {args: []string{"upgrade"}, want: config{command: "upgrade"}},
 		"version flag": {args: []string{"-version"}, want: config{command: "version"}},
 		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
 		"dev here": {
@@ -112,4 +135,19 @@ func TestSolidCompiler_Flag(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, []byte("wasm"), got)
+}
+
+func TestParse_TidyUpdate(t *testing.T) {
+	cfg, err := parse([]string{"tidy", "-u"}, io.Discard)
+
+	require.NoError(t, err)
+	assert.True(t, cfg.update)
+}
+
+// update may mean udone or the app's packages: it points at both.
+func TestParse_Update(t *testing.T) {
+	_, err := parse([]string{"update"}, io.Discard)
+
+	assert.ErrorContains(t, err, "udone upgrade")
+	assert.ErrorContains(t, err, "udone tidy -u")
 }

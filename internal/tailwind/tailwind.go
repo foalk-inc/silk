@@ -1,0 +1,304 @@
+// Package tailwind is the tailwind plugin: it runs Tailwind's standalone
+// executable on the app's style sheets, so that Tailwind works without Node.js.
+//
+// The executable is the one released with the tailwindcss version in js.lock.
+// js.importmap.json pins its hash, and nothing else is run. It reads style
+// sheets from the locked packages but none of their JavaScript, so a package
+// cannot have code of its own run through @plugin or @config.
+package tailwind
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"debug/elf"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+
+	"github.com/foalk-inc/udone/internal/npm"
+)
+
+// Plugin is the name package.json enables Tailwind by.
+const Plugin = "tailwind"
+
+// Releases is where Tailwind publishes its executables.
+const Releases = "https://github.com/tailwindlabs/tailwindcss/releases/download"
+
+// Pin names the executables of one Tailwind release by their hashes.
+type Pin struct {
+	Version string            `json:"version"`
+	SHA256  map[string]string `json:"sha256"` // by file name, one for each system
+}
+
+// A style sheet that only borrows from another, to @apply its classes, says so
+// with @reference.
+var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']tailwindcss(?:/[^"']*)?["']|@reference\s*["']`)
+
+var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
+
+// Uses reports whether a style sheet is one that Tailwind has to compile.
+func Uses(css []byte) bool {
+	return needsTailwind.Match(comments.ReplaceAll(css, nil))
+}
+
+// NotEnabled is the error for a style sheet that Tailwind has to compile in an
+// app without the plugin, whose page would otherwise be silently unstyled.
+func NotEnabled(file string) error {
+	return fmt.Errorf("%s uses Tailwind; add %q to udone.plugins in package.json and run udone tidy", file, Plugin)
+}
+
+// PinFor returns the pin of the tailwindcss version that packages hold:
+// recorded if it is of that version, else one made from the checksums the
+// release at releases publishes. With releases empty nothing is asked, and a
+// missing pin is an error: dev and build run only what tidy recorded.
+func PinFor(ctx context.Context, releases string, packages []npm.Package, recorded *Pin) (*Pin, error) {
+	version := ""
+	for _, p := range packages {
+		if p.Name == "tailwindcss" {
+			version = p.Version
+		}
+	}
+	if version == "" {
+		return nil, errors.New(`the tailwind plugin needs tailwindcss: add "tailwindcss": "^4" to devDependencies in package.json and run udone tidy`)
+	}
+	if !strings.HasPrefix(version, "4.") {
+		return nil, fmt.Errorf("the tailwind plugin runs Tailwind 4, and js.lock has tailwindcss %s", version)
+	}
+	if recorded != nil && recorded.Version == version {
+		return recorded, nil
+	}
+	if releases == "" {
+		return nil, fmt.Errorf("js.importmap.json does not pin tailwindcss %s; run udone tidy", version)
+	}
+	body, err := get(ctx, releases+"/v"+version+"/sha256sums.txt")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = body.Close() }() // not actionable: only read
+	sums, err := io.ReadAll(io.LimitReader(body, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	pin := &Pin{Version: version, SHA256: map[string]string{}}
+	for line := range strings.Lines(string(sums)) {
+		if fields := strings.Fields(line); len(fields) == 2 {
+			pin.SHA256[strings.TrimPrefix(fields[1], "./")] = fields[0]
+		}
+	}
+	if len(pin.SHA256) == 0 {
+		return nil, fmt.Errorf("tailwindcss %s: its release lists no checksums", version)
+	}
+	return pin, nil
+}
+
+// asset is the name of the executable for this system.
+func asset() string {
+	arch := "x64"
+	if runtime.GOARCH == "arm64" {
+		arch = "arm64"
+	}
+	switch runtime.GOOS {
+	case "windows":
+		return "tailwindcss-windows-x64.exe" // Windows on ARM runs it too
+	case "darwin":
+		return "tailwindcss-macos-" + arch
+	}
+	if musl("/bin/sh") {
+		arch += "-musl"
+	}
+	return "tailwindcss-" + runtime.GOOS + "-" + arch
+}
+
+// musl reports whether program, one of the system's own, is linked against
+// musl. That the musl loader is installed says less: glibc systems may have it.
+func musl(program string) bool {
+	f, err := elf.Open(program)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }() // not actionable: only read
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			loader, err := io.ReadAll(p.Open())
+			return err == nil && bytes.Contains(loader, []byte("musl"))
+		}
+	}
+	return false
+}
+
+// Compiler compiles an app's style sheets.
+type Compiler struct {
+	executable string
+	appDir     string
+	modules    string // the style sheets of the locked packages
+}
+
+// Options say where Open finds what it needs.
+type Options struct {
+	Pin      *Pin
+	Releases string
+	AppDir   string
+	CacheDir string
+	PkgDir   string // the unpacked packages of the lock
+	LockID   string
+	// Downloading is told the version before the executable is downloaded,
+	// which takes a while.
+	Downloading func(version string)
+}
+
+// Open makes ready the executable that the pin names, downloading it into the
+// cache the first time.
+func Open(ctx context.Context, o Options) (*Compiler, error) {
+	if o.CacheDir == "" {
+		return nil, errors.New("the tailwind plugin needs a cache to keep Tailwind in")
+	}
+	name := asset()
+	want := o.Pin.SHA256[name]
+	if want == "" {
+		return nil, fmt.Errorf("tailwindcss %s has no executable pinned for this system (%s)", o.Pin.Version, name)
+	}
+	if decoded, err := hex.DecodeString(want); err != nil || len(decoded) != sha256.Size {
+		return nil, fmt.Errorf("js.importmap.json: %q is not a SHA-256", want) // it names a directory below
+	}
+	executable := filepath.Join(o.CacheDir, "tailwind", want, name)
+	if _, err := os.Stat(executable); errors.Is(err, fs.ErrNotExist) {
+		o.Downloading(o.Pin.Version)
+		if err := download(ctx, o.Releases+"/v"+o.Pin.Version+"/"+name, executable, want); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	modules := filepath.Join(o.CacheDir, "tailwind", "styles", o.LockID)
+	if err := styles(o.PkgDir, modules); err != nil {
+		return nil, err
+	}
+	return &Compiler{executable: executable, appDir: o.AppDir, modules: modules}, nil
+}
+
+// download writes url to name, which appears only if the content has the hash.
+func download(ctx context.Context, url, name, want string) (err error) {
+	body, err := get(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = body.Close() }() // not actionable: only read
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(name), "download-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(temp.Name()))
+		}
+	}()
+	hash := sha256.New()
+	_, err = io.Copy(io.MultiWriter(temp, hash), body)
+	if err = errors.Join(err, temp.Close()); err != nil {
+		return fmt.Errorf("download %s: %w", url, err)
+	}
+	if got := hex.EncodeToString(hash.Sum(nil)); got != want {
+		return fmt.Errorf("%s has the hash %s, not the pinned %s, so it was not run", url, got, want)
+	}
+	if err := os.Chmod(temp.Name(), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(temp.Name(), name); err != nil {
+		// Another udone may have put it there first, and be running it.
+		if _, missing := os.Stat(name); missing != nil {
+			return err
+		}
+		return os.Remove(temp.Name())
+	}
+	return nil
+}
+
+func get(ctx context.Context, url string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		_ = res.Body.Close() // not actionable: the status is the error
+		return nil, fmt.Errorf("download %s: %s", url, res.Status)
+	}
+	return res.Body, nil
+}
+
+// styles copies the style sheets of the packages in pkgDir to dir, with the
+// package.json files that say where they are. It is done once for a lock.
+// Tailwind runs a .js file that @plugin names, but not a .css file that holds
+// JavaScript, so what is copied cannot be run.
+func styles(pkgDir, dir string) (err error) {
+	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	temp, err := os.MkdirTemp(filepath.Dir(dir), "styles-*")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(temp)) }() // gone already when renamed
+	packages := os.DirFS(pkgDir)
+	err = fs.WalkDir(packages, ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() || (entry.Name() != "package.json" && !strings.HasSuffix(name, ".css")) {
+			return err
+		}
+		content, err := fs.ReadFile(packages, name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(temp, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(target, content, 0o644)
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(temp, dir); err != nil {
+		// Another udone may have made it first.
+		if _, missing := os.Stat(dir); missing != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Compile returns the CSS that Tailwind makes of the style sheet, a file of
+// the app, with the classes its source files use.
+func (c *Compiler) Compile(ctx context.Context, file string, minify bool) ([]byte, error) {
+	args := []string{"--input", file}
+	if minify {
+		args = append(args, "--minify")
+	}
+	cmd := exec.CommandContext(ctx, c.executable, args...)
+	cmd.Dir = c.appDir // where it looks for the classes in use
+	cmd.Env = append(os.Environ(), "NODE_PATH="+c.modules)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("tailwindcss %s: %w\n%s", file, err, bytes.TrimSpace(stderr.Bytes()))
+	}
+	return stdout.Bytes(), nil
+}
