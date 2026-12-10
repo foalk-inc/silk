@@ -59,6 +59,7 @@ import (
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/scaffold"
+	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/tidy"
 	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
@@ -343,6 +344,34 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
+	releases := tailwind.Releases
+	if frozen {
+		releases = "" // only tidy pins an executable
+	}
+	pin, err := tailwindPin(ctx, releases, declared, packages, appDir)
+	if err != nil {
+		return err
+	}
+	// Left nil, not a nil pointer, without the plugin.
+	var styles interface {
+		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
+	}
+	if pin != nil && frozen {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		opened, err := tailwind.Open(ctx, tailwind.Options{
+			Pin: pin, Releases: tailwind.Releases, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir, LockID: lockID,
+			Downloading: func(version string) {
+				fmt.Fprintf(os.Stderr, "downloading Tailwind %s (about 100 MB, once)\n", version)
+			},
+		})
+		if err != nil {
+			return err
+		}
+		styles = opened
+	}
 
 	switch cfg.command {
 	case "build":
@@ -354,7 +383,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		if err := build.Build(ctx, production, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
+		if err := build.Build(ctx, production, styles, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
 			return err
 		}
 		record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
@@ -371,7 +400,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		return dev.Serve(ctx, ln, dev.Options{
-			Compiler: development, Production: production, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
+			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 		})
 	}
@@ -385,7 +414,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	made.Lock = lockID
+	made.Lock, made.Tailwind = lockID, pin
 	// Written only after every package passed its integrity check.
 	if cfg.command == "tidy" {
 		if err := replace(manifestPath, content); err != nil {
@@ -424,6 +453,20 @@ func jsxImportSource(c compiler) string {
 		return j.ImportSource
 	}
 	return "@solidjs/web" // the Solid compiler
+}
+
+// tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
+// nil without the plugin. The one js.importmap.json records is kept as long as
+// js.lock has its version.
+func tailwindPin(ctx context.Context, releases string, declared npm.Manifest, packages []npm.Package, appDir string) (*tailwind.Pin, error) {
+	if !slices.Contains(declared.Udone.Plugins, tailwind.Plugin) {
+		return nil, nil
+	}
+	record, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	return tailwind.PinFor(ctx, releases, packages, record.Tailwind)
 }
 
 // warn tells the user what in the app makes its page slow.

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
 - Types in your editor: `tidy` and `new` link the app's `node_modules` to the packages in the cache and write its `tsconfig.json`. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
+- `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 
 ### Changed
 
