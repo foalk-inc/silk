@@ -299,7 +299,6 @@ code {
 /* The product's name, so that it stands out in dimmed text. */
 .name {
   color: var(--text);
-  font-weight: 700;
 }
 
 .hero-lead {

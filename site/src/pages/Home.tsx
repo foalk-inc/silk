@@ -110,8 +110,9 @@ export default function Home() {
             <span class="accent-text">Just add code.</span>
           </h1>
           <p class="hero-lead">
-            No Node.js. <strong class="name">udone</strong> builds React, Preact and Solid apps with native ES modules and import
-            maps: no node_modules, no install scripts, and the browser does the rest.
+            No Node.js. <strong class="name">udone</strong> builds React, Preact and Solid
+            apps with native ES modules and import maps: no node_modules, no install scripts, and the
+            browser does the rest.
           </p>
           <div class="hero-actions">
             <ButtonLink variant="primary" href={docs}>
@@ -158,8 +159,9 @@ export default function Home() {
         <p class="kicker">Live</p>
         <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
         <p class="section-lead">
-          The same task app, built by <strong class="name">udone</strong> with React, Solid and Preact. Each one below is the real
-          thing, loaded from this site and the CDN as you watch. Add a task.
+          The same task app, built by <strong class="name">udone</strong> with React, Solid and
+          Preact. Each one below is the real thing, loaded from this site and the CDN as you watch.
+          Add a task.
         </p>
         <DemoFrame />
       </section>
@@ -169,8 +171,8 @@ export default function Home() {
         <h2 id="bench-title" class="section-title">A new worktree, ready before you look</h2>
         <p class="section-lead">
           What it takes from <code>git worktree add</code> to the app's first page in a browser: the
-          checkout, the install, the dev server and the page. The same React app, in <strong class="name">udone</strong> and in
-          Vite 8 with each package manager.
+          checkout, the install, the dev server and the page. The same React app, in{" "}
+          <strong class="name">udone</strong> and in Vite 8 with each package manager.
         </p>
         <Benchmarks />
       </section>
@@ -224,8 +226,9 @@ export default function Home() {
         <p class="kicker">Safe by default</p>
         <h2 id="safe-title" class="section-title">Nothing runs that you did not write</h2>
         <p class="section-lead">
-          npm packages can run code the moment you install them. With <strong class="name">udone</strong> they never get the
-          chance: package code only ever runs in the browser, after the browser has checked it.
+          npm packages can run code the moment you install them. With{" "}
+          <strong class="name">udone</strong> they never get the chance: package code only ever runs in
+          the browser, after the browser has checked it.
         </p>
         <FeatureGrid items={safety} columns={3} />
       </section>
