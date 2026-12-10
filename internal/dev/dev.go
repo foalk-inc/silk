@@ -61,9 +61,9 @@ type styleCompiler interface {
 type server struct {
 	c       compiler
 	styles  styleCompiler
-	appDir  string
+	dir     string         // the app on disk
+	app     fs.FS          // the same app
 	compat  compat.Imports // the imports the app's plugins allow
-	app     fs.FS
 	imports *mapping
 	clients *hub
 	refresh bool // the react-refresh plugin is on
@@ -99,8 +99,8 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
-		c: o.Compiler, styles: o.Styles, app: appRoot.FS(), imports: imports,
-		appDir: o.AppDir, compat: compat.Of(o.Declared.Udone.Plugins),
+		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
+		compat:  compat.Of(o.Declared.Udone.Plugins),
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
@@ -269,7 +269,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		code, err = s.c.Compile(r.Context(), path.Base(name), source)
 	}
 	if err == nil {
-		code, err = s.compat.Rewrite(s.appDir, name, code, false)
+		code, err = s.compat.Rewrite(s.dir, name, code, false)
 	}
 	if err != nil {
 		s.log.Error("module", "file", name, "err", err)

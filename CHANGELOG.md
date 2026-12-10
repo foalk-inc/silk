@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 An import of a style sheet or of JSON that a browser cannot load is now an error, where it used to build into a blank page.
 
+### Changed
+
+- `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
+
 ## [v0.3.0] - 2026-12-10
 
 ### Added

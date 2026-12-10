@@ -40,7 +40,7 @@ func TestServer_Source_Compat(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			s := &server{appDir: app, app: os.DirFS(app), compat: tt.compat, log: slog.New(slog.DiscardHandler)}
+			s := &server{dir: app, app: os.DirFS(app), compat: tt.compat, log: slog.New(slog.DiscardHandler)}
 			r := httptest.NewRequest(http.MethodGet, tt.path, nil)
 			w := httptest.NewRecorder()
 
