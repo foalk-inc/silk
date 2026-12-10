@@ -1,5 +1,6 @@
-// Copied from the Bench workflow's run of bench/worktree and bench/pageload;
-// docs.udone.dev/benchmarks has every number and how it is measured.
+// Copied from the Bench workflow's run of bench/worktree, bench/pageload,
+// bench/build and bench/footprint; docs.udone.dev/benchmarks has every number
+// and how it is measured.
 export interface Row {
   readonly tool: string;
   readonly warmMs: number;
@@ -15,56 +16,71 @@ export interface Bench {
   readonly worktrees: number;
   readonly rows: readonly Row[];
   readonly preload: { readonly rttMs: number; readonly plainMs: number; readonly preloadMs: number; readonly change: number };
-  readonly build: { readonly udoneMs: number; readonly viteMs: number; readonly rttMs: number; readonly udoneLoadMs: number; readonly viteLoadMs: number };
+  readonly build: {
+    readonly udoneMs: number;
+    readonly viteMs: number;
+    readonly rttMs: number;
+    readonly udoneLoadMs: number;
+    readonly viteLoadMs: number;
+    readonly udoneRepeatMs: number;
+    readonly viteRepeatMs: number;
+  };
+  readonly footprint: {
+    readonly udoneToolBytes: number;
+    readonly udoneInstallBytes: number;
+    readonly viteToolBytes: number;
+    readonly viteInstallBytes: number;
+  };
 }
 
 export const bench: Bench = {
   "date": "2026-12-10",
-  "commit": "8197852",
+  "commit": "7fd478b",
   "machine": "linux/amd64, 4 cpus",
   "worktrees": 10,
   "rows": [
     {
       "tool": "udone",
-      "warmMs": 182,
-      "coldMs": 1708,
-      "bytes": 10039,
-      "atOnceMs": 911
+      "warmMs": 217,
+      "coldMs": 1841,
+      "bytes": 11281,
+      "atOnceMs": 1156
     },
     {
       "tool": "Vite, npm",
-      "warmMs": 930,
-      "coldMs": 1192,
-      "bytes": 83122031,
-      "atOnceMs": 4852
+      "warmMs": 1059,
+      "coldMs": 1364,
+      "bytes": 83122029,
+      "atOnceMs": 5316
     },
     {
       "tool": "Vite, pnpm",
-      "warmMs": 667,
-      "coldMs": 1245,
-      "bytes": 2837569,
-      "atOnceMs": 3453
+      "warmMs": 765,
+      "coldMs": 1358,
+      "bytes": 2837518,
+      "atOnceMs": 4231
     },
     {
       "tool": "Vite, Bun",
-      "warmMs": 388,
-      "coldMs": 534,
-      "bytes": 2805054,
-      "atOnceMs": 1928
+      "warmMs": 417,
+      "coldMs": 617,
+      "bytes": 2805052,
+      "atOnceMs": 2419
     },
     {
       "tool": "Vite, Deno",
-      "warmMs": 386,
-      "coldMs": 649,
-      "bytes": 2808589,
-      "atOnceMs": 1995
+      "warmMs": 448,
+      "coldMs": 723,
+      "bytes": 2808587,
+      "atOnceMs": 2575
     }
   ],
   "preload": {
     "rttMs": 100,
-    "plainMs": 1250,
-    "preloadMs": 815,
-    "change": -34.8
+    "plainMs": 1118,
+    "preloadMs": 605,
+    "change": -45.9
   },
-  "build": {"udoneMs": 69, "viteMs": 202, "rttMs": 50, "udoneLoadMs": 304, "viteLoadMs": 210}
+  "build": {"udoneMs": 79, "viteMs": 213, "rttMs": 50, "udoneLoadMs": 303, "viteLoadMs": 206, "udoneRepeatMs": 192, "viteRepeatMs": 181},
+  "footprint": {"udoneToolBytes": 25771190, "udoneInstallBytes": 8387804, "viteToolBytes": 120177224, "viteInstallBytes": 80300726}
 };

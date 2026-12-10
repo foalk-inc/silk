@@ -5,6 +5,12 @@ import { hmr } from "./hmr.data.ts";
 const reproduce = `go build -o udone ./cmd/udone
 go run ./bench/hmr -udone ./udone -wasm udone-solid.wasm -json report.json`;
 
+function ms(tool: string, edit: string): string {
+  const found = hmr.results.find((r) => r.tool === tool && r.edit === edit);
+  if (!found) throw new Error(`hmr benchmark has no ${tool} ${edit} edit`);
+  return `${found.ms.median.toFixed(0)} ms`;
+}
+
 export default function Hmr() {
   return (
     <>
@@ -42,13 +48,18 @@ export default function Hmr() {
           </For>
         </tbody>
       </table>
+      <p data-since="0.4.0">
+        Both keep the counter's state now: the React example turns on the{" "}
+        <a href="/plugins">react-refresh plugin</a>, so a component edit no longer reloads the page.
+      </p>
       <p>
-        Vite is faster here, and keeps React's state with Fast Refresh. udone reloads the page on
-        a React edit, and notices edits by checking the files every 100 ms, which alone adds about
-        50 ms. Both are being fixed:{" "}
-        <a href="https://github.com/foalk-inc/udone/issues/76">#76</a> and{" "}
-        <a href="https://github.com/foalk-inc/udone/issues/77">#77</a>. Solid edits in udone keep
-        their state already; this benchmark does not measure them yet.
+        Vite is still several times faster: {ms("vite", "component")} for a component edit and{" "}
+        {ms("vite", "css")} for a stylesheet, against udone's {ms("udone", "component")} and{" "}
+        {ms("udone", "css")}. udone notices edits by checking the files every 100 ms, which alone
+        adds about 50 ms; that is <a href="https://github.com/foalk-inc/udone/issues/76">#76</a>,
+        and the change open for it in{" "}
+        <a href="https://github.com/foalk-inc/udone/pull/95">#95</a> is not in these numbers. Solid
+        edits in udone keep their state too; this benchmark does not measure them yet.
       </p>
 
       <h3>Run it yourself</h3>

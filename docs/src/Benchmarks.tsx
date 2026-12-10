@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
 import Build from "./Build.tsx";
+import Footprint from "./Footprint.tsx";
 import Hmr from "./Hmr.tsx";
 import Large from "./Large.tsx";
 import Worktrees from "./Worktrees.tsx";
@@ -23,7 +24,8 @@ function percent(n: number): string {
 function network(report: Report): string {
   if (report.rttMs === 0 && report.mbps === 0) return "No emulation (loopback)";
   const bandwidth = report.mbps === 0 ? "unlimited" : `${report.mbps} Mbit/s`;
-  return `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms round trip, ${bandwidth}`;
+  const network = `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms round trip, ${bandwidth}`;
+  return report.repeat ? `${network}, returning visit` : network;
 }
 
 export default function Benchmarks() {
@@ -38,6 +40,9 @@ export default function Benchmarks() {
 
       <h2>A new git worktree</h2>
       <Worktrees />
+
+      <h2>What installing brings, against Vite</h2>
+      <Footprint />
 
       <h2>A production build, against Vite</h2>
       <Build />
@@ -54,7 +59,9 @@ export default function Benchmarks() {
         build of this site with and without the <code>modulepreload</code> links that{" "}
         <code>build</code> writes. Lower is better. Each row is the median of {results[0]?.runs}{" "}
         loads, each in a fresh browser context with caches off; the interval is the 95% range of
-        the change, so a change whose interval includes 0 is not a result.
+        the change, so a change whose interval includes 0 is not a result. The returning visit
+        loads the page again after a first load, with the cache on: the site's own files are
+        checked with the server, and the packages, whose URLs name their versions, are kept.
       </p>
 
       <For each={results}>
@@ -108,7 +115,10 @@ export default function Benchmarks() {
           A lab, not your users: headless {results[0]?.browser} on a Linux runner, packages
           served from the same machine, network speed and delay emulated by the browser.
         </li>
-        <li>The cache is empty on every load. A repeat visit is faster for both.</li>
+        <li>
+          The cache is empty on every load but the returning visit's, which has the cache of
+          exactly one earlier load of the same build.
+        </li>
         <li>One app, this site. Another with a deeper or shallower import graph moves the numbers.</li>
       </ul>
 
