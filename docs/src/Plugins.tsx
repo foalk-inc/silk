@@ -44,6 +44,26 @@ export default function Plugins() {
         plugin when you need them. A library that also uses a CommonJS package needs{" "}
         <code>commonjs</code> beside it.
       </p>
+
+      <h2 data-since="0.3.0">react-refresh</h2>
+      <p data-since="0.3.0">
+        Keeps React state across edits in <code>dev</code>, as React Fast Refresh does. The
+        development build of each module registers its components with the runtime of the{" "}
+        <code>react-refresh</code> package, which <code>tidy</code> adds to{" "}
+        <code>package.json</code>{" "}
+        and the page loads through the import map like any other package. Nothing runs on your
+        machine, and <code>build</code> leaves it out. <code>react</code>{" "}
+        must be declared, and the runtime is CommonJS, so <code>commonjs</code> is needed too.
+      </p>
+      <p data-since="0.3.0">
+        udone finds components without Babel, so it knows less than Babel would. A component is a
+        top-level function, or a <code>const</code> set to a function, <code>memo</code> or{" "}
+        <code>forwardRef</code>, whose name starts with a capital letter. A module is updated in
+        place only if all it exports are components; an edit to any other module reloads the page.
+        When the hooks a module calls change, its components mount again and lose their state,
+        rather than keep state that no longer fits. Every hook call in the module counts, so a hook
+        added to one component resets the others of that module too.
+      </p>
     </>
   );
 }

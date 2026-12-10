@@ -71,8 +71,12 @@ export default function GettingStarted() {
         and a small loader runs React's files in the browser as they are published, checked against
         their hashes; nothing is converted. Or turn on <code>preact-compat</code>{" "}
         instead, and code written for React runs on Preact. See{" "}
-        <a href="/plugins">Plugins</a>. For React and Preact an edit reloads the page: there is no
-        Fast Refresh yet.
+        <a href="/plugins">Plugins</a>. For Preact, and for React by default, an edit reloads the
+        page.
+      </p>
+      <p data-since="0.3.0">
+        Turn on the <code>react-refresh</code>{" "}
+        plugin too, and an edit to a React component keeps the page's state.
       </p>
 
       <h2>What an app looks like</h2>

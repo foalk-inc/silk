@@ -41,8 +41,12 @@ export default function DevServer() {
       <p>
         Solid's refresh transform from the official compiler keeps the state of components you
         did not edit. The component you edited runs again, so its own signals start from their
-        initial values. React and Preact have no refresh transform yet, so an edit to their
-        components reloads the page.
+        initial values. Preact has no refresh transform yet, so an edit to its components reloads
+        the page, as it does for React by default.
+      </p>
+      <p data-since="0.3.0">
+        With the <a href="/plugins">react-refresh plugin</a>, an edit to a React component keeps
+        the state of the components on the page, as React Fast Refresh does with Vite.
       </p>
       <ul>
         <li>A changed module that accepts updates is imported again in place.</li>
@@ -64,8 +68,8 @@ export default function DevServer() {
           <li>
             Files are watched by polling every 100 ms, and only <code>.tsx</code>,{" "}
             <code>.ts</code>, <code>.jsx</code>, <code>.js</code> and <code>.css</code> under{" "}
-            <code>src</code>. Only Solid components are swapped in place; an edit to other
-            modules reloads the page.
+            <code>src</code>. Only components are swapped in place; an edit to other modules
+            reloads the page.
           </li>
           <li>The page does not reconnect after the server stops.</li>
         </ul>

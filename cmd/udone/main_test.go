@@ -41,6 +41,27 @@ func TestCompilerFor(t *testing.T) {
 		"preact-compat with solid": {
 			deps: map[string]string{"preact": "^11", "solid-js": "^2"}, plugins: []string{"preact-compat"}, wantErr: "declares solid-js",
 		},
+		"react-refresh": {
+			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"},
+			want: jsx.Compiler{ImportSource: "react", Refresh: true},
+		},
+		"react-refresh, production": {
+			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"}, production: true,
+			want: jsx.Compiler{ImportSource: "react", Production: true},
+		},
+		"react-refresh before tidy declares react": {
+			plugins: []string{"commonjs", "react-refresh"},
+			want:    jsx.Compiler{ImportSource: "react", Refresh: true},
+		},
+		"react-refresh with preact": {
+			deps: map[string]string{"preact": "^11"}, plugins: []string{"react-refresh"}, wantErr: "declares preact",
+		},
+		"react-refresh with solid": {
+			deps: map[string]string{"solid-js": "^2", "react": "^19"}, plugins: []string{"react-refresh"}, wantErr: "declares solid-js",
+		},
+		"react-refresh with preact-compat": {
+			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat", "react-refresh"}, wantErr: "not Preact",
+		},
 		"preact-compat without preact": {
 			deps: map[string]string{"react": "^19"}, plugins: []string{"preact-compat"}, wantErr: "needs preact",
 		},
