@@ -154,6 +154,41 @@ func TestImports_Rewrite_NoPlugins(t *testing.T) {
 	}
 }
 
+// Without aliases, a bare specifier still names a file of the app through the
+// "exports" of a package.json that names itself.
+func TestImports_Rewrite_SelfReference(t *testing.T) {
+	app := t.TempDir()
+	for name, content := range map[string]string{
+		"package.json":           `{"name": "app", "exports": {"./util": "./src/util.ts"}}`,
+		"src/util.ts":            "",
+		"src/lib/package.json":   `{"name": "lib", "exports": {".": "./index.ts"}}`,
+		"src/lib/index.ts":       "",
+		"src/plain/package.json": `{"name": "plain"}`,
+	} {
+		file := filepath.Join(app, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
+	}
+	tests := map[string]struct {
+		file string
+		code string
+		want string
+	}{
+		"by the app's name":          {file: "src/main.ts", code: `import "app/util";`, want: `import "./util.ts";`},
+		"by a nearer package's name": {file: "src/lib/a.ts", code: `import "lib";`, want: `import "./index.ts";`},
+		"a package":                  {file: "src/main.ts", code: `import "react";`, want: `import "react";`},
+		"under one without exports":  {file: "src/plain/a.ts", code: `import "app/util";`, want: `import "app/util";`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := Imports{TS: true}.Rewrite(app, tt.file, tt.code, false)
+
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.want)
+		})
+	}
+}
+
 func TestImports_Rewrite_OutsideSrc(t *testing.T) {
 	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../package.json";`, false)
 
