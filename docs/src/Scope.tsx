@@ -55,6 +55,21 @@ const handled: readonly Handled[] = [
     body: "Components keep their state across edits in dev; react-refresh's runtime loads in the page like any package.",
     since: "0.4.0",
   },
+  {
+    name: "Tailwind CSS (tailwind plugin)",
+    body: "Tailwind's own executable compiles your style sheets, checked against a recorded hash.",
+    since: "0.4.0",
+  },
+  {
+    name: "Imports as TypeScript resolves them (ts-compat plugin)",
+    body: "Without extensions, and through tsconfig.json paths. Only your app's imports are rewritten.",
+    since: "0.4.0",
+  },
+  {
+    name: "Imports of style sheets (css-compat plugin)",
+    body: 'import "./index.css" adds the sheet to the page.',
+    since: "0.4.0",
+  },
 ];
 
 interface NotHandled {
