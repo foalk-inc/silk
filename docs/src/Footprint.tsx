@@ -28,7 +28,7 @@ export default function Footprint() {
         <thead>
           <tr>
             <th scope="col">Tool</th>
-            <th scope="col">The tool</th>
+            <th scope="col">Tool size</th>
             <th scope="col">Packages</th>
             <th scope="col">Files installed</th>
             <th scope="col">Size installed</th>
@@ -56,10 +56,9 @@ export default function Footprint() {
         Packages are counted from the lockfile, <code>js.lock</code> or{" "}
         <code>package-lock.json</code>, and files and bytes from the folder the install wrote:
         udone's package tree in its cache, or <code>node_modules</code>. npm runs with{" "}
-        <code>--ignore-scripts</code>, as in the other benchmarks, so an install script is named
-        when the lockfile marks one, not run, and whether or not this platform installs the package:
-        fsevents is for macOS. The tool column leaves out what Vite's row also needs from Node,
-        such as npm itself.
+        <code>--ignore-scripts</code>, as in the other benchmarks: an install script is listed when
+        the lockfile marks one, not run, even for a package this platform skips, such as fsevents,
+        which is for macOS. Vite's tool size leaves out what else Node brings, such as npm.
       </p>
 
       <h3>Run it yourself</h3>

@@ -78,9 +78,9 @@ export default function Large() {
         </tbody>
       </table>
       <p>
-        At this size udone is slower to build and its output loads several times slower than Vite's
-        bundle: over a thousand modules, each its own request. A returning visit helps little, as
-        each of those files is still checked with the server. This is udone's weakest result, and
+        At this size udone is slower to build and its output loads several times slower than Vite's:
+        over a thousand modules, each its own request. A returning visit helps little, as each of
+        those files is still checked with the server. This is udone's weakest result, and
         it is being worked on in <a href="https://github.com/foalk-inc/udone/issues/83">#83</a>.
       </p>
       <LoadTable report={buildLarge} />

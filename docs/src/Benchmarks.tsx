@@ -115,10 +115,7 @@ export default function Benchmarks() {
           A lab, not your users: headless {results[0]?.browser} on a Linux runner, packages
           served from the same machine, network speed and delay emulated by the browser.
         </li>
-        <li>
-          The cache is empty on every load but the returning visit's, which has the cache of
-          exactly one earlier load of the same build.
-        </li>
+        <li>The cache is empty on every load but the returning visit's.</li>
         <li>One app, this site. Another with a deeper or shallower import graph moves the numbers.</li>
       </ul>
 

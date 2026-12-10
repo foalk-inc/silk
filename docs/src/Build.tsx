@@ -140,9 +140,9 @@ export function LoadTable(props: { readonly report: BuildReport }) {
         contexts with caches off, the two tools alternating.
         <Show when={props.report.pageLoads.some((p) => p.repeat)}>
           {" "}The returning visit loads the page again in a context that has loaded it once, with
-          the cache on, as a static host's defaults and a CDN serve it: the app's own files, Vite's
-          bundle among them, are checked with the server on every load, and the packages, whose
-          URLs name their versions, are kept.
+          the cache on and the headers of a static host and a CDN: every file Vite wrote, and
+          udone's, is checked with the server, and udone's packages, whose URLs name their
+          versions, are kept.
         </Show>
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
