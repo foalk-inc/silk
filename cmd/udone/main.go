@@ -194,8 +194,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		}
 		return config{command: "upgrade"}, nil
 	}
-	if cfg.command == "update" { // a command until 0.2
-		return config{}, errors.New("udone update is now: udone tidy -u")
+	if cfg.command == "update" { // either may be meant
+		return config{}, errors.New("udone: there is no update command. Did you mean:\n  udone upgrade   to upgrade udone itself\n  udone tidy -u   to update your app's packages")
 	}
 	if !slices.Contains(commands, cfg.command) {
 		return config{}, fmt.Errorf("udone: unknown command %q\n\n%s", cfg.command, strings.TrimRight(usage, "\n"))

@@ -123,9 +123,10 @@ func TestParse_TidyUpdate(t *testing.T) {
 	assert.True(t, cfg.update)
 }
 
-// The command tidy -u replaced says so.
+// update may mean udone or the app's packages: it points at both.
 func TestParse_Update(t *testing.T) {
 	_, err := parse([]string{"update"}, io.Discard)
 
+	assert.ErrorContains(t, err, "udone upgrade")
 	assert.ErrorContains(t, err, "udone tidy -u")
 }
