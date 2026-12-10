@@ -1,10 +1,10 @@
 // Package compat lets the app's own modules write imports that a browser does
 // not take, each kind turned on by a plugin of its own:
 //
-//   - ts-compat: as TypeScript resolves them with moduleResolution
+//   - ts-resolve: as TypeScript resolves them with moduleResolution
 //     "bundler", without the extension, naming a folder for its index file, or
 //     through the paths of tsconfig.json.
-//   - css-compat: a style sheet, as bundlers allow, which adds it to the
+//   - css-import: a style sheet, as bundlers allow, which adds it to the
 //     page.
 //
 // Each import is rewritten to the file it means. Only the app's modules are
@@ -25,8 +25,8 @@ import (
 
 // The names package.json enables the plugins by.
 const (
-	TSPlugin  = "ts-compat"
-	CSSPlugin = "css-compat"
+	TSPlugin  = "ts-resolve"
+	CSSPlugin = "css-import"
 )
 
 // Imports says which kinds of import an app's plugins allow.
