@@ -368,6 +368,65 @@ code {
   background: var(--code-tint-strong);
 }
 
+/* ---------- Agent prompt ---------- */
+.agent {
+  max-width: 34rem;
+  margin-top: 2rem;
+}
+
+.agent-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+.agent-box {
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  box-shadow: var(--shadow);
+}
+
+.agent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.6rem 0.6rem 1.25rem;
+  border-bottom: 1px solid var(--code-line);
+  color: var(--code-dim);
+  font-size: 0.85rem;
+}
+
+.agent-bar p {
+  margin: 0;
+}
+
+.agent-copy {
+  flex-shrink: 0;
+  padding: 0.4rem 1rem;
+  border: 1px solid var(--dashi);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--code-text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-copy:hover {
+  background: var(--code-tint-strong);
+}
+
+.agent-prompt {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  color: var(--code-text);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+}
+
 /* ---------- Frameworks ---------- */
 .frameworks {
   max-width: var(--content);

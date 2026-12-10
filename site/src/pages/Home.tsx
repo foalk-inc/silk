@@ -2,6 +2,7 @@ import { For } from "solid-js";
 import ButtonLink from "../components/ButtonLink.tsx";
 import FeatureGrid from "../components/FeatureGrid.tsx";
 import type { Feature } from "../components/FeatureGrid.tsx";
+import AgentPrompt from "../features/hero/AgentPrompt.tsx";
 import Install from "../features/hero/Install.tsx";
 import Terminal from "../features/hero/Terminal.tsx";
 import type { Line } from "../features/hero/Terminal.tsx";
@@ -104,7 +105,7 @@ export default function Home() {
           <h1 class="hero-title">
             No Node.js.
             <br />
-            <span class="accent-text">Just Web.</span>
+            <span class="accent-text">Just a browser.</span>
           </h1>
           <p class="hero-lead">
             udone builds React, Preact and Solid apps with native ES modules and import maps. No
@@ -120,6 +121,7 @@ export default function Home() {
             </ButtonLink>
           </div>
           <Install />
+          <AgentPrompt />
         </div>
         <Terminal title="~/projects" lines={session} />
       </section>
