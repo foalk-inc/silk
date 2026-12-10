@@ -105,7 +105,9 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
-			content = []byte(relativeImports(code))
+			if content, err = relativeImports(code); err != nil {
+				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
 			target = strings.TrimSuffix(target, filepath.Ext(rel)) + ".js"
 		}
 		if prior, ok := written[target]; ok {
@@ -131,11 +133,11 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*impor
 	if made.Lock != lockID {
 		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
 	}
-	entry, err := importmap.Entry(appDir)
+	entries, err := importmap.Entries(appDir)
 	if err != nil {
 		return nil, err
 	}
-	wanted, err := importmap.AppImports(ctx, c, appDir, []string{entry})
+	wanted, err := importmap.AppImports(ctx, c, appDir, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -204,18 +206,24 @@ func builtPage(page, mapJSON string) string {
 // compiler prints, always in double quotes.
 var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
 
-// relativeImports points relative imports at the built files: dev serves
-// "./Counter" as Counter.tsx or Counter.ts, a static host only has Counter.js.
-func relativeImports(code string) string {
-	return relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
+// relativeImports points relative imports at the built files: an import of
+// Counter.tsx must load Counter.js. An import without an extension is an
+// error, as it is in dev.
+func relativeImports(code string) ([]byte, error) {
+	var missing string
+	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
 		m := relativeSpecifier.FindStringSubmatch(found)
 		specifier := m[2]
 		switch ext := path.Ext(specifier); {
 		case ext == "":
-			specifier += ".js"
+			missing = specifier
 		case importmap.Compiled(ext):
 			specifier = strings.TrimSuffix(specifier, ext) + ".js"
 		}
 		return m[1] + `"` + specifier + `"`
 	})
+	if missing != "" {
+		return nil, fmt.Errorf("imports %q without its file name; write the extension too", missing)
+	}
+	return []byte(built), nil
 }

@@ -17,6 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// mainPage loads src/main.tsx, the entry the walks start from.
+const mainPage = `<script type="module" src="/src/main.tsx"></script>`
+
 func TestRecord_BrowserMap(t *testing.T) {
 	made := importmap.Map{
 		Imports: map[string]string{
@@ -70,7 +73,7 @@ func TestMake_UnloadableRelativeImport(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { x } from "bare"; console.log(x);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { x } from "bare"; console.log(x);`})
 
 	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
 
@@ -94,7 +97,8 @@ func TestMake_Entry(t *testing.T) {
 	}
 	for file, source := range tests {
 		t.Run(file, func(t *testing.T) {
-			app := apptest.App(t, map[string]string{file: source})
+			page := `<script type="module" src="/` + file + `"></script>`
+			app := apptest.App(t, map[string]string{"index.html": page, file: source})
 
 			made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet})
 
@@ -116,7 +120,7 @@ func TestMake_Unresolved(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
 	// The root of kit is not exported. esbuild only warns about an import()
 	// that handles its own failure, but the browser would fail all the same.
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import("kit").then(console.log, console.error);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import("kit").then(console.log, console.error);`})
 
 	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
 
@@ -133,7 +137,7 @@ func TestMake_OptionalImportInPackage(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { load } from "lib"; load();`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { load } from "lib"; load();`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
 
@@ -157,7 +161,7 @@ func TestMake_CommonJS(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { hello } from "greet"; console.log(hello);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { hello } from "greet"; console.log(hello);`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages)
 
@@ -179,7 +183,7 @@ func TestMake_Production(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `import { mode } from "dual"; console.log(mode);`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { mode } from "dual"; console.log(mode);`})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{p})
 
@@ -207,7 +211,7 @@ func TestMake_CompilesForEachBuild(t *testing.T) {
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{p}))
-	app := apptest.App(t, map[string]string{"src/main.tsx": `export {};`})
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `export {};`})
 	development := fakeCompiler{code: `import "tool/dev-runtime";`}
 	production := fakeCompiler{code: `import "tool/runtime";`}
 

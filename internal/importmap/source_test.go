@@ -1,8 +1,6 @@
 package importmap_test
 
 import (
-	"io/fs"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,66 +10,46 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestEntry(t *testing.T) {
+func TestEntries(t *testing.T) {
 	tests := map[string]struct {
-		files   map[string]string
-		want    string
+		page    string
+		want    []string
 		wantErr string
 	}{
-		"tsx":     {files: map[string]string{"src/main.tsx": ""}, want: "main.tsx"},
-		"ts":      {files: map[string]string{"src/main.ts": ""}, want: "main.ts"},
-		"jsx":     {files: map[string]string{"src/main.jsx": ""}, want: "main.jsx"},
-		"js":      {files: map[string]string{"src/main.js": ""}, want: "main.js"},
-		"none":    {files: map[string]string{"src/app.tsx": ""}, wantErr: "is missing"},
-		"two":     {files: map[string]string{"src/main.ts": "", "src/main.js": ""}, wantErr: "more than one entry: main.ts, main.js"},
-		"not src": {files: map[string]string{"main.tsx": ""}, wantErr: "is missing"},
+		"tsx":     {page: `<script type="module" src="/src/main.tsx"></script>`, want: []string{"src/main.tsx"}},
+		"ts":      {page: `<script type="module" src="/src/main.ts"></script>`, want: []string{"src/main.ts"}},
+		"js":      {page: `<script src="/lib/a.js"></script><script type="module" src="/src/main.js"></script>`, want: []string{"src/main.js"}},
+		"attrs":   {page: `<script defer src="/src/a.jsx" type="module">`, want: []string{"src/a.jsx"}},
+		"several": {page: `<script type="module" src="/src/a.ts"></script><script type="module" src="/src/b.ts"></script>`, want: []string{"src/a.ts", "src/b.ts"}},
+		"inline":  {page: `<script type="module">import "/src/a.ts"</script>`, wantErr: "no <script"},
+		"none":    {page: `<p>hi</p>`, wantErr: "no <script"},
+		"outside": {page: `<script type="module" src="/../x.ts"></script>`, wantErr: "not a file of the app"},
+		"no file": {page: `<script type="module" src="/src"></script>`, wantErr: "not a file of the app"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			app := apptest.App(t, tt.files)
+			app := apptest.App(t, map[string]string{"index.html": tt.page})
 
-			got, err := importmap.Entry(app)
+			got, err := importmap.Entries(app)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, filepath.Join(app, "src", tt.want), got)
+			var want []string
+			for _, w := range tt.want {
+				want = append(want, filepath.Join(app, filepath.FromSlash(w)))
+			}
+			assert.Equal(t, want, got)
 		})
 	}
 }
 
-func TestExtensionless(t *testing.T) {
-	app := os.DirFS(apptest.App(t, map[string]string{
-		"src/a.tsx": "", "src/b.ts": "", "src/c.jsx": "", "src/d.js": "",
-		"src/e.ts": "", "src/e.tsx": "", "src/f/index.ts": "",
-	}))
-	tests := map[string]struct {
-		name    string
-		want    string
-		wantErr string
-	}{
-		"tsx":       {name: "src/a", want: "src/a.tsx"},
-		"ts":        {name: "src/b", want: "src/b.ts"},
-		"jsx":       {name: "src/c", want: "src/c.jsx"},
-		"js":        {name: "src/d", wantErr: fs.ErrNotExist.Error()}, // a plain .js needs its extension
-		"ambiguous": {name: "src/e", wantErr: "src/e is ambiguous: src/e.tsx, src/e.ts"},
-		"directory": {name: "src/f", wantErr: fs.ErrNotExist.Error()},
-		"missing":   {name: "src/g", wantErr: fs.ErrNotExist.Error()},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			got, err := importmap.Extensionless(app, tt.name)
+func TestEntries_NoPage(t *testing.T) {
+	_, err := importmap.Entries(t.TempDir())
 
-			if tt.wantErr != "" {
-				assert.ErrorContains(t, err, tt.wantErr)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
-		})
-	}
+	assert.Error(t, err)
 }
 
 func TestCompiled(t *testing.T) {

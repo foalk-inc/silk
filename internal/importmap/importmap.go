@@ -95,7 +95,7 @@ func (r *Map) BrowserMap(prefix, converted string) ([]byte, error) {
 }
 
 // Make lets esbuild do the `exports` resolution: it walks the app from
-// the entry once for the development files and once for the production
+// the entries once for the development files and once for the production
 // files, writes nothing, and reports which files were reached. Every package
 // file gets a hash, taken from the unpacked tree in pkgDir. The result's Lock
 // is left for the caller to set.
@@ -120,12 +120,12 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 // browser never loads them: the specifiers that reach them are listed in
 // CommonJS instead.
 func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, conditions []string) (*Map, error) {
-	entry, err := Entry(appDir)
+	entries, err := Entries(appDir)
 	if err != nil {
 		return nil, err
 	}
 	result := api.Build(api.BuildOptions{
-		EntryPoints:   []string{entry},
+		EntryPoints:   entries,
 		AbsWorkingDir: pkgDir,
 		NodePaths:     []string{pkgDir},
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",

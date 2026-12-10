@@ -53,7 +53,7 @@ func TestBuild(t *testing.T) {
 		"js.lock":               testLock,
 		".gitignore":            "dist",
 		"favicon.svg":           "<svg/>",
-		"src/main.tsx":          `import { hello } from "greet"; import Counter from "./parts/Counter"; console.log(hello, Counter);`,
+		"src/main.tsx":          `import { hello } from "greet"; import Counter from "./parts/Counter.tsx"; console.log(hello, Counter);`,
 		"src/parts/Counter.tsx": `export default function Counter() { return <p>1</p>; }`,
 		"src/style.css":         `p { color: red; }`,
 		"vendor/vendor.css":     `a { color: blue; }`,
@@ -99,7 +99,7 @@ func TestBuild_Languages(t *testing.T) {
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":   `<!-- importmap --><script type="module" src="/src/main.ts"></script>`,
-		"src/main.ts":  `import { hello } from "greet"; import { double } from "./util"; import Card from "./Card.jsx"; import "./plain.js"; const n: number = double(2); console.log(hello, Card, n);`,
+		"src/main.ts":  `import { hello } from "greet"; import { double } from "./util.ts"; import Card from "./Card.jsx"; import "./plain.js"; const n: number = double(2); console.log(hello, Card, n);`,
 		"src/util.ts":  `export const double = (n: number): number => n * 2;`,
 		"src/Card.jsx": `export default function Card() { return <p>card</p>; }`,
 		"src/plain.js": `console.log("plain");`,
@@ -130,7 +130,7 @@ func TestBuild_SameOutput(t *testing.T) {
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":   testPage,
-		"src/main.tsx": `import "./a"; import "greet";`,
+		"src/main.tsx": `import "./a.ts"; import "./a.jsx"; import "greet";`,
 		"src/a.ts":     `export const a = 1;`,
 		"src/a.jsx":    `export const a = 2;`,
 	})
@@ -261,24 +261,33 @@ func TestClearOut(t *testing.T) {
 
 func TestRelativeImports(t *testing.T) {
 	tests := map[string]struct {
-		code string
-		want string
+		code    string
+		want    string
+		wantErr string
 	}{
-		"extensionless":  {code: `import A from "./A";`, want: `import A from "./A.js";`},
-		"parent":         {code: `export { b } from "../b";`, want: `export { b } from "../b.js";`},
+		"parent":         {code: `export { b } from "../b.tsx";`, want: `export { b } from "../b.js";`},
 		"tsx":            {code: `import "./c.tsx";`, want: `import "./c.js";`},
 		"ts":             {code: `import "./c.ts";`, want: `import "./c.js";`},
 		"jsx":            {code: `import "./c.jsx";`, want: `import "./c.js";`},
 		"js":             {code: `import "./c.js";`, want: `import "./c.js";`},
-		"dynamic":        {code: `import("./d")`, want: `import("./d.js")`},
-		"minified":       {code: `import o from"./A";import"./c.tsx";export{b}from"../b";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
+		"dynamic":        {code: `import("./d.ts")`, want: `import("./d.js")`},
+		"minified":       {code: `import o from"./A.tsx";import"./c.ts";export{b}from"../b.js";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
 		"other file":     {code: `import "./e.css";`, want: `import "./e.css";`},
 		"package":        {code: `import "solid-js/web";`, want: `import "solid-js/web";`},
 		"string literal": {code: `const s = "./f";`, want: `const s = "./f";`},
+		"extensionless":  {code: `import A from "./A";`, wantErr: `imports "./A" without its file name`},
+		"directory":      {code: `import A from "./parts/";`, wantErr: `imports "./parts/" without its file name`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, relativeImports(tt.code))
+			got, err := relativeImports(tt.code)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
 		})
 	}
 }

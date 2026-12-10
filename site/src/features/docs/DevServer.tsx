@@ -1,5 +1,5 @@
-import CodeBlock from "../../components/CodeBlock";
-import StatusNote from "../../components/StatusNote";
+import CodeBlock from "../../components/CodeBlock.tsx";
+import StatusNote from "../../components/StatusNote.tsx";
 
 const urls = `cached:     /@udone/npm/solid-js@2.0.5/dist/solid.dev.js
 not cached: https://cdn.jsdelivr.net/npm/solid-js@2.0.5/dist/solid.dev.js`;
@@ -22,11 +22,10 @@ export default function DevServer() {
         </li>
         <li>
           <code>.tsx</code>, <code>.ts</code> and <code>.jsx</code> modules under <code>src</code>{" "}
-          are compiled on request. An import without an extension, such as{" "}
-          <code>./Counter</code>, loads <code>Counter.tsx</code>, <code>.ts</code> or{" "}
-          <code>.jsx</code>; if more than one exists, the request fails. A plain{" "}
-          <code>.js</code> and the other files under <code>src</code> are served as they are, so
-          importing a <code>.js</code> file needs its extension.
+          are compiled on request. Every import names its file with the extension, such as{" "}
+          <code>./Counter.tsx</code>; one without is an error, in dev and in{" "}
+          <code>build</code>. A plain <code>.js</code> and the other files under{" "}
+          <code>src</code> are served as they are.
         </li>
         <li>Nothing is bundled. The browser loads each module as its own file.</li>
       </ul>

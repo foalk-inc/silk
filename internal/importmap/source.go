@@ -3,16 +3,17 @@ package importmap
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
 
-// compiledExts are the extensions of app files that are compiled, in the
-// order esbuild tries them for an import without one. A plain .js is served
-// and built as it is, so an import of it needs its extension.
+// compiledExts are the extensions of app files that are compiled. A plain .js
+// is served and built as it is. Every import names its file with the
+// extension, so these are never guessed.
 var compiledExts = []string{".tsx", ".ts", ".jsx"}
 
 // compiledFilter matches the files that are compiled, as an esbuild filter.
@@ -22,39 +23,32 @@ var compiledFilter = `\.(` + strings.ReplaceAll(strings.Join(compiledExts, "|"),
 // built as a .js file.
 func Compiled(ext string) bool { return slices.Contains(compiledExts, ext) }
 
-// Entry finds the app's entry module: the one src/main with a script
-// extension.
-func Entry(appDir string) (string, error) {
-	var found []string
-	for _, ext := range append(slices.Clone(compiledExts), ".js") {
-		name := filepath.Join(appDir, "src", "main"+ext)
-		if _, err := os.Stat(name); err == nil {
-			found = append(found, filepath.Base(name))
-		}
-	}
-	switch len(found) {
-	case 0:
-		return "", errors.New("src/main.tsx, main.ts, main.jsx or main.js is missing")
-	case 1:
-		return filepath.Join(appDir, "src", found[0]), nil
-	}
-	return "", fmt.Errorf("src has more than one entry: %s", strings.Join(found, ", "))
-}
+var (
+	scriptTag = regexp.MustCompile(`<script\b[^>]*>`)
+	moduleTag = regexp.MustCompile(`\btype="module"`)
+	srcAttr   = regexp.MustCompile(`\bsrc="/([^"/][^"]*)"`)
+)
 
-// Extensionless names the compiled file an import without an extension means,
-// as the browser asks for it. The file must be unique.
-func Extensionless(app fs.FS, name string) (string, error) {
-	var found []string
-	for _, ext := range compiledExts {
-		if info, err := fs.Stat(app, name+ext); err == nil && !info.IsDir() {
-			found = append(found, name+ext)
+// Entries lists the modules index.html loads itself: the root-relative src of
+// its module scripts. The app's imports are followed from them.
+func Entries(appDir string) ([]string, error) {
+	page, err := os.ReadFile(filepath.Join(appDir, "index.html"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	for _, tag := range scriptTag.FindAllString(string(page), -1) {
+		src := srcAttr.FindStringSubmatch(tag)
+		if src == nil || !moduleTag.MatchString(tag) {
+			continue
 		}
+		if !filepath.IsLocal(src[1]) || path.Ext(src[1]) == "" {
+			return nil, fmt.Errorf("index.html loads %q, which is not a file of the app", "/"+src[1])
+		}
+		entries = append(entries, filepath.Join(appDir, filepath.FromSlash(src[1])))
 	}
-	switch len(found) {
-	case 0:
-		return "", fs.ErrNotExist
-	case 1:
-		return found[0], nil
+	if len(entries) == 0 {
+		return nil, errors.New(`index.html has no <script type="module" src="/...">`)
 	}
-	return "", fmt.Errorf("%s is ambiguous: %s", name, strings.Join(found, ", "))
+	return entries, nil
 }

@@ -171,14 +171,8 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		var err error
-		if name, err = importmap.Extensionless(s.app, name); errors.Is(err, fs.ErrNotExist) {
-			http.NotFound(w, r)
-			return
-		} else if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
+		return
 	}
 	if !importmap.Compiled(path.Ext(name)) {
 		http.ServeFileFS(w, r, s.app, name)

@@ -1,11 +1,11 @@
 import { createEffect, createMemo, Match, Switch } from "solid-js";
-import SiteHeader from "./components/SiteHeader";
-import SiteFooter from "./components/SiteFooter";
-import Home from "./pages/Home";
-import NotFound from "./pages/NotFound";
-import DocsLayout from "./features/docs/DocsLayout";
-import { docsPage } from "./features/docs/pages";
-import { createHashPath } from "./router";
+import SiteHeader from "./components/SiteHeader.tsx";
+import SiteFooter from "./components/SiteFooter.tsx";
+import Home from "./pages/Home.tsx";
+import NotFound from "./pages/NotFound.tsx";
+import DocsLayout from "./features/docs/DocsLayout.tsx";
+import { docsPage } from "./features/docs/pages.tsx";
+import { createHashPath } from "./router.tsx";
 
 const mainId = "main";
 
