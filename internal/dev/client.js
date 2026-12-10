@@ -41,8 +41,19 @@ async function apply({ type, id, message }) {
   if (type === "error") return showError(message);
   showError();
   if (type === "css") {
-    for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-      if (new URL(link.href).pathname === id) link.href = `${id}?t=${Date.now()}`;
+    for (const link of document.querySelectorAll('link[rel="stylesheet"]:not([data-udone-old])')) {
+      if (new URL(link.href).pathname !== id) continue;
+      // The old sheet stays until the new one has loaded, so that the page
+      // does not flash unstyled while it is compiled.
+      const next = link.cloneNode();
+      next.href = `${id}?t=${Date.now()}`;
+      next.onload = () => link.remove();
+      next.onerror = () => {
+        next.remove();
+        delete link.dataset.udoneOld;
+      };
+      link.dataset.udoneOld = "";
+      link.after(next);
     }
     return;
   }

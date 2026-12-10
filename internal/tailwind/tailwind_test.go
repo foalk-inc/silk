@@ -1,0 +1,150 @@
+package tailwind
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestUses(t *testing.T) {
+	tests := map[string]struct {
+		css  string
+		want bool
+	}{
+		"the framework":     {css: `@import "tailwindcss";`, want: true},
+		"single quotes":     {css: `@import 'tailwindcss';`, want: true},
+		"a part of it":      {css: `@import "tailwindcss/theme.css" layer(theme);`, want: true},
+		"url()":             {css: `@import url("tailwindcss");`, want: true},
+		"plain CSS":         {css: `body { margin: 0 }`},
+		"another package":   {css: `@import "tailwindcss-animate";`},
+		"only in a comment": {css: `/* @import "tailwindcss"; */`},
+		"after a comment":   {css: "/* theme */\n@import \"tailwindcss\";", want: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, Uses([]byte(tt.css)))
+		})
+	}
+}
+
+func locked(version string) []npm.Package {
+	return []npm.Package{{Name: "tailwindcss", Version: version}}
+}
+
+func TestPinFor(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v4.1.0/sha256sums.txt" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte("aa  ./tailwindcss-linux-x64\nbb  ./tailwindcss-windows-x64.exe\n"))
+	}))
+	t.Cleanup(server.Close)
+
+	pin, err := PinFor(t.Context(), server.URL, locked("4.1.0"), &Pin{Version: "4.0.0"})
+
+	require.NoError(t, err)
+	assert.Equal(t, &Pin{Version: "4.1.0", SHA256: map[string]string{
+		"tailwindcss-linux-x64": "aa", "tailwindcss-windows-x64.exe": "bb",
+	}}, pin)
+}
+
+// The recorded hashes are what is trusted, so the release is not asked again.
+func TestPinFor_Recorded(t *testing.T) {
+	recorded := &Pin{Version: "4.1.0", SHA256: map[string]string{"tailwindcss-linux-x64": "aa"}}
+
+	pin, err := PinFor(t.Context(), "http://unused.invalid", locked("4.1.0"), recorded)
+
+	require.NoError(t, err)
+	assert.Same(t, recorded, pin)
+}
+
+func TestPinFor_Refused(t *testing.T) {
+	tests := map[string]struct {
+		packages []npm.Package
+		want     string
+	}{
+		"not a dependency": {want: `"tailwindcss": "^4"`},
+		"an older major":   {packages: locked("3.4.0"), want: "runs Tailwind 4"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := PinFor(t.Context(), "http://unused.invalid", tt.packages, nil)
+
+			assert.ErrorContains(t, err, tt.want)
+		})
+	}
+}
+
+// release serves content as this system's executable.
+func release(t *testing.T, content string) (url string, pin *Pin) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v4.1.0/"+asset() {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(content))
+	}))
+	t.Cleanup(server.Close)
+	sum := sha256.Sum256([]byte(content))
+	return server.URL, &Pin{Version: "4.1.0", SHA256: map[string]string{asset(): hex.EncodeToString(sum[:])}}
+}
+
+func write(t *testing.T, name, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
+	require.NoError(t, os.WriteFile(name, []byte(content), 0o644))
+}
+
+func TestOpen(t *testing.T) {
+	url, pin := release(t, "the executable")
+	pkgDir, cacheDir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(pkgDir, "@scope", "animate", "package.json"), "{}")
+	write(t, filepath.Join(pkgDir, "@scope", "animate", "dist", "animate.css"), "a {}")
+	write(t, filepath.Join(pkgDir, "@scope", "animate", "plugin.js"), "run()")
+	downloads := 0
+	o := Options{Pin: pin, Releases: url, CacheDir: cacheDir, PkgDir: pkgDir, LockID: "lock", Downloading: func(string) { downloads++ }}
+
+	c, err := Open(t.Context(), o)
+	require.NoError(t, err)
+	_, err = Open(t.Context(), o)
+	require.NoError(t, err)
+
+	got, err := os.ReadFile(c.executable)
+	require.NoError(t, err)
+	assert.Equal(t, "the executable", string(got))
+	assert.Equal(t, 1, downloads, "the second time it is in the cache")
+	assert.FileExists(t, filepath.Join(c.modules, "@scope", "animate", "package.json"))
+	assert.FileExists(t, filepath.Join(c.modules, "@scope", "animate", "dist", "animate.css"))
+	assert.NoFileExists(t, filepath.Join(c.modules, "@scope", "animate", "plugin.js"), "no package code can be run")
+}
+
+func TestOpen_WrongHash(t *testing.T) {
+	url, pin := release(t, "the executable")
+	pin.SHA256[asset()] = hex.EncodeToString(make([]byte, sha256.Size))
+	cacheDir := t.TempDir()
+
+	_, err := Open(t.Context(), Options{Pin: pin, Releases: url, CacheDir: cacheDir, PkgDir: t.TempDir(), LockID: "lock", Downloading: func(string) {}})
+
+	assert.ErrorContains(t, err, "so it was not run")
+	left, err := os.ReadDir(filepath.Join(cacheDir, "tailwind", pin.SHA256[asset()]))
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestOpen_HashFromRecordIsChecked(t *testing.T) {
+	pin := &Pin{Version: "4.1.0", SHA256: map[string]string{asset(): "../../elsewhere"}}
+
+	_, err := Open(t.Context(), Options{Pin: pin, CacheDir: t.TempDir()})
+
+	assert.ErrorContains(t, err, "not a SHA-256")
+}

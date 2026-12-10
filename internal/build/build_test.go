@@ -63,7 +63,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -111,7 +111,7 @@ func TestBuild_Languages(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
 	main, err := os.ReadFile(filepath.Join(out, "src", "main.js"))
 	require.NoError(t, err)
@@ -143,7 +143,7 @@ func TestBuild_Preload(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
 
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
@@ -164,7 +164,7 @@ func TestBuild_SameOutput(t *testing.T) {
 		"src/a.jsx":    `export const a = 2;`,
 	})
 
-	err := Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+	err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
 
 	assert.ErrorContains(t, err, "both build to src/a.js")
 }
@@ -191,7 +191,7 @@ func TestBuild_CommonJS(t *testing.T) {
 	require.NoError(t, err)
 	out := filepath.Join(app, "dist")
 
-	err = Build(ctx, wasmtest.Helper(t).Production(), app, out, "https://cdn.test/npm/", made.Lock, made.Plugins)
+	err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", made.Lock, made.Plugins)
 
 	require.NoError(t, err)
 	loader, err := os.ReadFile(filepath.Join(out, "@udone", "cjs.js"))
@@ -219,7 +219,7 @@ func TestBuild_DevelopmentOnlyRecord(t *testing.T) {
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
 
-	err = Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", made.Lock, nil)
+	err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", made.Lock, nil)
 
 	assert.ErrorContains(t, err, "does not cover greet; run udone tidy", "a record from before the production map must be made again")
 }
@@ -246,7 +246,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := Build(ctx, wasmtest.Helper(t).Production(), app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), tt.plugins)
+			err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), tt.plugins)
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")

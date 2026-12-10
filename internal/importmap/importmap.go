@@ -24,6 +24,7 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
+	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
 type compiler interface {
@@ -36,9 +37,11 @@ type compiler interface {
 type Record struct {
 	Lock string `json:"lock"` // LockID of the js.lock it was made from
 	// Plugins are the plugins of package.json the record was made with.
-	Plugins    []string `json:"plugins,omitempty"`
-	Map                 // the development files
-	Production Map      `json:"production"` // the files of the production build
+	Plugins []string `json:"plugins,omitempty"`
+	// Tailwind pins the executable the tailwind plugin runs.
+	Tailwind   *tailwind.Pin `json:"tailwind,omitempty"`
+	Map                      // the development files
+	Production Map           `json:"production"` // the files of the production build
 }
 
 // Map is what the browser needs to load the packages of one build.
@@ -166,8 +169,8 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin {
-			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin)
+		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin && plugin != tailwind.Plugin {
+			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin, tailwind.Plugin)
 		}
 	}
 	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, nil, false)
