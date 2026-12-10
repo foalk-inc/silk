@@ -1,6 +1,6 @@
 import CodeBlock from "./components/CodeBlock.tsx";
 import { BarChart, ChartBadges } from "./components/BarChart.tsx";
-import { playground } from "./playground.data.ts";
+import { playground, type PlaygroundEngine } from "./playground.data.ts";
 
 const reproduce = `GOOS=js GOARCH=wasm go build -ldflags="-s -w" -o play/src/wasm/udone.wasm ./cmd/udone-wasm
 go run ./bench/playground -n 5 -edits 5 -json report.json`;
@@ -22,9 +22,19 @@ function formatMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2)} s` : `${ms.toFixed(0)} ms`;
 }
 
-export default function Playground() {
-  const engines = playground.engines;
+function bars(
+  value: (e: PlaygroundEngine) => number,
+  detail: (e: PlaygroundEngine) => string,
+) {
+  return playground.engines.map((e) => ({
+    label: engineNames[e.name] ?? e.name,
+    value: value(e),
+    highlight: isUdone(e.name),
+    detail: detail(e),
+  }));
+}
 
+export default function Playground() {
   return (
     <>
       <p>
@@ -38,72 +48,42 @@ export default function Playground() {
         <BarChart
           title="Cold load"
           cue="Shorter is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.cold_ms.median,
-            highlight: isUdone(e.name),
-            detail: formatMs(e.cold_ms.median),
-          }))}
+          items={bars((e) => e.cold_ms.median, (e) => formatMs(e.cold_ms.median))}
         />
         <BarChart
           title="Warm reload"
           cue="Shorter is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.warm_ms.median,
-            highlight: isUdone(e.name),
-            detail: formatMs(e.warm_ms.median),
-          }))}
+          items={bars((e) => e.warm_ms.median, (e) => formatMs(e.warm_ms.median))}
         />
         <BarChart
           title="Live edit"
           cue="Shorter is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.edit_ms.median,
-            highlight: isUdone(e.name),
-            detail: `${e.edit_ms.median.toFixed(1)} ms`,
-          }))}
+          items={bars((e) => e.edit_ms.median, (e) => `${e.edit_ms.median.toFixed(1)} ms`)}
         />
         <BarChart
           title="Network requests"
           cue="Fewer is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.requests.median,
-            highlight: isUdone(e.name),
-            detail: `${e.requests.median.toFixed(0)} requests`,
-          }))}
+          items={bars((e) => e.requests.median, (e) => `${e.requests.median.toFixed(0)} requests`)}
         />
         <BarChart
           title="Transferred size"
           cue="Smaller is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.transfer_mb.median,
-            highlight: isUdone(e.name),
-            detail: `${e.transfer_mb.median.toFixed(1)} MB`,
-          }))}
+          items={bars((e) => e.transfer_mb.median, (e) => `${e.transfer_mb.median.toFixed(1)} MB`)}
         />
         <BarChart
           title="JS heap"
           cue="Smaller is better"
-          items={engines.map((e) => ({
-            label: engineNames[e.name] ?? e.name,
-            value: e.js_heap_mb.median,
-            highlight: isUdone(e.name),
-            detail: `${e.js_heap_mb.median.toFixed(1)} MB`,
-          }))}
+          items={bars((e) => e.js_heap_mb.median, (e) => `${e.js_heap_mb.median.toFixed(1)} MB`)}
         />
       </div>
 
       <ChartBadges
         title="Browser isolation headers"
-        items={[
-          { label: "udone · COOP/COEP", value: "None required", highlight: true },
-          { label: "Sandpack · COOP/COEP", value: "None required" },
-          { label: "WebContainer · COOP/COEP", value: "Required" },
-        ]}
+        items={playground.engines.map((e) => ({
+          label: `${engineNames[e.name] ?? e.name} · COOP/COEP`,
+          value: e.coop_coep_required ? "Required" : "None required",
+          highlight: isUdone(e.name),
+        }))}
       />
 
       <h3>What this is not</h3>

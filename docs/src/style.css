@@ -14,7 +14,6 @@
   --warning: #f2c46d;
   --chart-udone: #f7d777;
   --chart-other: #525252;
-  --chart-alt: #7a7a7a;
   --chart-track: #1b1b1b;
   --chart-grid: rgb(255 255 255 / 0.08);
   --chart-seg-1: #8ab4f8;
@@ -48,7 +47,6 @@
     --warning: #8a5a00;
     --chart-udone: #c99212;
     --chart-other: #b5b5b5;
-    --chart-alt: #787878;
     --chart-track: #efefef;
     --chart-grid: rgb(0 0 0 / 0.08);
     --chart-seg-1: #2563eb;
@@ -597,11 +595,6 @@ td:first-child {
 .chart-bar.tone-other,
 .chart-swatch.tone-other {
   background: var(--chart-other);
-}
-
-.chart-bar.tone-alt,
-.chart-swatch.tone-alt {
-  background: var(--chart-alt);
 }
 
 .chart-seg {

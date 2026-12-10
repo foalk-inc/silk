@@ -716,6 +716,10 @@ code {
 
 /* ---------- Benchmarks ---------- */
 .bench-charts {
+  --bench-track: #efefef;
+  --bench-grid: rgb(0 0 0 / 0.08);
+  --bench-bar: #b5b5b5;
+  --bench-udone: #c99212;
   display: grid;
   gap: 1rem;
 }
@@ -781,20 +785,20 @@ code {
 .bench-track {
   height: 0.8rem;
   border-radius: 999px;
-  background-color: #efefef;
+  background-color: var(--bench-track);
   background-image: linear-gradient(
     to right,
     transparent calc(25% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(25% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(25% + 0.5px),
+    var(--bench-grid) calc(25% - 0.5px),
+    var(--bench-grid) calc(25% + 0.5px),
     transparent calc(25% + 0.5px),
     transparent calc(50% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(50% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(50% + 0.5px),
+    var(--bench-grid) calc(50% - 0.5px),
+    var(--bench-grid) calc(50% + 0.5px),
     transparent calc(50% + 0.5px),
     transparent calc(75% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(75% - 0.5px),
-    rgb(0 0 0 / 0.08) calc(75% + 0.5px),
+    var(--bench-grid) calc(75% - 0.5px),
+    var(--bench-grid) calc(75% + 0.5px),
     transparent calc(75% + 0.5px)
   );
   overflow: hidden;
@@ -804,7 +808,7 @@ code {
   height: 100%;
   min-width: 4px;
   border-radius: 999px;
-  background: #b5b5b5;
+  background: var(--bench-bar);
 }
 
 .bench-bar.is-zero {
@@ -812,35 +816,15 @@ code {
 }
 
 .bench-row.is-udone .bench-bar {
-  background: #c99212;
+  background: var(--bench-udone);
 }
 
 @media (prefers-color-scheme: dark) {
-  .bench-track {
-    background-color: #1e1e1e;
-    background-image: linear-gradient(
-      to right,
-      transparent calc(25% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(25% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(25% + 0.5px),
-      transparent calc(25% + 0.5px),
-      transparent calc(50% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(50% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(50% + 0.5px),
-      transparent calc(50% + 0.5px),
-      transparent calc(75% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(75% - 0.5px),
-      rgb(255 255 255 / 0.08) calc(75% + 0.5px),
-      transparent calc(75% + 0.5px)
-    );
-  }
-
-  .bench-bar {
-    background: #555555;
-  }
-
-  .bench-row.is-udone .bench-bar {
-    background: var(--dashi);
+  .bench-charts {
+    --bench-track: #1e1e1e;
+    --bench-grid: rgb(255 255 255 / 0.08);
+    --bench-bar: #555555;
+    --bench-udone: var(--dashi);
   }
 }
 

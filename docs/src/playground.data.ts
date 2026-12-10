@@ -28,8 +28,6 @@ export interface PlaygroundReport {
   readonly engines: readonly PlaygroundEngine[];
 }
 
-export const playgroundRunUrl = "https://github.com/foalk-inc/udone/actions/runs/48645782538";
-
 export const playground: PlaygroundReport = {
   "date": "2026-12-10",
   "commit": "1dec4f8",
