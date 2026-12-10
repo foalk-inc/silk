@@ -34,9 +34,14 @@ func TestServer_Change(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := &server{c: h, app: fstest.MapFS{tt.file: {Data: []byte(tt.content)}}, log: slog.New(slog.DiscardHandler)}
 
-			got := s.change(ctx, tt.file)
+			got, code, read := s.change(ctx, tt.file)
 
 			assert.Equal(t, tt.want, got.Type, got.Message)
+			// The walk of the import map reads the module as compiled.
+			assert.Equal(t, tt.want == "update" || tt.want == "reload", read)
+			if read {
+				assert.NotEmpty(t, code)
+			}
 		})
 	}
 }

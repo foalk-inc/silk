@@ -585,4 +585,75 @@ func TestWalkApp_Static(t *testing.T) {
 	assert.Equal(t, []string{"src/a.ts", "src/deep/b.jsx", "src/plain.js"}, walked.Static,
 		"static imports only, below the entry, as written in the app")
 	assert.Equal(t, map[string]bool{"pkg": true}, walked.Imports)
+	assert.Equal(t, map[string]bool{
+		"src/main.tsx": true, "src/a.ts": true, "src/deep/b.jsx": true, "src/plain.js": true,
+		"src/Lazy.tsx": true, "src/onlyLazy.ts": true,
+	}, walked.Files, "every module read, the entry and what only an import() reaches included")
+}
+
+func TestReadModule(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"package.json":    `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`,
+		"src/main.tsx":    ``,
+		"src/a.ts":        ``,
+		"src/deep/b.ts":   ``,
+		"src/style.css":   ``,
+		"src/Lazy.tsx":    ``,
+		"src/notread.tsx": ``,
+	})
+	code := `import { a } from "./a.ts";
+import { b } from "@/deep/b.ts";
+import "./style.css";
+import { hello, other as o } from "pkg";
+import * as all from "whole";
+import "side";
+console.log(a, b, hello, o, all);
+export const lazy = () => import("./Lazy.tsx");`
+
+	got, err := importmap.ReadModule(app, "src/main.tsx", code)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/Lazy.tsx", "src/a.ts", "src/deep/b.ts", "src/style.css"}, got.Files,
+		"the files it imports, an alias of tsconfig's paths resolved, and nothing they import")
+	assert.Equal(t, map[string][]string{"pkg": {"hello", "other"}, "whole": {"*"}, "side": nil}, got.Names)
+}
+
+func TestReadModule_Unresolved(t *testing.T) {
+	tests := map[string]string{
+		"a file that is not there": `import "./gone.ts";`,
+		"a file outside the app":   `import "../../outside.ts";`,
+		"a URL":                    `import "https://example.com/x.js";`,
+	}
+	for name, code := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.tsx": ``})
+
+			_, err := importmap.ReadModule(app, "src/main.tsx", code)
+
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestMap_Covers(t *testing.T) {
+	made := importmap.Map{
+		Imports: map[string]string{"pkg": "pkg@1.0.0/index.js", "icons": "icons@1.0.0/index.js"},
+		Barrels: map[string]importmap.Barrel{"icons": {Names: []string{"A", "B"}}},
+	}
+	tests := map[string]struct {
+		names map[string][]string
+		want  bool
+	}{
+		"nothing":                       {names: nil, want: true},
+		"what the record has":           {names: map[string][]string{"pkg": {"*"}, "icons": {"A"}}, want: true},
+		"a new specifier":               {names: map[string][]string{"pkg/sub": {"x"}}, want: false},
+		"a name the wrapper lacks":      {names: map[string][]string{"icons": {"A", "C"}}, want: false},
+		"a barrel used as a whole":      {names: map[string][]string{"icons": {"*"}}, want: false},
+		"a specifier imported for side": {names: map[string][]string{"pkg": nil}, want: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, made.Covers(&importmap.Module{Names: tt.names}))
+		})
+	}
 }

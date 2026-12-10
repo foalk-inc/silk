@@ -97,10 +97,17 @@ func (s *server) watch(ctx context.Context) {
 	}()
 	broken := false // the last refresh failed, so the page may be stale
 	src.run(ctx, func(name string) {
-		m := s.change(ctx, name)
+		m, code, read := s.change(ctx, name)
 		if path.Ext(name) != ".css" && m.Type != "error" {
+			var updated bool
+			var err error
+			if read {
+				updated, err = s.imports.edited(ctx, name, code)
+			} else {
+				updated, err = s.imports.refresh(ctx)
+			}
 			// A page cannot gain import map entries, so it is reloaded.
-			switch updated, err := s.imports.refresh(ctx); {
+			switch {
 			case err != nil:
 				s.log.Error("hmr: import map", "err", err)
 				m, broken = message{Type: "error", Message: err.Error()}, true
@@ -136,39 +143,43 @@ func (s *server) tailwindSheets() []string {
 	return ids
 }
 
-func (s *server) change(ctx context.Context, name string) message {
+// change is the message for the pages after the source named name changed,
+// with its module as the import map walk reads it, if read.
+func (s *server) change(ctx context.Context, name string) (m message, code string, read bool) {
 	start := time.Now()
 	id := "/" + name
 	switch ext := path.Ext(name); {
 	case ext == ".css":
 		s.log.Info("hmr: css", "id", id)
-		return message{Type: "css", ID: id}
+		return message{Type: "css", ID: id}, "", false
 	case (ext == ".js" || ext == ".mjs") && strings.HasPrefix(name, "src/"):
 		if source, err := fs.ReadFile(s.app, name); err == nil {
-			if _, err := s.module(name, string(source)); err != nil {
+			code, read = string(source), true
+			if _, err := s.module(name, code); err != nil {
 				s.log.Error("hmr: import", "id", id, "err", err)
-				return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
+				return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}, "", false
 			}
 		}
 	case importmap.Compiled(ext):
 		source, err := fs.ReadFile(s.app, name)
 		if err != nil {
-			return message{Type: "reload"}
+			return message{Type: "reload"}, "", false
 		}
-		code, err := s.c.Compile(ctx, path.Base(name), source)
+		code, err = s.c.Compile(ctx, path.Base(name), source)
 		if err == nil {
 			// For its errors, which the page then shows.
 			_, err = s.module(name, code)
 		}
 		if err != nil {
 			s.log.Error("hmr: compile", "id", id, "err", err)
-			return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
+			return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}, "", false
 		}
 		if strings.Contains(code, "import.meta.hot") {
 			s.log.Info("hmr: update", "id", id, "took", time.Since(start).Round(time.Millisecond))
-			return message{Type: "update", ID: id}
+			return message{Type: "update", ID: id}, code, true
 		}
+		read = true
 	}
 	s.log.Info("hmr: reload", "id", id)
-	return message{Type: "reload"}
+	return message{Type: "reload"}, code, read
 }
