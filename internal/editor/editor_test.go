@@ -13,13 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// testTree is a directory of unpacked packages holding files, keyed by
-// slash-separated paths relative to it.
-func testTree(tb testing.TB, files map[string]string) string {
-	tb.Helper()
-	return apptest.App(tb, files)
-}
-
 // readOptions reads the compilerOptions of the app's tsconfig.json, past its
 // comment line.
 func readOptions(tb testing.TB, app string) map[string]any {
@@ -126,7 +119,7 @@ func TestWrite_Paths(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			tree := testTree(t, tt.files)
+			tree := apptest.App(t, tt.files)
 			app := apptest.App(t, map[string]string{"src/main.ts": `import { x } from "` + tt.imported + `";`})
 
 			_, err := editor.Write(app, editor.Config{PkgDir: tree})
@@ -139,7 +132,7 @@ func TestWrite_Paths(t *testing.T) {
 
 // What a declaration file imports is mapped too, however deep.
 func TestWrite_Paths_Follows(t *testing.T) {
-	tree := testTree(t, map[string]string{
+	tree := apptest.App(t, map[string]string{
 		"kit/index.d.ts":        `/// <reference types="globals" />` + "\n" + `export * from "./more.js";`,
 		"kit/more.d.ts":         `import type { Style } from "style"; export declare const s: Style;`,
 		"style/index.d.ts":      `export type Style = import("color").Color;`,
@@ -168,7 +161,7 @@ func TestWrite_Paths_Follows(t *testing.T) {
 }
 
 func TestWrite_Alias(t *testing.T) {
-	tree := testTree(t, map[string]string{"preact/compat.d.ts": ""})
+	tree := apptest.App(t, map[string]string{"preact/compat.d.ts": ""})
 	app := apptest.App(t, map[string]string{"src/main.ts": `import "react";`})
 
 	_, err := editor.Write(app, editor.Config{PkgDir: tree, Alias: func(string) string { return "preact/compat" }})
@@ -205,7 +198,7 @@ func TestWrite_NotUdones(t *testing.T) {
 }
 
 func TestWrite_CompilerOptions(t *testing.T) {
-	tree := testTree(t, map[string]string{"kit/index.d.ts": ""})
+	tree := apptest.App(t, map[string]string{"kit/index.d.ts": ""})
 	app := t.TempDir()
 
 	_, err := editor.Write(app, editor.Config{PkgDir: tree, Dependencies: []string{"kit"}, CompilerOptions: map[string]json.RawMessage{

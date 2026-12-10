@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -152,7 +151,7 @@ func inPackage(dir, subpath string) string {
 		}
 		return in("index")
 	}
-	key := path.Join(".", subpath)
+	key := "."
 	if subpath != "" {
 		key = "./" + subpath
 	}
