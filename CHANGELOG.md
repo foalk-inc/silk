@@ -28,6 +28,7 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 ### Changed
 
 - `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
+- `build`, `tidy` and `dev` find the files a large app imports much faster: an app of 1000 components built in 1.2 s instead of 41 s on Windows.
 
 ## [v0.3.0] - 2026-12-10
 

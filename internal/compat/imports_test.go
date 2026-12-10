@@ -41,6 +41,7 @@ func TestImports_Rewrite(t *testing.T) {
 		code string
 		want string
 	}{
+		"a file as written":                   {code: `import "./lib/utils.ts";`, want: `import "./lib/utils.ts";`},
 		"without the extension":               {code: `import "./App";`, want: `import "./App.tsx";`},
 		"a folder":                            {code: `import "./components";`, want: `import "./components/index.ts";`},
 		"an alias":                            {code: `import "@/lib/utils";`, want: `import "./lib/utils.ts";`},
@@ -155,6 +156,20 @@ func TestImports_Rewrite_NoPlugins(t *testing.T) {
 
 func TestImports_Rewrite_OutsideSrc(t *testing.T) {
 	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../package.json";`, false)
+
+	assert.ErrorContains(t, err, "outside src")
+}
+
+// A link under src is the file it links to, which here is outside src, though
+// the import names the link exactly.
+func TestImports_Rewrite_Link(t *testing.T) {
+	app := testApp(t)
+	require.NoError(t, os.WriteFile(filepath.Join(app, "outside.ts"), nil, 0o644))
+	if err := os.Symlink(filepath.Join(app, "outside.ts"), filepath.Join(app, "src", "link.ts")); err != nil {
+		t.Skip("cannot make a link here:", err)
+	}
+
+	_, err := all.Rewrite(app, "src/main.tsx", `import "./link.ts";`, false)
 
 	assert.ErrorContains(t, err, "outside src")
 }
