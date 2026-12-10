@@ -17,6 +17,8 @@
 // automatic JSX transform. CommonJS packages, such as React, need the
 // commonjs plugin in package.json ("udone": {"plugins": ["commonjs"]}): a
 // loader then runs their files in the browser as published.
+// With the preact-compat plugin, code written for React runs on Preact instead:
+// react and react-dom resolve to preact/compat, and no CommonJS is involved.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
@@ -232,7 +234,18 @@ type compiler interface {
 
 // compilerFor picks the TSX compiler for the framework that m declares, for
 // production or development. With none, TSX is only stripped of its types.
+// With the preact-compat plugin the framework is Preact, even if m declares
+// react too for packages that ask for it.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
+	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
+		if !m.Declares("preact") {
+			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
+		}
+		if m.Declares("solid-js") {
+			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
+		}
+		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+	}
 	var solid compiler = h
 	if production {
 		solid = h.Production()

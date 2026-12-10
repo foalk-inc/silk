@@ -148,8 +148,8 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugin != CommonJSPlugin {
-			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, CommonJSPlugin)
+		if plugin != CommonJSPlugin && plugin != PreactCompatPlugin {
+			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin)
 		}
 	}
 	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, false)
@@ -184,6 +184,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			if slices.Contains(plugins, PreactCompatPlugin) {
+				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
+			}
 			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
