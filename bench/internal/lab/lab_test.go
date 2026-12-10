@@ -105,7 +105,7 @@ func TestReport_String(t *testing.T) {
 		Metrics: []Metric{{Name: "ready", A: Stats{Median: 886}, B: Stats{Median: 604}, Change: -31.9, Low: -32.8, High: -30.9}}}
 
 	out := r.String()
-	assert.Contains(t, out, "h2, rtt 50 ms, 20 Mbit/s, 3 runs per variant")
+	assert.Contains(t, out, "h2, rtt 50 ms, 20 Mbit/s, first visit, 3 runs per variant")
 	assert.Contains(t, out, "preload (median")
 	assert.Contains(t, out, "-31.9% [-32.8%, -30.9%]")
 }

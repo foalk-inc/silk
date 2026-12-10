@@ -8,9 +8,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -30,22 +32,21 @@ import (
 )
 
 // Serve serves the directories below root at /<name>/ and the packages of
-// tree at /npm/<name>@<version>/, over HTTP/2 (or only HTTP/1.1), never
-// cacheable and with no delay of its own. Text is gzipped when the browser
-// accepts it, as CDNs and static hosts do. Its certificate is made for the
-// run; the browser of this package accepts it.
-func Serve(root, tree string, port int, http1 bool) (*http.Server, error) {
-	cert, err := certificate()
-	if err != nil {
-		return nil, err
-	}
+// tree at /npm/<name>@<version>/, over HTTP/2 (or only HTTP/1.1), with no
+// delay of its own. It caches as a static host's defaults and a CDN do: the
+// pages' files are revalidated on every use, and a package, whose URL names
+// its version, is kept for a year. Text is gzipped when the browser accepts
+// it. It answers over TLS with cert, which the browser must trust: see
+// Certificate.
+func Serve(root, tree string, port int, http1 bool, cert tls.Certificate) (*http.Server, error) {
 	mux := http.NewServeMux()
 	files := http.FileServer(http.Dir(root))
 	packages := regexp.MustCompile(`^/npm/((?:@[^/]+/)?[^/@]+)@[^/]+/(.*)$`)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		if m := packages.FindStringSubmatch(r.URL.Path); m != nil && tree != "" {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			http.ServeFile(w, r, filepath.Join(tree, filepath.FromSlash(path.Join(m[1], m[2]))))
 			return
@@ -108,10 +109,14 @@ func (g gzipWriter) Write(b []byte) (int, error) {
 	return g.w.Write(b)
 }
 
-func certificate() (tls.Certificate, error) {
+// Certificate makes a certificate for 127.0.0.1 for one run, and the flag
+// that has Chrome trust it by its key. Chrome caches nothing from a host it
+// does not trust, so --ignore-certificate-errors would spoil a returning
+// visit; trusted by its key, the host is cached like any other.
+func Certificate() (cert tls.Certificate, chromeFlag string, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		return tls.Certificate{}, err
+		return tls.Certificate{}, "", err
 	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "udone bench"},
@@ -121,9 +126,15 @@ func certificate() (tls.Certificate, error) {
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
-		return tls.Certificate{}, err
+		return tls.Certificate{}, "", err
 	}
-	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, nil
+	spki, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return tls.Certificate{}, "", err
+	}
+	sum := sha256.Sum256(spki)
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key},
+		"--ignore-certificate-errors-spki-list=" + base64.StdEncoding.EncodeToString(sum[:]), nil
 }
 
 // stalled is how long a load may take before it counts as stuck, not slow.
@@ -142,9 +153,10 @@ type Report struct {
 	Browser  string         `json:"browser"`
 	Protocol string         `json:"protocol"`
 	RTT      int            `json:"rttMs"`
-	Mbps     float64        `json:"mbps"` // 0: unlimited
-	Runs     int            `json:"runs"` // per variant, stalled ones included
-	A        string         `json:"a"`    // the variant the changes are against
+	Mbps     float64        `json:"mbps"`             // 0: unlimited
+	Repeat   bool           `json:"repeat,omitempty"` // a returning visit
+	Runs     int            `json:"runs"`             // per variant, stalled ones included
+	A        string         `json:"a"`                // the variant the changes are against
 	B        string         `json:"b"`
 	Stalled  map[string]int `json:"stalled"`
 	Metrics  []Metric       `json:"metrics"`
@@ -173,9 +185,10 @@ type Stats struct {
 
 // Network is the emulated connection, and the protocol the server offers.
 type Network struct {
-	RTT   int     // ms; 0 with Mbps 0: no emulation
-	Mbps  float64 // 0: unlimited
-	HTTP1 bool
+	RTT    int     // ms; 0 with Mbps 0: no emulation
+	Mbps   float64 // 0: unlimited
+	HTTP1  bool
+	Repeat bool // measure a returning visit, with the cache of a first one
 }
 
 // Compare loads a and b runs times each, in fresh contexts and in an order
@@ -186,10 +199,14 @@ func Compare(ctx context.Context, b *browser.Browser, a, other Variant, runs int
 	if n.Mbps == 0 {
 		emulation.BytesPerSecond = -1 // the protocol's "no limit"
 	}
+	load := b.Load
+	if n.Repeat {
+		load = b.Revisit
+	}
 	variants := []Variant{a, other}
 	// One load of each, thrown away: the first start of Chrome is slow.
 	for _, v := range variants {
-		if _, err := b.Load(ctx, v.URL, emulation); err != nil {
+		if _, err := load(ctx, v.URL, emulation); err != nil {
 			return Report{}, fmt.Errorf("%s: %w", v.Name, err)
 		}
 	}
@@ -201,7 +218,7 @@ func Compare(ctx context.Context, b *browser.Browser, a, other Variant, runs int
 			slices.Reverse(order)
 		}
 		for _, v := range order {
-			s, err := b.Load(ctx, v.URL, emulation)
+			s, err := load(ctx, v.URL, emulation)
 			if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 				stuck[v.Name]++ // never finished within Load's own limit
 				continue
@@ -218,7 +235,7 @@ func Compare(ctx context.Context, b *browser.Browser, a, other Variant, runs int
 	}
 	r := Report{
 		Date: time.Now().UTC().Format(time.DateOnly), Browser: b.Version, Protocol: "h2",
-		RTT: n.RTT, Mbps: n.Mbps, Runs: runs, A: a.Name, B: other.Name, Stalled: stuck,
+		RTT: n.RTT, Mbps: n.Mbps, Repeat: n.Repeat, Runs: runs, A: a.Name, B: other.Name, Stalled: stuck,
 		Metrics: metrics(results[a.Name], results[other.Name]),
 	}
 	if n.HTTP1 {
@@ -264,7 +281,11 @@ func metrics(a, b []browser.Sample) []Metric {
 // String is the table the benchmarks print.
 func (r Report) String() string {
 	var w strings.Builder
-	fmt.Fprintf(&w, "%s, %s, rtt %d ms, %.0f Mbit/s, %d runs per variant, stalled %v\n", r.Browser, r.Protocol, r.RTT, r.Mbps, r.Runs, r.Stalled)
+	visit := "first visit"
+	if r.Repeat {
+		visit = "returning visit"
+	}
+	fmt.Fprintf(&w, "%s, %s, rtt %d ms, %.0f Mbit/s, %s, %d runs per variant, stalled %v\n", r.Browser, r.Protocol, r.RTT, r.Mbps, visit, r.Runs, r.Stalled)
 	fmt.Fprintf(&w, "\n%-12s %36s %36s  %s\n", "", r.A+" (median [p25 p75] cv max)", r.B+" (median [p25 p75] cv max)", "change of the median, 95% interval")
 	cell := func(s Stats) string {
 		return fmt.Sprintf("%.0f [%.0f %.0f] %.1f%% %.0f", s.Median, s.P25, s.P75, s.CV, s.Max)

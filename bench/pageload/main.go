@@ -36,6 +36,7 @@ func main() {
 	rtt := flag.Int("rtt", 50, "round trip time to emulate, in ms")
 	mbps := flag.Float64("mbps", 20, "bandwidth to emulate, in megabit/s; with -rtt 0, no emulation")
 	http1 := flag.Bool("http1", false, "serve HTTP/1.1 only, as an old host would")
+	repeat := flag.Bool("repeat", false, "measure a returning visit, with the cache of a first one")
 	commit := flag.String("commit", "", "revision of udone that made the build, for the report")
 	jsonPath := flag.String("json", "", "write the report here as JSON")
 	flag.Parse()
@@ -43,7 +44,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	n := lab.Network{RTT: *rtt, Mbps: *mbps, HTTP1: *http1}
+	n := lab.Network{RTT: *rtt, Mbps: *mbps, HTTP1: *http1, Repeat: *repeat}
 	if err := run(context.Background(), *dist, *tree, *port, *chrome, *runs, n, *commit, *jsonPath); err != nil {
 		log.Fatal(err)
 	}
@@ -76,13 +77,17 @@ func run(ctx context.Context, dist, tree string, port int, chromePath string, ru
 		return err
 	}
 
-	srv, err := lab.Serve(root, tree, port, n.HTTP1)
+	cert, trust, err := lab.Certificate()
+	if err != nil {
+		return err
+	}
+	srv, err := lab.Serve(root, tree, port, n.HTTP1, cert)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = srv.Close() }() // not actionable: the run is over
 
-	chrome, err := browser.Launch(ctx, chromePath)
+	chrome, err := browser.Launch(ctx, chromePath, trust)
 	if err != nil {
 		return err
 	}
