@@ -127,7 +127,7 @@ code {
 
 .logo-image {
   width: auto;
-  height: 2.75rem;
+  height: 2.25rem;
 }
 
 /* ---------- Header and footer ---------- */
@@ -143,23 +143,27 @@ code {
 .site-nav {
   max-width: var(--content);
   margin: 0 auto;
-  padding: 0.8rem 1.5rem;
+  padding: 0.5rem 1.5rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0 0.75rem;
 }
 
 .nav-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
+  gap: 0 0.75rem;
   margin: 0;
   padding: 0;
   list-style: none;
+  font-size: 0.875rem;
 }
 
 .nav-links a {
+  display: inline-block;
+  padding-block: 0.5rem;
   color: var(--text-dim);
   font-weight: 500;
 }
@@ -247,6 +251,8 @@ code {
   margin: 0 auto;
   padding: 4.5rem 1.5rem 3rem;
   display: grid;
+  /* Without the 0 minimum, the unwrapped install command widens the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem;
   align-items: center;
 }
@@ -273,7 +279,8 @@ code {
 
 .hero-title {
   margin: 0;
-  font-size: clamp(3rem, 7.5vw, 5.25rem);
+  /* The vw floor keeps "Just a browser." on one line on a 320px screen. */
+  font-size: clamp(min(3rem, 13.5vw), 7.5vw, 5.25rem);
   line-height: 1.02;
   letter-spacing: -0.045em;
   font-weight: 900;
@@ -765,6 +772,20 @@ code {
 
 /* ---------- Wider screens ---------- */
 @media (min-width: 48rem) {
+  .logo-image {
+    height: 2.75rem;
+  }
+
+  .site-nav {
+    padding-block: 0.8rem;
+    gap: 1rem;
+  }
+
+  .nav-links {
+    gap: 0.5rem 1.5rem;
+    font-size: 1rem;
+  }
+
   .features-4,
   .features-3,
   .steps {
@@ -778,7 +799,7 @@ code {
 
 @media (min-width: 64rem) {
   .hero {
-    grid-template-columns: 1.15fr 1fr;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     padding-top: 5.5rem;
   }
 
@@ -814,5 +835,21 @@ code {
   *::before,
   *::after {
     transition: none !important;
+  }
+}
+
+/* ---------- Fallback ---------- */
+/* Shown only if the app has not replaced it after a few seconds, so that it
+   does not flash on a normal load. */
+.fallback {
+  max-width: var(--content);
+  margin: 0 auto;
+  padding: 1.5rem;
+  animation: fallback-appear 0s 3s backwards;
+}
+
+@keyframes fallback-appear {
+  from {
+    visibility: hidden;
   }
 }
