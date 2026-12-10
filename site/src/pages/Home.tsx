@@ -5,6 +5,7 @@ import type { Feature } from "../components/FeatureGrid.tsx";
 import AgentPrompt from "../features/hero/AgentPrompt.tsx";
 import Install from "../features/hero/Install.tsx";
 import Terminal from "../features/hero/Terminal.tsx";
+import Version from "../features/hero/Version.tsx";
 import type { Line } from "../features/hero/Terminal.tsx";
 import DemoFrame from "../features/demo/DemoFrame.tsx";
 
@@ -100,7 +101,7 @@ export default function Home() {
       <section class="hero">
         <div class="hero-copy">
           <p class="eyebrow">
-            <span class="pill">Preview</span> A browser-native frontend toolchain
+            <Version /> A browser-native frontend toolchain
           </p>
           <h1 class="hero-title">
             Instant web apps.

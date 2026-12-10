@@ -233,24 +233,37 @@ h3 {
   position: relative;
 }
 
-/* Over the block's top corner, on its own background so that a long line
+/* Over the block's top corner, on the block's background so that a long line
    scrolls under it. */
 .copy-button {
   position: absolute;
   top: var(--space-2);
   right: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
   border-radius: calc(var(--radius) / 2);
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   color: var(--text-dim);
-  font: inherit;
-  font-size: 0.8rem;
   cursor: pointer;
 }
 
 .copy-button:hover {
   color: var(--text);
+  background: var(--bg-surface);
+}
+
+.copy-button svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .code-block {
@@ -258,7 +271,7 @@ h3 {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   /* The right padding is room for the copy button. */
-  padding: var(--space-3) 6rem var(--space-3) var(--space-3);
+  padding: var(--space-3) 3.5rem var(--space-3) var(--space-3);
   overflow-x: auto;
   line-height: 1.5;
 }
