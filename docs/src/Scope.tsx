@@ -10,7 +10,13 @@ const rules = [
   "What does not fit these rules is an error that says why, not a workaround.",
 ] as const;
 
-const handled = [
+interface Handled {
+  readonly name: string;
+  readonly body: string;
+  readonly since?: string;
+}
+
+const handled: readonly Handled[] = [
   {
     name: "TypeScript and JSX in your app",
     body: "Compiled for Solid, React or Preact: on request in dev, ahead of time by build.",
@@ -24,10 +30,12 @@ const handled = [
   {
     name: "Imports inside a package that leave out the extension",
     body: "The import map redirects ./util to ./util.js, or a folder to its index.js.",
+    since: "0.2.0",
   },
   {
     name: 'Entries that only re-export, in packages marked "sideEffects": false',
     body: "The package's name points at a small module that re-exports just what your app imports.",
+    since: "0.2.0",
   },
   {
     name: "Packages that read process.env",
@@ -42,7 +50,7 @@ const handled = [
     name: "React code on Preact (preact-compat plugin)",
     body: "react and react-dom resolve to preact/compat.",
   },
-] as const;
+];
 
 interface NotHandled {
   readonly name: string;
@@ -101,8 +109,8 @@ export default function Scope() {
         <For each={handled}>
           {(item) => (
             <>
-              <dt>{item.name}</dt>
-              <dd>{item.body}</dd>
+              <dt data-since={item.since}>{item.name}</dt>
+              <dd data-since={item.since}>{item.body}</dd>
             </>
           )}
         </For>
