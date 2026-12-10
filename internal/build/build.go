@@ -13,13 +13,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/foalk-inc/udone/internal/cjs"
 	"github.com/foalk-inc/udone/internal/importmap"
 )
 
-// converted is where the output holds the CommonJS packages converted to ES
-// modules, relative to it.
-const converted = "@udone/esm"
+// udone is where the output holds udone's own files, relative to it.
+const udone = "@udone"
 
 type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
@@ -28,16 +26,14 @@ type compiler interface {
 // Build writes the app as static files into outDir, for any static host and
 // any base path: every URL it writes is relative. Packages load from cdn
 // through the import map recorded in js.importmap.json, which Build only
-// reads; it must have been made from the js.lock named lockID.
-//
-// CommonJS packages cannot load from the CDN as they are, so they are
-// converted into ES modules in the converted directory of outDir. Only then
-// is packages called, for a directory holding the locked packages unpacked.
+// reads; it must have been made from the js.lock named lockID and with
+// plugins. With CommonJS packages the output also holds the loader and the
+// wrappers, which need no package files either.
 //
 // The compiled modules keep their HMR code, guarded by `if (import.meta.hot)`;
 // without the dev client a browser's import.meta has no hot, so it never runs.
-func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, packages func(context.Context) (string, error)) error {
-	made, err := builtRecord(ctx, c, appDir, lockID)
+func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, plugins []string) error {
+	made, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
 		return err
 	}
@@ -47,14 +43,32 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, 
 	if err := copyApp(ctx, c, appDir, outDir, cdn, made); err != nil {
 		return err
 	}
+	return writeCommonJS(outDir, cdn, made)
+}
+
+// writeCommonJS writes the loader and a wrapper per CommonJS specifier.
+func writeCommonJS(outDir, cdn string, made *importmap.Record) error {
 	if len(made.CommonJS) == 0 {
 		return nil
 	}
-	pkgDir, err := packages(ctx)
+	loader, err := made.Loader(cdn)
 	if err != nil {
 		return err
 	}
-	return cjs.Convert(pkgDir, filepath.Join(outDir, filepath.FromSlash(converted)), made.CommonJS)
+	modules := map[string]string{importmap.LoaderPath: loader}
+	for _, specifier := range made.CommonJS {
+		modules[importmap.WrapperPath(specifier)], _ = made.Wrapper(specifier)
+	}
+	for name, code := range modules {
+		target := filepath.Join(outDir, udone, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, []byte(code), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyApp writes the app's files into outDir, compiling TSX and inserting the
@@ -84,7 +98,7 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 		target := filepath.Join(outDir, rel)
 		switch {
 		case rel == "index.html":
-			head, err := made.Head(cdn, "./"+converted+"/")
+			head, err := made.Head(cdn, "./"+udone+"/")
 			if err != nil {
 				return err
 			}
@@ -105,8 +119,8 @@ func copyApp(ctx context.Context, c compiler, appDir, outDir, cdn string, made *
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
-// current js.lock and covers every package the app imports.
-func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*importmap.Record, error) {
+// current js.lock and plugins and covers every package the app imports.
+func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("js.importmap.json is missing; run install")
@@ -115,6 +129,9 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string) (*impor
 	}
 	if made.Lock != lockID {
 		return nil, errors.New("js.importmap.json was made from another js.lock; run install")
+	}
+	if !slices.Equal(made.Plugins, plugins) {
+		return nil, errors.New("js.importmap.json was made with other plugins; run install")
 	}
 	wanted, err := importmap.AppImports(ctx, c, appDir, []string{filepath.Join(appDir, "src", "main.tsx")})
 	if err != nil {

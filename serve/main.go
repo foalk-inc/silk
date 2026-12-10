@@ -14,8 +14,9 @@
 //
 // The framework is the one package.json declares: Solid (solid-js) is
 // compiled by the Solid compiler, React (react) and Preact (preact) by esbuild's
-// automatic JSX transform. CommonJS packages, such as React, are converted to
-// ES modules on this machine and never load from -cdn.
+// automatic JSX transform. CommonJS packages, such as React, need the
+// commonjs plugin in package.json ("udone": {"plugins": ["commonjs"]}): a
+// loader then runs their files in the browser as published.
 //
 // Limits for now: one version per package name, polling file watcher, default
 // registry only; a change to package.json needs install and a dev restart.
@@ -174,25 +175,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		var temp string
-		defer func() {
-			if temp != "" {
-				err = errors.Join(err, os.RemoveAll(temp))
-			}
-		}()
-		unpacked := func(ctx context.Context) (string, error) {
-			fetchDir := cacheDir
-			if fetchDir == "" {
-				dir, err := os.MkdirTemp("", "udone-*")
-				if err != nil {
-					return "", err
-				}
-				temp, fetchDir = dir, dir
-			}
-			pkgDir := treeDir(fetchDir, lockID)
-			return pkgDir, client.Fetch(ctx, fetchDir, pkgDir, packages)
-		}
-		if err := build.Build(ctx, c, appDir, outDir, cfg.cdn, lockID, unpacked); err != nil {
+		if err := build.Build(ctx, c, appDir, outDir, cfg.cdn, lockID, declared.Udone.Plugins); err != nil {
 			return err
 		}
 		fmt.Printf("built %s\n", outDir)
@@ -216,7 +199,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
-	made, err := importmap.Make(ctx, c, appDir, pkgDir, packages)
+	made, err := importmap.Make(ctx, c, appDir, pkgDir, packages, declared.Udone.Plugins)
 	if err != nil {
 		return err
 	}
