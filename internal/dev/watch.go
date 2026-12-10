@@ -1,0 +1,182 @@
+package dev
+
+import (
+	"context"
+	"io/fs"
+	"log/slog"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/fsnotify/fsnotify"
+)
+
+const (
+	// settle is how long a scan waits after the first notification, so that
+	// the rest of one save (a truncate, then the write) is seen in the same
+	// scan rather than as a second, half-written change.
+	settle = 5 * time.Millisecond
+	// pollFast is the interval when notifications cannot be had at all.
+	pollFast = 100 * time.Millisecond
+	// pollSlow still scans with notifications, for file systems that accept
+	// a watch but never report (network drives, some container mounts).
+	pollSlow = time.Second
+)
+
+// sources follows the source files under src/ of an app: the modification
+// time of each, and the directories it has asked the system to watch.
+type sources struct {
+	dir  string // the app on disk, for the watches
+	fsys fs.FS  // the same app, for reading
+	log  *slog.Logger
+
+	modified map[string]time.Time
+	notify   *fsnotify.Watcher // nil: polling only
+	watched  map[string]bool   // directories under watch, by slash name
+	failed   bool              // a directory could not be watched in the last scan
+	warned   bool
+}
+
+// newSources records the sources of the app in dir as they are now, so that
+// run reports only what changes afterwards. The caller closes it.
+func newSources(dir string, fsys fs.FS, log *slog.Logger) *sources {
+	s := &sources{dir: dir, fsys: fsys, log: log, modified: map[string]time.Time{}, watched: map[string]bool{}}
+	notify, err := fsnotify.NewWatcher()
+	if err != nil {
+		log.Warn("watch: no file notifications, polling", "err", err)
+	} else {
+		s.notify = notify
+	}
+	s.scan(nil)
+	return s
+}
+
+// Close stops the notifications.
+func (s *sources) Close() error {
+	if s.notify == nil {
+		return nil
+	}
+	return s.notify.Close()
+}
+
+// run calls changed with the slash name of each source that is added or
+// modified, until ctx is done.
+func (s *sources) run(ctx context.Context, changed func(name string)) {
+	var events <-chan fsnotify.Event
+	var errs <-chan error
+	if s.notify != nil {
+		events, errs = s.notify.Events, s.notify.Errors
+	}
+	poll := time.NewTimer(s.interval())
+	defer poll.Stop()
+	var due <-chan time.Time // a scan awaits the end of a save
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
+			if s.event(e) && due == nil {
+				due = time.After(settle)
+			}
+			continue
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
+			}
+			s.log.Debug("watch", "err", err) // an overflow loses events: scan
+		case <-due:
+		case <-poll.C:
+		}
+		due = nil
+		s.scan(changed)
+		poll.Reset(s.interval())
+	}
+}
+
+func (s *sources) interval() time.Duration {
+	if s.notify == nil || s.failed {
+		return pollFast
+	}
+	return pollSlow
+}
+
+// event tells whether e may have changed a source.
+func (s *sources) event(e fsnotify.Event) bool {
+	if e.Has(fsnotify.Remove) || e.Has(fsnotify.Rename) {
+		// A directory that goes loses its watch; one that comes back needs a
+		// new one. Its files were seen to change before, if they did. A
+		// directory moved away reports only itself, not those under it.
+		if rel, err := filepath.Rel(s.dir, e.Name); err == nil {
+			gone := filepath.ToSlash(rel)
+			for name := range s.watched {
+				if name == gone || strings.HasPrefix(name, gone+"/") {
+					delete(s.watched, name)
+				}
+			}
+		}
+		return false
+	}
+	// Create may be a new directory, whose files only a scan finds.
+	return source(e.Name) || e.Has(fsnotify.Create)
+}
+
+// source tells whether a file is one the app is built from. Editors save
+// through temporary files, which are not.
+func source(name string) bool {
+	ext := path.Ext(filepath.ToSlash(name))
+	return ext == ".css" || ext == ".js" || importmap.Compiled(ext)
+}
+
+// scan walks src/, watches any directory not yet watched, and calls changed,
+// if not nil, for each source whose modification time differs from the last.
+func (s *sources) scan(changed func(name string)) {
+	s.failed = false
+	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			s.watch(name)
+			return nil
+		}
+		if !source(name) {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if info.ModTime().Equal(s.modified[name]) {
+			return nil
+		}
+		s.modified[name] = info.ModTime()
+		if changed != nil {
+			changed(name)
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Debug("watch", "err", err) // editors briefly rename files
+	}
+}
+
+func (s *sources) watch(name string) {
+	if s.notify == nil || s.watched[name] {
+		return
+	}
+	if err := s.notify.Add(filepath.Join(s.dir, filepath.FromSlash(name))); err != nil {
+		if !s.warned {
+			s.log.Warn("watch: no file notifications here, polling", "dir", name, "err", err)
+		}
+		s.failed, s.warned = true, true
+		return
+	}
+	s.watched[name] = true
+}

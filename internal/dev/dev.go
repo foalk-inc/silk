@@ -60,7 +60,8 @@ type styleCompiler interface {
 type server struct {
 	c       compiler
 	styles  styleCompiler
-	app     fs.FS
+	dir     string // the app on disk
+	app     fs.FS  // the same app
 	imports *mapping
 	clients *hub
 	refresh bool // the react-refresh plugin is on
@@ -96,7 +97,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
-		c: o.Compiler, styles: o.Styles, app: appRoot.FS(), imports: imports,
+		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
