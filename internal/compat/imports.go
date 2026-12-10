@@ -1,10 +1,10 @@
 // Package compat lets the app's own modules write imports that a browser does
 // not take, each kind turned on by a plugin of its own:
 //
-//   - ts-resolution-compat: as TypeScript resolves them with moduleResolution
+//   - ts-compat: as TypeScript resolves them with moduleResolution
 //     "bundler", without the extension, naming a folder for its index file, or
 //     through the paths of tsconfig.json.
-//   - css-import-compat: a style sheet, as bundlers allow, which adds it to the
+//   - css-compat: a style sheet, as bundlers allow, which adds it to the
 //     page.
 //
 // Each import is rewritten to the file it means. Only the app's modules are
@@ -12,6 +12,7 @@
 package compat
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -24,26 +25,26 @@ import (
 
 // The names package.json enables the plugins by.
 const (
-	TSResolutionPlugin = "ts-resolution-compat"
-	CSSImportPlugin    = "css-import-compat"
+	TSPlugin  = "ts-compat"
+	CSSPlugin = "css-compat"
 )
 
 // Imports says which kinds of import an app's plugins allow.
 type Imports struct {
-	TSResolution bool
-	CSSImport    bool
+	TS  bool
+	CSS bool
 }
 
 // Of returns what plugins allow.
 func Of(plugins []string) Imports {
 	return Imports{
-		TSResolution: slices.Contains(plugins, TSResolutionPlugin),
-		CSSImport:    slices.Contains(plugins, CSSImportPlugin),
+		TS:  slices.Contains(plugins, TSPlugin),
+		CSS: slices.Contains(plugins, CSSPlugin),
 	}
 }
 
 // Any reports whether modules need rewriting at all.
-func (i Imports) Any() bool { return i.TSResolution || i.CSSImport }
+func (i Imports) Any() bool { return i.TS || i.CSS }
 
 // Needs names the plugins that an import of the app needs and i lacks. as is
 // the specifier as written in importer, and target the file it resolves to,
@@ -51,12 +52,15 @@ func (i Imports) Any() bool { return i.TSResolution || i.CSSImport }
 // has attributes, which make it the web's own kind of import.
 func (i Imports) Needs(importer, as, target string, with bool) []string {
 	var needs []string
-	exact := strings.HasPrefix(as, ".") && path.Join(path.Dir(importer), as) == target
-	if !i.TSResolution && !exact {
-		needs = append(needs, TSResolutionPlugin)
+	written := path.Join(path.Dir(importer), as)
+	// TypeScript lets an import name the .js that a file is built to.
+	built := slices.Contains(compiledExts, path.Ext(target)) && written == strings.TrimSuffix(target, path.Ext(target))+".js"
+	exact := strings.HasPrefix(as, ".") && (written == target || built)
+	if !i.TS && !exact {
+		needs = append(needs, TSPlugin)
 	}
-	if !i.CSSImport && !with && path.Ext(target) == ".css" {
-		needs = append(needs, CSSImportPlugin)
+	if !i.CSS && !with && path.Ext(target) == ".css" {
+		needs = append(needs, CSSPlugin)
 	}
 	return needs
 }
@@ -93,21 +97,28 @@ func Resolve(b api.PluginBuild, appDir string, args api.OnResolveArgs) (string, 
 	return found.Path, true
 }
 
+// compiledExts are the extensions of the files that are built as .js.
+var compiledExts = []string{".tsx", ".ts", ".jsx"}
+
 // moduleExts are the extensions of the files a browser can run, compiled or
 // not.
-var moduleExts = []string{".tsx", ".ts", ".jsx", ".js", ".mjs"}
+var moduleExts = append([]string{".js", ".mjs"}, compiledExts...)
 
-// Rewrite points the imports in code, the compiled module of the app file
-// named file, at the files they mean. A style sheet's import is pointed at the
-// module StyleModule writes beside it. An import that needs a plugin the app
-// does not have is an error.
-func (i Imports) Rewrite(appDir, file, code string) (string, error) {
+// Rewrite checks the imports in code, the compiled module of the app file
+// named file: one that a browser could not load is an error, since the page
+// would be blank with nothing said. With a plugin, it also points the imports
+// at the files they mean, a style sheet's at the module StyleModule writes
+// beside it, and minify says to print the result minified. Without one, code
+// is returned as it is.
+func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error) {
 	dir := filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file)))
 	result := api.Build(api.BuildOptions{
 		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: dir, Sourcefile: path.Base(file), Loader: api.LoaderJS},
 		AbsWorkingDir: appDir,
 		Bundle:        true, Write: false, TreeShaking: api.TreeShakingFalse,
-		Platform: api.PlatformBrowser, Format: api.FormatESModule, Charset: api.CharsetUTF8,
+		// Not the browser platform, which would replace process.env.NODE_ENV.
+		Platform: api.PlatformNeutral, Format: api.FormatESModule, Charset: api.CharsetUTF8,
+		MinifyWhitespace: minify, MinifySyntax: minify, MinifyIdentifiers: minify,
 		LogLevel: api.LogLevelSilent,
 		Plugins: []api.Plugin{{Name: "compat", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -126,6 +137,9 @@ func (i Imports) Rewrite(appDir, file, code string) (string, error) {
 				inApp, err := filepath.Rel(appDir, target)
 				if err != nil {
 					return asWritten, err
+				}
+				if !strings.HasPrefix(filepath.ToSlash(inApp), "src/") {
+					return asWritten, fmt.Errorf("imports %q, which is outside src: only what is under src is served", args.Path)
 				}
 				if needs := i.Needs(file, args.Path, filepath.ToSlash(inApp), len(args.With) > 0); len(needs) > 0 {
 					return asWritten, Missing(file, args.Path, needs)
@@ -146,6 +160,14 @@ func (i Imports) Rewrite(appDir, file, code string) (string, error) {
 			})
 		}}},
 	})
+	for _, e := range result.Errors {
+		if e.PluginName == "compat" {
+			return "", errors.New(e.Text)
+		}
+	}
+	if !i.Any() {
+		return code, nil // what else is wrong with it is the browser's to say
+	}
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
 	}
@@ -155,9 +177,10 @@ func (i Imports) Rewrite(appDir, file, code string) (string, error) {
 // StyleModule is the module that importing the style sheet named name loads:
 // it adds the sheet, which sits beside it, to the page.
 func StyleModule(name string) string {
+	url, _ := json.Marshal("./" + name) // not actionable: a string always marshals
 	return `const link = document.createElement("link");
 link.rel = "stylesheet";
-link.href = new URL("./` + name + `", import.meta.url).href;
+link.href = new URL(` + string(url) + `, import.meta.url).href;
 document.head.append(link);
 `
 }

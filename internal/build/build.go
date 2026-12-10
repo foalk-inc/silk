@@ -185,12 +185,22 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, imports comp
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
-			if content, err = builtModule(imports, appDir, filepath.ToSlash(rel), code); err != nil {
+			code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, true)
+			if err == nil {
+				content, err = relativeImports(code)
+			}
+			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
 			target = filepath.Join(outDir, filepath.FromSlash(builtName(filepath.ToSlash(rel))))
-		case imports.Any() && (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
-			if content, err = builtModule(imports, appDir, filepath.ToSlash(rel), string(content)); err != nil {
+		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+			// A plain module is copied as it is, unless a plugin has its
+			// imports rewritten.
+			code, err := imports.Rewrite(appDir, filepath.ToSlash(rel), string(content), false)
+			if err == nil && imports.Any() {
+				content, err = relativeImports(code)
+			}
+			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
 		}
@@ -201,28 +211,17 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, imports comp
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if imports.CSSImport && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
+		if imports.CSS && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
 			// What an import of the style sheet loads.
+			if _, err := os.Stat(name + ".js"); err == nil {
+				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))
+			}
 			if err := os.WriteFile(target+".js", []byte(compat.StyleModule(filepath.Base(target))), 0o644); err != nil {
 				return err
 			}
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
-}
-
-// builtModule readies the compiled code of the app file named file for the
-// output: the imports its plugins allow are rewritten, and then point at the
-// built files.
-func builtModule(imports compat.Imports, appDir, file, code string) ([]byte, error) {
-	if imports.Any() {
-		rewritten, err := imports.Rewrite(appDir, file, code)
-		if err != nil {
-			return nil, err
-		}
-		code = rewritten
-	}
-	return relativeImports(code)
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
@@ -306,10 +305,6 @@ func builtPage(page, head string) string {
 // compiler prints, always in double quotes.
 var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
 
-// styleImport matches an import of a style sheet for its effect, which only a
-// bundler allows. One with attributes is the web's own.
-var styleImport = regexp.MustCompile(`\bimport\s*"(\.\.?/[^"]*\.css)"\s*;`)
-
 // relativeImports points relative imports at the built files: an import of
 // Counter.tsx must load Counter.js. An import without an extension is an
 // error, as it is in dev.
@@ -327,10 +322,7 @@ func relativeImports(code string) ([]byte, error) {
 		return m[1] + `"` + specifier + `"`
 	})
 	if missing != "" {
-		return nil, fmt.Errorf("imports %q without its file name; write the extension, or add %q to udone.plugins in package.json", missing, compat.TSResolutionPlugin)
-	}
-	if sheet := styleImport.FindStringSubmatch(built); sheet != nil {
-		return nil, fmt.Errorf("imports %q, which a browser cannot load; add %q to udone.plugins in package.json", sheet[1], compat.CSSImportPlugin)
+		return nil, fmt.Errorf("imports %q without its file name; write the extension, or add %q to udone.plugins in package.json", missing, compat.TSPlugin)
 	}
 	return []byte(built), nil
 }

@@ -319,19 +319,18 @@ func TestRelativeImports(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		"parent":                    {code: `export { b } from "../b.tsx";`, want: `export { b } from "../b.js";`},
-		"tsx":                       {code: `import "./c.tsx";`, want: `import "./c.js";`},
-		"ts":                        {code: `import "./c.ts";`, want: `import "./c.js";`},
-		"jsx":                       {code: `import "./c.jsx";`, want: `import "./c.js";`},
-		"js":                        {code: `import "./c.js";`, want: `import "./c.js";`},
-		"dynamic":                   {code: `import("./d.ts")`, want: `import("./d.js")`},
-		"minified":                  {code: `import o from"./A.tsx";import"./c.ts";export{b}from"../b.js";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
-		"a style sheet":             {code: `import "./e.css";`, wantErr: "css-import-compat"},
-		"CSS as the web imports it": {code: `import sheet from "./e.css" with { type: "css" };`, want: `import sheet from "./e.css" with { type: "css" };`},
-		"package":                   {code: `import "solid-js/web";`, want: `import "solid-js/web";`},
-		"string literal":            {code: `const s = "./f";`, want: `const s = "./f";`},
-		"extensionless":             {code: `import A from "./A";`, wantErr: `imports "./A" without its file name`},
-		"directory":                 {code: `import A from "./parts/";`, wantErr: `imports "./parts/" without its file name`},
+		"parent":         {code: `export { b } from "../b.tsx";`, want: `export { b } from "../b.js";`},
+		"tsx":            {code: `import "./c.tsx";`, want: `import "./c.js";`},
+		"ts":             {code: `import "./c.ts";`, want: `import "./c.js";`},
+		"jsx":            {code: `import "./c.jsx";`, want: `import "./c.js";`},
+		"js":             {code: `import "./c.js";`, want: `import "./c.js";`},
+		"dynamic":        {code: `import("./d.ts")`, want: `import("./d.js")`},
+		"minified":       {code: `import o from"./A.tsx";import"./c.ts";export{b}from"../b.js";`, want: `import o from"./A.js";import"./c.js";export{b}from"../b.js";`},
+		"other file":     {code: `import "./e.css";`, want: `import "./e.css";`},
+		"package":        {code: `import "solid-js/web";`, want: `import "solid-js/web";`},
+		"string literal": {code: `const s = "./f";`, want: `const s = "./f";`},
+		"extensionless":  {code: `import A from "./A";`, wantErr: `imports "./A" without its file name`},
+		"directory":      {code: `import A from "./parts/";`, wantErr: `imports "./parts/" without its file name`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

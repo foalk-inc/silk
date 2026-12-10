@@ -175,7 +175,7 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugins := []string{CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin, tailwind.Plugin, compat.TSResolutionPlugin, compat.CSSImportPlugin}; !slices.Contains(plugins, plugin) {
+		if plugins := []string{CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin, tailwind.Plugin, compat.TSPlugin, compat.CSSPlugin}; !slices.Contains(plugins, plugin) {
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, strings.Join(plugins, ", "))
 		}
 	}
@@ -430,6 +430,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					return nil, fmt.Errorf(`%s imports %q, which a browser takes only as: with { type: "json" }`, importer, imp.Original)
 				}
 				continue
+			}
+			if ext := path.Ext(imp.Path); ofApp && (ext == ".css" || ext == ".json") && len(imp.With) == 0 {
+				return nil, fmt.Errorf("%s imports %q, a %s file of a package, which a browser cannot load as a module", importer, imp.Original, ext)
 			}
 			if strings.HasPrefix(imp.Original, ".") {
 				// A browser loads the file as written, without trying

@@ -3,6 +3,7 @@ package compat
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,7 +33,7 @@ func testApp(t *testing.T) string {
 	return app
 }
 
-var all = Imports{TSResolution: true, CSSImport: true}
+var all = Imports{TS: true, CSS: true}
 
 func TestImports_Rewrite(t *testing.T) {
 	app := testApp(t)
@@ -58,7 +59,7 @@ func TestImports_Rewrite(t *testing.T) {
 				tt.file = "src/main.tsx"
 			}
 
-			got, err := all.Rewrite(app, tt.file, tt.code)
+			got, err := all.Rewrite(app, tt.file, tt.code, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, tt.want)
@@ -78,7 +79,7 @@ func TestImports_Rewrite_Refused(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := all.Rewrite(app, "src/main.tsx", tt.code)
+			_, err := all.Rewrite(app, "src/main.tsx", tt.code, false)
 
 			assert.ErrorContains(t, err, tt.want)
 		})
@@ -93,7 +94,7 @@ import.meta.hot?.accept();
 export default function App() { return a; }
 `
 
-	got, err := all.Rewrite(testApp(t), "src/main.tsx", code)
+	got, err := all.Rewrite(testApp(t), "src/main.tsx", code, false)
 
 	require.NoError(t, err)
 	for _, want := range []string{`from "./lib/utils.ts"`, "unused = 1", "import.meta.hot?.accept()", "function App()", "as default"} {
@@ -110,15 +111,64 @@ func TestImports_Rewrite_MissingPlugin(t *testing.T) {
 		code    string
 		want    string
 	}{
-		"no extension":  {imports: Imports{CSSImport: true}, code: `import "./App";`, want: TSResolutionPlugin},
-		"an alias":      {imports: Imports{CSSImport: true}, code: `import "@/lib/utils";`, want: TSResolutionPlugin},
-		"a style sheet": {imports: Imports{TSResolution: true}, code: `import "./index.css";`, want: CSSImportPlugin},
+		"no extension":  {imports: Imports{CSS: true}, code: `import "./App";`, want: TSPlugin},
+		"an alias":      {imports: Imports{CSS: true}, code: `import "@/lib/utils";`, want: TSPlugin},
+		"a style sheet": {imports: Imports{TS: true}, code: `import "./index.css";`, want: CSSPlugin},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := tt.imports.Rewrite(app, "src/main.tsx", tt.code)
+			_, err := tt.imports.Rewrite(app, "src/main.tsx", tt.code, false)
 
 			assert.ErrorContains(t, err, tt.want)
 		})
 	}
+}
+
+// Without plugins nothing is rewritten, but an import that would leave the
+// page blank is still an error.
+func TestImports_Rewrite_NoPlugins(t *testing.T) {
+	app := testApp(t)
+	tests := map[string]struct {
+		code    string
+		wantErr string
+	}{
+		"an alias":                  {code: `import "@/lib/utils";`, wantErr: TSPlugin},
+		"a style sheet":             {code: `import "./index.css";`, wantErr: CSSPlugin},
+		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: "not a module"},
+		"a file as written":         {code: `import   "./App.tsx";`},
+		"the .js a file builds to":  {code: `import   "./lib/utils.js";`},
+		"a style sheet in a string": {code: `const example = 'import "./index.css";';`},
+		"a package":                 {code: `import   "react";`},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := Imports{}.Rewrite(app, "src/main.tsx", tt.code, true)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.code, got)
+		})
+	}
+}
+
+func TestImports_Rewrite_OutsideSrc(t *testing.T) {
+	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../tsconfig.json";`, false)
+
+	assert.ErrorContains(t, err, "outside src")
+}
+
+// What the compiler left for the build to decide stays: esbuild must not
+// answer process.env.NODE_ENV itself, and a minified module stays minified.
+func TestImports_Rewrite_Production(t *testing.T) {
+	code := `import{a}from"./lib/utils";export const dev=process.env.NODE_ENV!=="production",b=a;`
+
+	got, err := all.Rewrite(testApp(t), "src/main.tsx", code, true)
+
+	require.NoError(t, err)
+	assert.Contains(t, got, "process.env.NODE_ENV")
+	assert.Contains(t, got, `"./lib/utils.ts"`)
+	assert.Less(t, strings.Count(got, "\n"), 3, "minified: %s", got)
 }

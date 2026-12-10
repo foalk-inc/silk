@@ -174,15 +174,22 @@ func (s *server) change(ctx context.Context, name string) message {
 	case ext == ".css":
 		s.log.Info("hmr: css", "id", id)
 		return message{Type: "css", ID: id}
+	case (ext == ".js" || ext == ".mjs") && strings.HasPrefix(name, "src/"):
+		if source, err := fs.ReadFile(s.app, name); err == nil {
+			if _, err := s.compat.Rewrite(s.appDir, name, string(source), false); err != nil {
+				s.log.Error("hmr: import", "id", id, "err", err)
+				return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
+			}
+		}
 	case importmap.Compiled(ext):
 		source, err := fs.ReadFile(s.app, name)
 		if err != nil {
 			return message{Type: "reload"}
 		}
 		code, err := s.c.Compile(ctx, path.Base(name), source)
-		if err == nil && s.compat.Any() {
+		if err == nil {
 			// For its errors, which the page then shows.
-			_, err = s.compat.Rewrite(s.appDir, name, code)
+			_, err = s.compat.Rewrite(s.appDir, name, code, false)
 		}
 		if err != nil {
 			s.log.Error("hmr: compile", "id", id, "err", err)

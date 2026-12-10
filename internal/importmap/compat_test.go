@@ -36,7 +36,7 @@ func TestMake_Compat(t *testing.T) {
 	app, pkgDir := bundlerApp(t)
 	c := jsx.Compiler{ImportSource: "react"}
 
-	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSImportPlugin, compat.TSResolutionPlugin})
+	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, compat.TSPlugin})
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"greet": "greet@1.0.0/index.js"}, made.Imports, "an alias is not a package, and what a style sheet imports is not either")
@@ -47,8 +47,8 @@ func TestMake_CompatMissing(t *testing.T) {
 		plugins []string
 		want    string
 	}{
-		"no resolution": {plugins: []string{compat.CSSImportPlugin}, want: compat.TSResolutionPlugin},
-		"no CSS import": {plugins: []string{compat.TSResolutionPlugin}, want: compat.CSSImportPlugin},
+		"no resolution": {plugins: []string{compat.CSSPlugin}, want: compat.TSPlugin},
+		"no CSS import": {plugins: []string{compat.TSPlugin}, want: compat.CSSPlugin},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -60,4 +60,17 @@ func TestMake_CompatMissing(t *testing.T) {
 			assert.ErrorContains(t, err, tt.want)
 		})
 	}
+}
+
+// A package's style sheet is not a module, with the plugins or without.
+func TestMake_PackageStyleSheet(t *testing.T) {
+	app, pkgDir := bundlerApp(t)
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "greet", "style.css"), []byte(`p {}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(pkgDir, "greet", "package.json"), []byte(`{"name": "greet", "version": "1.0.0"}`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte(`import "greet/style.css";`), 0o644))
+	c := jsx.Compiler{ImportSource: "react"}
+
+	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin})
+
+	assert.ErrorContains(t, err, "a .css file of a package")
 }

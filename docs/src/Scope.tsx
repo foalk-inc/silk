@@ -61,12 +61,12 @@ const handled: readonly Handled[] = [
     since: "0.4.0",
   },
   {
-    name: "Imports as TypeScript resolves them (ts-resolution-compat plugin)",
+    name: "Imports as TypeScript resolves them (ts-compat plugin)",
     body: "Without extensions, and through tsconfig.json paths. Only your app's imports are rewritten.",
     since: "0.4.0",
   },
   {
-    name: "Imports of style sheets (css-import-compat plugin)",
+    name: "Imports of style sheets (css-compat plugin)",
     body: 'import "./index.css" adds the sheet to the page.',
     since: "0.4.0",
   },

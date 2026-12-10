@@ -26,7 +26,7 @@ func TestBuild_Compat(t *testing.T) {
 		"src/old/index.js": `export { a as b } from "../lib/a";`,
 		"src/style.css":    `p { color: red }`,
 	})
-	plugins := []string{compat.CSSImportPlugin, compat.TSResolutionPlugin}
+	plugins := []string{compat.CSSPlugin, compat.TSPlugin}
 	recordPath := filepath.Join(app, "js.importmap.json")
 	made, err := importmap.Read(recordPath)
 	require.NoError(t, err)
