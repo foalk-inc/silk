@@ -11,11 +11,13 @@ export default function AgentPrompt() {
       <div class="start-box">
         <div class="start-bar">
           <p>Paste this into any coding agent.</p>
+        </div>
+        <div class="start-code">
+          <pre class="agent-prompt">
+            <code>{prompt}</code>
+          </pre>
           <CopyButton text={prompt} />
         </div>
-        <pre class="agent-prompt">
-          <code>{prompt}</code>
-        </pre>
       </div>
     </div>
   );

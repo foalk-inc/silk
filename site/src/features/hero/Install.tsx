@@ -32,14 +32,16 @@ export default function Install() {
             name={(way) => way.name}
             onSelect={setCurrent}
           />
+        </div>
+        <div class="start-code">
+          <pre class="install-command">
+            <code>
+              <span class="prompt">{current().prompt}</span>
+              {current().command}
+            </code>
+          </pre>
           <CopyButton text={current().command} />
         </div>
-        <pre class="install-command">
-          <code>
-            <span class="prompt">{current().prompt}</span>
-            {current().command}
-          </code>
-        </pre>
       </div>
     </div>
   );
