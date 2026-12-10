@@ -254,7 +254,7 @@ func metrics(a, b []browser.Sample) []Metric {
 		low, high := bootstrapDifference(x, y)
 		base := median(x)
 		out = append(out, Metric{
-			Name: m.name, Unit: m.unit, A: summarize(x), B: summarize(y),
+			Name: m.name, Unit: m.unit, A: Summarize(x), B: Summarize(y),
 			Change: percentOf(median(y)-base, base), Low: percentOf(low, base), High: percentOf(high, base),
 		})
 	}
@@ -285,7 +285,9 @@ func percentOf(part, whole float64) float64 {
 	return 100 * part / whole
 }
 
-func summarize(v []float64) Stats {
+// Summarize is the median, quartiles, spread and maximum of v, which must
+// not be empty.
+func Summarize(v []float64) Stats {
 	s := slices.Clone(v)
 	slices.Sort(s)
 	mean := 0.0

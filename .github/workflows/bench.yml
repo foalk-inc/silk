@@ -89,6 +89,11 @@ jobs:
         run: |
           go run ./bench/build -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -builds "$BUILDS" -n "$LOADS" \
             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/build.json"
+      - name: Edits in the dev server, against Vite
+        env:
+          EDITS: ${{ inputs.runs && '30' || '2' }}
+        run: |
+          go run ./bench/hmr -udone "$RUNNER_TEMP/udone" -wasm "$WASM" -n "$EDITS"             -commit "$(git rev-parse --short HEAD)" -json "$RUNNER_TEMP/hmr.json"
       - name: Page load of a build
         env:
           PAGE_RUNS: ${{ inputs.runs && '40' || '2' }}
