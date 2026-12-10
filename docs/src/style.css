@@ -178,94 +178,12 @@ h3 {
   max-width: var(--reading-width);
 }
 
-/* ---------- Buttons ---------- */
-.btn {
-  display: inline-block;
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius);
-  font-weight: 600;
-  text-decoration: none;
-  border: 1px solid transparent;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-  color: var(--accent-text);
-}
-
-.btn-secondary {
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-elevated);
-  color: var(--text);
-}
-
-/* ---------- Hero ---------- */
-.hero {
-  padding: var(--space-5) 0 var(--space-3);
-  max-width: var(--reading-width);
-}
-
-.hero-eyebrow {
-  color: var(--text-dim);
-  margin: 0;
-}
-
-.hero-title {
-  font-size: clamp(2.25rem, 8vw, 4rem);
-  margin: var(--space-2) 0 var(--space-3);
-  letter-spacing: -0.02em;
-}
-
-.hero-lead {
-  font-size: 1.15rem;
-  color: var(--text-dim);
-  margin: 0;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  margin-top: var(--space-4);
-}
-
-/* ---------- Cards and lists ---------- */
-.goal-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: grid;
-  gap: var(--space-2);
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
-}
-
-.goal-item {
-  padding: var(--space-3);
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-}
-
-.card-grid,
 .adr-list {
   list-style: none;
   padding: 0;
   margin: 0;
   display: grid;
   gap: var(--space-3);
-}
-
-.card-grid {
-  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
 }
 
 .card {

@@ -1,0 +1,11 @@
+// udone.dev: the static output of site/ (with the demos under demo/), served
+// by a Worker with static assets and no script. Deployed by
+// .github/workflows/sites.yml.
+{
+  "name": "udone-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "../site/dist" },
+  "routes": [{ "pattern": "udone.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}
