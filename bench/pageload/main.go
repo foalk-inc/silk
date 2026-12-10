@@ -152,7 +152,7 @@ func run(ctx context.Context, dist, tree string, port int, chrome string, runs, 
 			results[variant] = append(results[variant], s)
 		}
 	}
-	r := Report{
+	r := report{
 		Date: time.Now().UTC().Format(time.DateOnly), Commit: commit, Browser: browser.version, Protocol: "h2",
 		RTT: rtt, Mbps: mbps, Runs: runs, Stalled: stuck, Metrics: compare(results),
 	}
@@ -183,8 +183,8 @@ type sample struct {
 // stalled is how long a load may take before it counts as stuck, not slow.
 const stalled = 10 * time.Second
 
-// Report is what a run found, and the file -json writes.
-type Report struct {
+// report is what a run found, and the file -json writes.
+type report struct {
 	Date     string         `json:"date"`
 	Commit   string         `json:"commit,omitempty"`
 	Browser  string         `json:"browser"`
@@ -193,23 +193,23 @@ type Report struct {
 	Mbps     float64        `json:"mbps"` // 0: unlimited
 	Runs     int            `json:"runs"` // per variant, stalled ones included
 	Stalled  map[string]int `json:"stalled"`
-	Metrics  []Metric       `json:"metrics"`
+	Metrics  []metric       `json:"metrics"`
 }
 
-// Metric compares one measure of the two variants. Change is that of the
+// metric compares one measure of the two variants. Change is that of the
 // median, in percent, and Low and High bound it at 95%.
-type Metric struct {
+type metric struct {
 	Name    string  `json:"name"`
 	Unit    string  `json:"unit"`
-	Plain   Stats   `json:"plain"`
-	Preload Stats   `json:"preload"`
+	Plain   stats   `json:"plain"`
+	Preload stats   `json:"preload"`
 	Change  float64 `json:"change"`
 	Low     float64 `json:"low"`
 	High    float64 `json:"high"`
 }
 
-// Stats summarizes the runs of one variant.
-type Stats struct {
+// stats summarizes the runs of one variant.
+type stats struct {
 	Median float64 `json:"median"`
 	P25    float64 `json:"p25"`
 	P75    float64 `json:"p75"`
@@ -217,7 +217,7 @@ type Stats struct {
 	Max    float64 `json:"max"`
 }
 
-func compare(results map[string][]sample) []Metric {
+func compare(results map[string][]sample) []metric {
 	column := func(variant string, f func(sample) float64) []float64 {
 		var out []float64
 		for _, s := range results[variant] {
@@ -235,12 +235,12 @@ func compare(results map[string][]sample) []Metric {
 		{"transferred", "kB", func(s sample) float64 { return s.Bytes / 1000 }},
 		{"roundTrips", "", func(s sample) float64 { return float64(s.Waves) }},
 	}
-	var metrics []Metric
+	var metrics []metric
 	for _, m := range measures {
 		a, b := column("plain", m.f), column("preload", m.f)
 		low, high := bootstrapDifference(a, b)
 		base := median(a)
-		metrics = append(metrics, Metric{
+		metrics = append(metrics, metric{
 			Name: m.name, Unit: m.unit, Plain: summarize(a), Preload: summarize(b),
 			Change: 100 * (median(b) - base) / base, Low: 100 * low / base, High: 100 * high / base,
 		})
@@ -248,10 +248,10 @@ func compare(results map[string][]sample) []Metric {
 	return metrics
 }
 
-func (r Report) write(w io.Writer) {
+func (r report) write(w io.Writer) {
 	fmt.Fprintf(w, "%s, %s, rtt %d ms, %.0f Mbit/s, %d runs per variant, stalled %v\n", r.Browser, r.Protocol, r.RTT, r.Mbps, r.Runs, r.Stalled)
 	fmt.Fprintf(w, "\n%-12s %36s %36s  %s\n", "", "plain (median [p25 p75] cv max)", "preload (median [p25 p75] cv max)", "change of the median, 95% interval")
-	cell := func(s Stats) string {
+	cell := func(s stats) string {
 		return fmt.Sprintf("%.0f [%.0f %.0f] %.1f%% %.0f", s.Median, s.P25, s.P75, s.CV, s.Max)
 	}
 	for _, m := range r.Metrics {
@@ -260,7 +260,7 @@ func (r Report) write(w io.Writer) {
 	fmt.Fprintln(w, "\nThe change is real only if its interval excludes 0; a cv above 5% means the machine was not quiet.")
 }
 
-func summarize(v []float64) Stats {
+func summarize(v []float64) stats {
 	s := slices.Clone(v)
 	slices.Sort(s)
 	mean := 0.0
@@ -272,7 +272,7 @@ func summarize(v []float64) Stats {
 	for _, x := range s {
 		variance += (x - mean) * (x - mean)
 	}
-	return Stats{
+	return stats{
 		Median: median(s), P25: quantile(s, 0.25), P75: quantile(s, 0.75),
 		CV: 100 * math.Sqrt(variance/float64(len(s)-1)) / mean, Max: s[len(s)-1],
 	}
@@ -346,7 +346,10 @@ func serve(root, tree string, port int, http1 bool) (*http.Server, error) {
 		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: protocols},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	go srv.ServeTLS(ln, "", "") // ends with srv.Close
+	go func() {
+		// ServeTLS returns http.ErrServerClosed once srv.Close ends it; there is no other caller to tell.
+		_ = srv.ServeTLS(ln, "", "") // not actionable: the server only ends with srv.Close
+	}()
 	return srv, nil
 }
 
@@ -413,7 +416,7 @@ func launch(ctx context.Context, chrome string) (*browser, error) {
 				break
 			}
 		}
-		go func() { _, _ = stderr.Read(chunk) }() // drain
+		go func() { _, _ = io.Copy(io.Discard, stderr) }() // not actionable: keeps Chrome from blocking on a full pipe
 	}()
 	b := &browser{cmd: cmd, dir: dir, waiting: map[int64]chan json.RawMessage{}}
 	var url string
@@ -421,7 +424,7 @@ func launch(ctx context.Context, chrome string) (*browser, error) {
 	case url = <-endpoint:
 	case <-time.After(30 * time.Second):
 		b.close()
-		return nil, errors.New("Chrome did not start")
+		return nil, errors.New("the browser did not start")
 	}
 	b.conn, _, err = websocket.Dial(ctx, url, nil)
 	if err != nil {
@@ -443,13 +446,13 @@ func launch(ctx context.Context, chrome string) (*browser, error) {
 
 func (b *browser) close() {
 	if b.conn != nil {
-		_ = b.conn.CloseNow()
+		_ = b.conn.CloseNow() // not actionable: closing
 	}
 	if b.cmd.Process != nil {
-		_ = b.cmd.Process.Kill()
-		_ = b.cmd.Wait()
+		_ = b.cmd.Process.Kill() // not actionable: it may have exited already
+		_ = b.cmd.Wait()         // not actionable: reports the kill
 	}
-	_ = os.RemoveAll(b.dir)
+	_ = os.RemoveAll(b.dir) // not actionable: a temporary directory
 }
 
 // read hands each answer to the call that waits for it; events are ignored.
@@ -559,7 +562,10 @@ func (b *browser) measure(ctx context.Context, url string, n network) (sample, e
 	if err := b.call(ctx, "", "Target.createBrowserContext", nil, &created); err != nil {
 		return sample{}, err
 	}
-	defer b.call(context.WithoutCancel(ctx), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": created.ID}, nil)
+	defer func() {
+		// not actionable: the context only holds this load, and the browser ends with the run
+		_ = b.call(context.WithoutCancel(ctx), "", "Target.disposeBrowserContext", map[string]any{"browserContextId": created.ID}, nil)
+	}()
 	var target struct {
 		ID string `json:"targetId"`
 	}
