@@ -65,6 +65,15 @@ export default function PackageManagement() {
         sends each to the real file. The packages stay as published, and the hash is the real
         file's.
       </p>
+      <p>
+        Some packages, such as icon libraries, have an entry that only re-exports thousands of
+        files. A browser would load every one before the page could run. When such a package is
+        marked <code>"sideEffects": false</code>, the import map points its name at a small module
+        that re-exports just the names your app imports. The record lists these under{" "}
+        <code>barrels</code>, and <code>dev</code> remakes it when you import a new name. The
+        package loads as published instead if you import it whole (<code>import * as</code> or{" "}
+        <code>import()</code>), or if another package imports it too.
+      </p>
 
       <h2>When versions change</h2>
       <ul>
