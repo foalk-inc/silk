@@ -1,0 +1,100 @@
+import { For, Show } from "solid-js";
+import CodeBlock from "../../components/CodeBlock.tsx";
+import { results, type Metric, type Report } from "./benchmarks.data.ts";
+
+const reproduce = `udone -cdn https://127.0.0.1:8443/npm/ -out dist build
+go run ./bench/pageload -dist dist -tree <cache>/trees/<lock id> -json report.json`;
+
+function metric(report: Report, name: string): Metric {
+  const found = report.metrics.find((m) => m.name === name);
+  if (!found) throw new Error(`benchmark ${report.protocol} ${report.rttMs} ms has no ${name}`);
+  return found;
+}
+
+function percent(n: number): string {
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(0)}%`;
+}
+
+function network(report: Report): string {
+  if (report.rttMs === 0 && report.mbps === 0) return "No emulation (loopback)";
+  const bandwidth = report.mbps === 0 ? "unlimited" : `${report.mbps} Mbit/s`;
+  return `${report.protocol === "h2" ? "HTTP/2" : "HTTP/1.1"}, ${report.rttMs} ms round trip, ${bandwidth}`;
+}
+
+export default function Benchmarks() {
+  return (
+    <>
+      <p>
+        Time until the page shows its first content, and until its largest paint, for the same
+        build of this site with and without the <code>modulepreload</code> links that{" "}
+        <code>build</code> writes. Lower is better. Each row is the median of {results[0]?.runs}{" "}
+        loads, each in a fresh browser context with caches off; the interval is the 95% range of
+        the change, so a change whose interval includes 0 is not a result.
+      </p>
+
+      <For each={results}>
+        {(report) => (
+          <section>
+            <h2>{network(report)}</h2>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Measure</th>
+                  <th scope="col">Without</th>
+                  <th scope="col">With</th>
+                  <th scope="col">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={report.rttMs === 0 ? ["ready", "lcp"] : ["ready", "lcp", "roundTrips"]}>
+                  {(name) => {
+                    const m = metric(report, name);
+                    return (
+                      <tr>
+                        <th scope="row">{label[name]}</th>
+                        <td>{m.plain.median.toFixed(0)} {m.unit}</td>
+                        <td>{m.preload.median.toFixed(0)} {m.unit}</td>
+                        <td>
+                          {percent(m.change)} ({percent(m.low)} to {percent(m.high)})
+                        </td>
+                      </tr>
+                    );
+                  }}
+                </For>
+              </tbody>
+            </table>
+            <Show when={Object.values(report.stalled).some((n) => n > 0)}>
+              <p>
+                Loads that hung for over 10 s and are not in the medians: without{" "}
+                {report.stalled.plain ?? 0}, with {report.stalled.preload ?? 0}, of {report.runs}.
+              </p>
+            </Show>
+          </section>
+        )}
+      </For>
+
+      <h2>What this is not</h2>
+      <ul>
+        <li>
+          A lab, not your users: {results[0]?.browser}, packages served from the same
+          machine, network speed and delay emulated by the browser.
+        </li>
+        <li>The cache is empty on every load. A repeat visit is faster for both.</li>
+        <li>One app, this site. Another with a deeper or shallower import graph moves the numbers.</li>
+      </ul>
+
+      <h2>Run it yourself</h2>
+      <CodeBlock code={reproduce} label="Reproduce" />
+      <p>
+        The tool is <code>bench/pageload</code> in the repository, and the numbers above are its{" "}
+        <code>-json</code> output, taken at revision <code>{results[0]?.commit}</code>.
+      </p>
+    </>
+  );
+}
+
+const label: Record<string, string> = {
+  ready: "First content",
+  lcp: "Largest paint",
+  roundTrips: "Round trips in a row",
+};
