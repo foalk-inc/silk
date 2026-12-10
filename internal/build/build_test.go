@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,7 +39,7 @@ func testBuildApp(tb testing.TB, files map[string]string) string {
 				"greet":        "greet@1.0.0/index.js",
 				"@solidjs/web": "@solidjs/web@2.0.5/dist/web.js", // the compiler's import
 			},
-			Integrity: map[string]string{"greet@1.0.0/index.js": "sha384-x"},
+			Integrity: map[string]string{"greet@1.0.0/index.js": "sha384-x", "@solidjs/web@2.0.5/dist/web.js": "sha384-y"},
 			Preload:   []string{"greet@1.0.0/index.js"},
 		},
 	}
@@ -86,7 +88,7 @@ func TestBuild(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
 
 	var built []string
 	require.NoError(t, filepath.WalkDir(out, func(name string, entry os.DirEntry, err error) error {
@@ -98,8 +100,13 @@ func TestBuild(t *testing.T) {
 	}))
 	script, main := readHashed(t, out, "src/main.js")
 	hashedStyle, hashedStyleCode := readHashed(t, out, "src/style.css")
-	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", script, "src/style.css", hashedStyle, "vendor/vendor.css"}, built,
-		"the app's modules are bundled into the entry's file")
+	dirs, err := filepath.Glob(filepath.Join(out, "@udone", "npm", "????????"))
+	require.NoError(t, err)
+	require.Len(t, dirs, 1, "the packages are in one directory")
+	packages := "@udone/npm/" + filepath.Base(dirs[0]) + "/"
+	greet, solid := packages+"greet@1.0.0/index.js", packages+"@solidjs/web@2.0.5/dist/web.js"
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", script, "src/style.css", hashedStyle, "vendor/vendor.css", greet, solid}, built,
+		"the app's modules are bundled into the entry's file, and the packages are there too")
 	assert.Contains(t, main, `from"greet"`, "package imports stay bare for the import map, and the output is minified")
 	assert.NotContains(t, main, "Counter.js", "the app's own modules are in the file")
 	assert.NotContains(t, main, "import.meta.hot", "production code has no hot module code")
@@ -111,13 +118,19 @@ func TestBuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "a { color: blue; }", string(vendor), "CSS outside src is copied as it is")
 
+	greetCode, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(greet)))
+	require.NoError(t, err)
+	assert.Equal(t, `const e="greet@1.0.0/index.js";export{e as file};`+"\n", string(greetCode), "package files are minified")
+	solidCode, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(solid)))
+	require.NoError(t, err)
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Equal(t, `<link rel="stylesheet" href="./`+hashedStyle+`" />`+
-		`<script type="importmap">{"imports":{"@solidjs/web":"https://cdn.test/npm/@solidjs/web@2.0.5/dist/web.js","greet":"https://cdn.test/npm/greet@1.0.0/index.js"},`+
-		`"integrity":{"https://cdn.test/npm/greet@1.0.0/index.js":"sha384-x"}}</script>`+
-		`<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`+
-		`<script type="module" src="./`+script+`"></script><a href="https://example.test/">x</a>`, string(page))
+		`<script type="importmap">{"imports":{"@solidjs/web":"./`+solid+`","greet":"./`+greet+`"},`+
+		`"integrity":{"./`+solid+`":"`+integrity(solidCode)+`","./`+greet+`":"`+integrity(greetCode)+`"}}</script>`+
+		`<link rel="modulepreload" href="./`+greet+`" integrity="`+integrity(greetCode)+`">`+
+		`<script type="module" src="./`+script+`"></script><a href="https://example.test/">x</a>`, string(page),
+		"the packages load from the output, each checked against the hash of the file as written")
 }
 
 func TestBuild_Languages(t *testing.T) {
@@ -132,7 +145,7 @@ func TestBuild_Languages(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
 
 	script, main := readHashed(t, out, "src/main.js")
 	assert.NotContains(t, main, "number", "types must be stripped")
@@ -158,12 +171,12 @@ func TestBuild_Preload(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
 
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `<link rel="modulepreload" href="https://cdn.test/npm/greet@1.0.0/index.js" integrity="sha384-x">`)
-	assert.NotContains(t, string(page), `modulepreload" href="./`, "the entry's file, which holds the app, is the page's own script")
+	assert.Regexp(t, `<link rel="modulepreload" href="\./@udone/npm/[0-9a-f]{8}/greet@1\.0\.0/index\.js" integrity="sha384-[^"]+">`, string(page))
+	assert.NotContains(t, string(page), `modulepreload" href="./src/`, "the entry's file, which holds the app, is the page's own script")
 }
 
 // The page's entries share modules, which must run once, so they are
@@ -180,7 +193,7 @@ func TestBuild_Entries(t *testing.T) {
 	})
 	out := filepath.Join(app, "dist")
 
-	require.NoError(t, build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil))
+	require.NoError(t, build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil))
 
 	app, joined := readHashed(t, out, "@udone/app.js")
 	assert.Equal(t, 1, strings.Count(joined, "++"), "the shared module is there once")
@@ -298,7 +311,7 @@ func TestBuild_Modules(t *testing.T) {
 			app := testBuildApp(t, files)
 			out := filepath.Join(app, "dist")
 
-			err := build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+			err := build(t, ctx, wasmtest.Helper(t).Production(), nil, app, out, importmap.LockID([]byte(testLock)), nil)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -325,7 +338,7 @@ func TestBuild_SameOutput(t *testing.T) {
 		"src/main.js":  `console.log("plain");`,
 	})
 
-	err := build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(testLock)), nil)
+	err := build(t, ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), importmap.LockID([]byte(testLock)), nil)
 
 	assert.ErrorContains(t, err, "both build to src/main.js")
 }
@@ -338,11 +351,15 @@ func TestBuild_CommonJS(t *testing.T) {
 		Plugins: []string{importmap.CommonJSPlugin},
 		Production: importmap.Map{
 			Imports:   map[string]string{"old": "old@1.0.0/index.js"},
-			Integrity: map[string]string{"old@1.0.0/index.js": "sha384-x", "old@1.0.0/lib.js": "sha384-y"},
+			Integrity: map[string]string{"old@1.0.0/index.js": "", "old@1.0.0/lib.js": "", "old@1.0.0/helper.js": ""},
 			CommonJS:  []string{"old"},
-			Requires:  map[string]map[string]string{"old@1.0.0/index.js": {"./lib.js": "old@1.0.0/lib.js"}, "old@1.0.0/lib.js": {}},
-			Exports:   map[string][]string{"old@1.0.0/index.js": {"hello"}},
-			Fetch:     []string{"old@1.0.0/index.js", "old@1.0.0/lib.js"},
+			Requires: map[string]map[string]string{
+				"old@1.0.0/index.js":  {"./lib.js": "old@1.0.0/lib.js"},
+				"old@1.0.0/lib.js":    {"./helper.js": "old@1.0.0/helper.js"},
+				"old@1.0.0/helper.js": {},
+			},
+			Exports: map[string][]string{"old@1.0.0/index.js": {"hello"}},
+			Fetch:   []string{"old@1.0.0/helper.js", "old@1.0.0/index.js", "old@1.0.0/lib.js"},
 		},
 	}
 	app := apptest.App(t, map[string]string{
@@ -351,26 +368,61 @@ func TestBuild_CommonJS(t *testing.T) {
 	})
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
+	tree := packageTree(t, app, map[string]string{
+		// Once NODE_ENV is set, it only forwards.
+		"old@1.0.0/index.js": `'use strict'; if (process.env.NODE_ENV === 'production') { module.exports = require('./lib.js'); } else { module.exports = require('./lib.dev.js'); }`,
+		"old@1.0.0/lib.js": `/** @license old */
+"use strict";
+const helper = require("./helper.js");
+exports.hello = helper.greeting;`,
+		"old@1.0.0/helper.js": `exports.greeting = "hi";`, // not strict
+	})
 	out := filepath.Join(app, "dist")
 
-	err = build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", made.Lock, made.Plugins)
+	_, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, tree, made.Lock, made.Plugins)
 
 	require.NoError(t, err)
-	loaderName, loader := readHashed(t, out, "@udone/cjs.js")
-	assert.Contains(t, loader, `"prefix":"https://cdn.test/npm/"`, "the files load from the CDN as published")
-	assert.Contains(t, loader, `"nodeEnv":"production"`, "packages must see the production environment")
+	loaders, err := filepath.Glob(filepath.Join(out, "@udone", "cjs.*.js"))
+	require.NoError(t, err)
+	assert.Empty(t, loaders, "the CommonJS files are modules, which need no loader")
+	dirs, err := filepath.Glob(filepath.Join(out, "@udone", "npm", "????????"))
+	require.NoError(t, err)
+	require.Len(t, dirs, 1)
+	packages := "@udone/npm/" + filepath.Base(dirs[0]) + "/"
+	assert.NoFileExists(t, filepath.Join(out, filepath.FromSlash(packages), "old@1.0.0", "index.js"), "a file that only forwards is left out")
+	lib, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(packages), "old@1.0.0", "lib.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(lib), "@license old", "license comments are kept")
+	assert.Regexp(t, `import\{r as \w+\}from"\./helper\.js"`, string(lib), "it imports what it requires")
+	assert.Regexp(t, `export\{\w+ as r\}`, string(lib))
+	assert.NotContains(t, string(lib), "new Function", "a strict file is a function of the module")
+	helper, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(packages), "old@1.0.0", "helper.js"))
+	require.NoError(t, err)
+	assert.Contains(t, string(helper), "new Function(", "a file that is not strict runs as the loader would run it, since a module is strict")
 	wrapperName, wrapper := readHashed(t, out, "@udone/cjs/old.js")
+	assert.Contains(t, wrapper, `import { r } from "../npm/`+filepath.Base(dirs[0])+`/old@1.0.0/lib.js";`, "the wrapper imports the file the entry forwards to")
 	assert.Contains(t, wrapper, `export { _0 as hello };`)
-	assert.Contains(t, wrapper, `from "../`+path.Base(loaderName)+`"`, "the wrapper imports the loader by its hashed name")
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
 	assert.Contains(t, string(page), `"old":"./`+wrapperName+`"`)
-	assert.Contains(t, string(page), `<link rel="modulepreload" href="./`+loaderName+`"><link rel="modulepreload" href="./`+wrapperName+`">`,
-		"the loader and the wrapper load first thing")
-	assert.Contains(t, string(page),
-		`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/index.js" integrity="sha384-x">`+
-			`<link rel="preload" as="fetch" crossorigin href="https://cdn.test/npm/old@1.0.0/lib.js" integrity="sha384-y">`,
-		"the files the loader fetches load alongside the modules")
+	assert.Contains(t, string(page), `<link rel="modulepreload" href="./`+wrapperName+`">`+
+		`<link rel="modulepreload" href="./`+packages+`old@1.0.0/helper.js" integrity="`+integrity(helper)+`">`+
+		`<link rel="modulepreload" href="./`+packages+`old@1.0.0/lib.js" integrity="`+integrity(lib)+`">`,
+		"the wrapper and the files it needs load first thing, each checked against its hash")
+	assert.NotContains(t, string(page), "old@1.0.0/index.js")
+}
+
+func TestBuild_Packages(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{"index.html": testPage, "src/main.tsx": `import "greet";`})
+	tree := packageTree(t, app, nil)
+	apptest.Write(t, filepath.Join(tree, "greet", "index.js"), `export const file = "changed";`)
+
+	_, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), tree, importmap.LockID([]byte(testLock)), nil)
+
+	assert.ErrorContains(t, err, "greet@1.0.0/index.js in the cache does not match js.importmap.json",
+		"a package file must be the one the record names before it is minified")
 }
 
 func TestBuild_DevelopmentOnlyRecord(t *testing.T) {
@@ -384,7 +436,7 @@ func TestBuild_DevelopmentOnlyRecord(t *testing.T) {
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
 
-	err = build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", made.Lock, nil)
+	err = build(t, ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), made.Lock, nil)
 
 	assert.ErrorContains(t, err, "does not cover greet; run udone tidy", "a record from before the production map must be made again")
 }
@@ -411,7 +463,7 @@ func TestBuild_Record(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(app, "js.importmap.json")))
 			}
 
-			err := build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), "https://cdn.test/npm/", importmap.LockID([]byte(tt.lock)), tt.plugins)
+			err := build(t, ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), importmap.LockID([]byte(tt.lock)), tt.plugins)
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.FileExists(t, filepath.Join(app, "dist", "keep"), "a failed build must leave the output alone")
@@ -479,7 +531,38 @@ func TestClearOut_OtherVolume(t *testing.T) {
 }
 
 // build is Build for a test that looks at the output and not the warnings.
-func build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, cdn, lockID string, plugins []string) error {
-	_, err := Build(ctx, c, styles, appDir, outDir, "", cdn, lockID, plugins)
+// build builds the app with a package tree that packageTree writes for its
+// record.
+func build(tb testing.TB, ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, lockID string, plugins []string) error {
+	tb.Helper()
+	_, err := Build(ctx, c, styles, appDir, outDir, packageTree(tb, appDir, nil), lockID, plugins)
 	return err
+}
+
+// packageTree writes an unpacked package tree for the production files of the
+// app's record, and gives the record their hashes. A file has its content in
+// contents, or else a line that names it: an ES module, or CommonJS if the
+// record says so. Without a record, the tree is empty.
+func packageTree(tb testing.TB, app string, contents map[string]string) string {
+	tb.Helper()
+	tree := tb.TempDir()
+	name := filepath.Join(app, "js.importmap.json")
+	made, err := importmap.Read(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return tree
+	}
+	require.NoError(tb, err)
+	for file := range made.Production.Integrity {
+		content, ok := contents[file]
+		if _, commonJS := made.Production.Requires[file]; !ok && commonJS {
+			content = `"use strict"; exports.file = "` + file + `";`
+		} else if !ok {
+			content = `export const file = "` + file + `";`
+		}
+		apptest.Write(tb, filepath.Join(tree, filepath.FromSlash(importmap.TreePath(file))), content)
+		made.Production.Integrity[file] = integrity([]byte(content))
+	}
+	_, err = importmap.Write(name, &made)
+	require.NoError(tb, err)
+	return tree
 }

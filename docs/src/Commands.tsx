@@ -42,7 +42,7 @@ const commands: readonly Command[] = [
   {
     name: "build",
     body:
-      "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js; from 0.4.0 the app's own modules are bundled into one file per page. Packages stay imports of that file, so they run before any of the app's modules, and a package only an import() needs loads with the page. The other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the packages' with their hashes. Packages load from the CDN through the recorded import map, using their production files; they are served as published, so not bundled or minified. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
+      "Writes the app as static files for any host and base path. TSX, TS and JSX under src are compiled to .js; from 0.4.0 the app's own modules are bundled into one file per page. Packages stay imports of that file, so they run before any of the app's modules, and a package only an import() needs loads with the page. The other files are copied, except package.json, js.lock, js.importmap.json, dist and dotfiles. An -out inside the app, such as the default, is emptied first; one outside it is written over. The output is for production: no dev checks and no hot module code, with the compiled TSX and the CSS under src minified. index.html declares the modules the page always loads with modulepreload, so the browser need not find them one import at a time: the packages' with their hashes. Packages load through the recorded import map, using their production files, and are never bundled: one file per package file. Before 0.4.0 they load from the CDN as published. From 0.4.0 build writes them into the output below @udone/npm/, minified with their license comments kept, so the page loads them from its own host and nothing from a third party: each file must match its recorded hash before it is minified, and the page checks it against the hash of the file as written. With the commonjs plugin, build also makes each CommonJS file an ES module, so the page needs no loader, and leaves out the files that only pass on another file's exports once NODE_ENV is production, such as react/index.js. build fetches the package files into the cache if they are not there yet. Reads js.lock and js.importmap.json and fails if they are out of date; never rewrites them.",
   },
 ];
 
@@ -56,13 +56,13 @@ const flags = [
     name: "-cache",
     value: "dir",
     body:
-      "The cache directory, global and outside the app. Default: udone in your user cache directory, or UDONE_CACHE. It only makes things faster: when it holds the locked packages, dev serves them locally.",
+      "The cache directory, global and outside the app. Default: udone in your user cache directory, or UDONE_CACHE. It only makes things faster: when it holds the locked packages, dev serves them locally. From 0.4.0 build reads the packages from it, fetching them first if needed.",
   },
   {
     name: "-cdn",
     value: "url",
     body:
-      "Where the browser loads packages that are not cached, and every package after build. Default: https://cdn.jsdelivr.net/npm/.",
+      "Where the browser loads packages that are not cached in dev. Before 0.4.0, also where it loads every package after build; from 0.4.0 it is a dev flag only. Default: https://cdn.jsdelivr.net/npm/.",
   },
   {
     name: "-addr",
@@ -144,7 +144,9 @@ export default function Commands() {
           these files for good: serve names matching <code>{".[0-9a-f]{8}.js"}</code> and{" "}
           <code>{".[0-9a-f]{8}.css"}</code> with{" "}
           <code>Cache-Control: public, max-age=31536000, immutable</code>, and keep revalidating
-          index.html. A returning visitor then asks the host for index.html alone. The other files
+          index.html. The packages are below a directory named by the content of all of them, as{" "}
+          <code>@udone/npm/1a2b3c4d/</code>; serve everything below such a directory the same way.
+          A returning visitor then asks the host for index.html alone. The other files
           keep their names, since something may name them by URL: the style sheets under their own
           names too, the plain <code>.js</code> files copied from <code>src</code>, and the rest.
         </p>

@@ -1,6 +1,5 @@
-// udone's CommonJS loader, which `config` precedes: the package prefix (a URL,
-// relative to the loader's own if relative), the integrity of each CommonJS
-// file, the NODE_ENV the packages see, and where each require in it leads.
+// udone's CommonJS loader, which `config` precedes: the package prefix, the
+// integrity of each CommonJS file, the NODE_ENV the packages see, and where each require in it leads.
 
 // Packages read NODE_ENV to turn on their development checks. They get it as
 // an argument, so the page needs no global process.
@@ -13,7 +12,7 @@ const modules = new Map(); // CommonJS file → module, once it runs
 
 function fetchFile(file) {
   if (!loading.has(file)) {
-    const url = new URL(config.prefix + file, import.meta.url).href;
+    const url = config.prefix + file;
     loading.set(
       file,
       file in config.requires
@@ -58,7 +57,7 @@ function run(file) {
     }
     return run(target);
   };
-  const url = new URL(config.prefix + file, import.meta.url);
+  const url = new URL(config.prefix + file, location.href);
   new Function("module", "exports", "require", "process", `${sources.get(file)}\n//# sourceURL=${url}`).call(
     module.exports,
     module,

@@ -45,6 +45,16 @@ export default function Plugins() {
         {" "}
         for now.
       </p>
+      <p data-since="0.4.0">
+        <code>build</code>{" "}
+        needs no loader: it writes each CommonJS file as an ES module that runs the file's code, with
+        the same <code>module</code>, <code>exports</code>, <code>require</code> and{" "}
+        <code>process</code>, when something first requires it, and that imports the files it can
+        require. Files that only pass on another file's exports once <code>NODE_ENV</code>{" "}
+        is production, such as <code>react/index.js</code>, are left out. A file that does not start
+        with <code>"use strict"</code> still runs through <code>new Function</code>, since a module
+        is always strict, so only such a file needs <code>unsafe-eval</code> in a built page.
+      </p>
 
       <h2>preact-compat</h2>
       <p>

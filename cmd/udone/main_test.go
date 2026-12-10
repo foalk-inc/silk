@@ -107,11 +107,12 @@ func TestParse(t *testing.T) {
 		},
 		"new": {
 			args: []string{"new", "-template", "solid", "my-app"},
-			want: config{command: "new", app: "my-app", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", template: "solid", minAge: 24 * time.Hour},
+			want: config{command: "new", app: "my-app", cache: "/cache", template: "solid", minAge: 24 * time.Hour},
 		},
 		"new without a directory":  {args: []string{"new"}, wantErr: "usage: udone new"},
 		"flag after the directory": {args: []string{"build", "my-app", "-out", "x"}, wantErr: "flags before it"},
 		"flag of another command":  {args: []string{"build", "-addr", ":1"}, wantErr: "-addr"},
+		"cdn, which only dev uses": {args: []string{"build", "-cdn", "https://cdn.test/"}, wantErr: "-cdn"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

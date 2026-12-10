@@ -3,7 +3,7 @@ import { For, Show } from "solid-js";
 const repo = "https://github.com/foalk-inc/udone";
 
 const rules = [
-  "Package files stay as published. udone may change where an import points, or add a small module of its own beside them, but never edits them.",
+  "Package files stay as published. udone may change where an import points, or add a small module of its own beside them, but never edits them. From 0.4.0 build minifies them and writes CommonJS files as ES modules, but never changes what their code does.",
   "No fixes for one particular library. What udone handles follows from a web or npm convention that any package can use.",
   "A different way of running packages is a plugin, which you turn on by name.",
   "What udone decides about your packages is written in js.importmap.json, where you can read it.",
@@ -45,6 +45,12 @@ const handled: readonly Handled[] = [
   {
     name: "CommonJS packages (commonjs plugin)",
     body: "A loader in the page runs them as published.",
+  },
+  {
+    name: "Packages in a build",
+    body:
+      "Written into the output, minified with their license comments kept, so the page loads them from its own host, still one file per package file. Each CommonJS file becomes an ES module that runs its code when it is first required, so the page needs no loader, and a file that only passes on another file's exports is left out.",
+    since: "0.4.0",
   },
   {
     name: "React code on Preact (preact-compat plugin)",

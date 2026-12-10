@@ -12,7 +12,8 @@
 //
 // The cache, in the user's cache directory unless -cache or UDONE_CACHE says
 // otherwise, only makes things faster: dev serves the locked packages it holds
-// locally, and the browser loads the rest from -cdn. tidy and update also
+// locally, and the browser loads the rest from -cdn. build writes the
+// packages into its output, minified, from the cache. tidy and update also
 // record js.importmap.json, so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
@@ -20,8 +21,8 @@
 // compiled by the Solid compiler, built into this binary as WASM, React
 // (react) and Preact (preact) by esbuild's automatic JSX transform. CommonJS
 // packages, such as React, need the commonjs plugin in package.json
-// ("udone": {"plugins": ["commonjs"]}): a loader then runs their files in the
-// browser as published. With the preact-compat plugin, code written for React
+// ("udone": {"plugins": ["commonjs"]}): in dev a loader then runs their files
+// in the browser as published, and build makes them ES modules. With the preact-compat plugin, code written for React
 // runs on Preact instead: react and react-dom resolve to preact/compat, and no
 // CommonJS is involved. With the react-refresh plugin, an edit of a React
 // component keeps the page's state, as React Fast Refresh does.
@@ -213,7 +214,6 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	set.SetOutput(stderr)
 	set.StringVar(&cfg.wasm, "wasm", os.Getenv("UDONE_WASM"), "udone-solid.wasm to use in place of the built-in one")
 	set.StringVar(&cfg.cache, "cache", cacheDefault, "cache directory, outside the app")
-	set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 	set.DurationVar(&cfg.minAge, "min-age", 24*time.Hour, "ignore versions published more recently than this (0 disables)")
 	set.BoolVar(&cfg.verbose, "v", false, "also log every request and fetched package")
 	switch cfg.command {
@@ -221,6 +221,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.BoolVar(&cfg.update, "u", false, "resolve every package again, taking the newest versions package.json allows")
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
+		set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -388,7 +389,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
-		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, cfg.cdn, lockID, declared.Udone.Plugins)
+		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, lockID, declared.Udone.Plugins)
 		if err != nil {
 			return err
 		}

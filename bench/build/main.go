@@ -3,10 +3,8 @@
 // result loads in headless Chrome over an emulated network.
 //
 // The udone app is examples/react, the Vite app bench/worktree/vite-react,
-// installed with npm before anything is timed. udone's output loads its
-// packages from a CDN; here they come from the local tree the cache holds,
-// served by the same server as the pages, so neither side has a CDN's latency
-// the other lacks.
+// installed with npm before anything is timed. Both outputs hold everything
+// the page loads, served by the same server.
 //
 //	go build -o udone ./cmd/udone
 //	go run ./bench/build -udone ./udone -wasm udone-solid.wasm
@@ -82,7 +80,7 @@ type build struct {
 	MedianMs float64 `json:"medianMs"`
 	CV       float64 `json:"cv"` // percent
 	Files    int     `json:"files"`
-	Bytes    int64   `json:"bytes"` // of the output; udone's packages are not in it
+	Bytes    int64   `json:"bytes"` // of the output, packages included
 }
 
 type report struct {
@@ -109,13 +107,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 		return rep, err
 	}
 	rep.Modules = cfg.modules
-	trees, err := filepath.Glob(filepath.Join(cache, "trees", "*"))
-	if err != nil || len(trees) != 1 {
-		return rep, fmt.Errorf("want one package tree in %s, have %v (%v)", cache, trees, err)
-	}
-
 	site := filepath.Join(work, "site")
-	cdn := fmt.Sprintf("https://127.0.0.1:%d/npm/", cfg.port)
 	tools := []struct {
 		name string
 		cmd  func(out string) *exec.Cmd
@@ -126,7 +118,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 			return cmd
 		}},
 		{"udone", func(out string) *exec.Cmd {
-			return exec.CommandContext(ctx, cfg.bin, "build", "-wasm", cfg.wasm, "-cache", cache, "-cdn", cdn, "-out", out, udoneApp)
+			return exec.CommandContext(ctx, cfg.bin, "build", "-wasm", cfg.wasm, "-cache", cache, "-out", out, udoneApp)
 		}},
 	}
 	for _, t := range tools {
@@ -173,7 +165,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 	}
 	for _, n := range networks {
 		// The protocol is the server's, so each network has its own.
-		srv, err := lab.Serve(site, trees[0], cfg.port, n.HTTP1, cert)
+		srv, err := lab.Serve(site, "", cfg.port, n.HTTP1, cert)
 		if err != nil {
 			return rep, err
 		}
