@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import CopyButton from "../../components/CopyButton.tsx";
 import Tabs from "../../components/Tabs.tsx";
 
 type Way = { name: string; command: string };
@@ -15,14 +16,17 @@ export default function Install() {
     <div class="start">
       <h2 class="start-title">Install it yourself</h2>
       <div class="start-box">
-        <Tabs
-          label="System"
-          tone="dark"
-          items={ways}
-          current={current()}
-          name={(way) => way.name}
-          onSelect={setCurrent}
-        />
+        <div class="start-bar">
+          <Tabs
+            label="System"
+            tone="dark"
+            items={ways}
+            current={current()}
+            name={(way) => way.name}
+            onSelect={setCurrent}
+          />
+          <CopyButton text={current().command} />
+        </div>
         <pre class="install-command">
           <code>
             <span class="prompt">$ </span>
