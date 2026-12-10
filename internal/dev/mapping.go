@@ -78,8 +78,14 @@ func (m *mapping) wrapper(specifier string) (string, bool) {
 	return m.made.Wrapper(specifier)
 }
 
+func (m *mapping) barrel(specifier string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.made.BarrelModule(specifier)
+}
+
 // refresh remakes the record when the app imports something it does not cover,
-// and reports whether it did. Without a cache the packages are unpacked into a
+// such as a name a barrel's wrapper does not export, and reports whether it did. Without a cache the packages are unpacked into a
 // temporary directory that is removed again.
 func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 	m.mu.Lock()
@@ -102,6 +108,7 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 			missing = append(missing, specifier)
 		}
 	}
+	missing = append(missing, m.made.Stale(app)...)
 	if len(missing) == 0 {
 		return false, nil
 	}

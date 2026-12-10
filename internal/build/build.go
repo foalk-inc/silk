@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -29,8 +30,8 @@ type compiler interface {
 // any base path: every URL it writes is relative. Packages load from cdn
 // through the production import map recorded in js.importmap.json, which
 // Build only reads; it must have been made from the js.lock named lockID and
-// with plugins. With CommonJS packages the output also holds the loader and
-// the wrappers, which need no package files either.
+// with plugins. With CommonJS packages or barrels the output also holds the
+// loader and the wrappers, which need no package files either.
 //
 // c must compile for production, and CSS under src is minified here.
 // Packages are served as published, so their files are not minified.
@@ -50,14 +51,15 @@ func Build(ctx context.Context, c compiler, appDir, outDir, cdn, lockID string, 
 	if err := copyApp(ctx, c, appDir, outDir, head, made); err != nil {
 		return err
 	}
-	return writeCommonJS(outDir, cdn, &made.Production)
+	return writeModules(outDir, cdn, &made.Production)
 }
 
 // preloads declares up front the modules the page loads whatever it does: the
 // app's, which the entries reach through static imports, and the packages',
 // which the record lists with their hashes, so that the browser need not find
-// them one import at a time. With CommonJS packages that includes the loader
-// and the wrappers. A module only an import() reaches is not preloaded.
+// them one import at a time. That includes udone's own modules: the CommonJS
+// loader and wrappers, and the barrels' wrappers. A module only an import()
+// reaches is not preloaded.
 func preloads(cdn string, static []string, made *importmap.Map) string {
 	var b strings.Builder
 	link := func(href, integrity string) {
@@ -78,6 +80,9 @@ func preloads(cdn string, static []string, made *importmap.Map) string {
 			link("./"+udone+"/"+importmap.WrapperPath(specifier), "")
 		}
 	}
+	for _, specifier := range slices.Sorted(maps.Keys(made.Barrels)) {
+		link("./"+udone+"/"+importmap.BarrelPath(specifier), "")
+	}
 	for _, file := range made.Preload {
 		link(cdn+file, made.Integrity[file])
 	}
@@ -93,18 +98,22 @@ func builtName(name string) string {
 	return name
 }
 
-// writeCommonJS writes the loader and a wrapper per CommonJS specifier.
-func writeCommonJS(outDir, cdn string, made *importmap.Map) error {
-	if len(made.CommonJS) == 0 {
-		return nil
+// writeModules writes udone's own modules: the loader and a wrapper per
+// CommonJS specifier, and a wrapper per barrel.
+func writeModules(outDir, cdn string, made *importmap.Map) error {
+	modules := map[string]string{}
+	if len(made.CommonJS) > 0 {
+		loader, err := made.Loader(cdn, "production")
+		if err != nil {
+			return err
+		}
+		modules[importmap.LoaderPath] = loader
 	}
-	loader, err := made.Loader(cdn, "production")
-	if err != nil {
-		return err
-	}
-	modules := map[string]string{importmap.LoaderPath: loader}
 	for _, specifier := range made.CommonJS {
 		modules[importmap.WrapperPath(specifier)], _ = made.Wrapper(specifier)
+	}
+	for specifier, b := range made.Barrels {
+		modules[importmap.BarrelPath(specifier)] = b.Module
 	}
 	for name, code := range modules {
 		target := filepath.Join(outDir, udone, filepath.FromSlash(name))
@@ -206,6 +215,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 			missing = append(missing, specifier)
 		}
 	}
+	missing = append(missing, made.Production.Stale(app)...)
 	if len(missing) > 0 {
 		slices.Sort(missing)
 		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run install", strings.Join(missing, ", "))

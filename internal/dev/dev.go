@@ -107,6 +107,15 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		}
 		module(w, code)
 	})
+	mux.HandleFunc("GET /@udone/barrel/", func(w http.ResponseWriter, r *http.Request) {
+		specifier := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/@udone/barrel/"), ".js")
+		code, ok := imports.barrel(specifier)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		module(w, code)
+	})
 	mux.HandleFunc("GET /@udone/cjs/", func(w http.ResponseWriter, r *http.Request) {
 		specifier := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/@udone/cjs/"), ".js")
 		code, ok := imports.wrapper(specifier)

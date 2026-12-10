@@ -49,6 +49,9 @@ type Map struct {
 	// extensions and index files; a browser loads the URL as written, so the
 	// import map sends it to the real file.
 	Redirects map[string]string `json:"redirects,omitempty"`
+	// Barrels are the specifiers whose package entry only re-exports, each
+	// with the wrapper the import map points it at instead.
+	Barrels map[string]Barrel `json:"barrels,omitempty"`
 	// Process reports whether a package file the browser loads as a module
 	// reads process.env, which bundlers replace and browsers do not have.
 	Process bool `json:"process,omitempty"`
@@ -124,6 +127,9 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 	for _, specifier := range r.CommonJS {
 		imports[specifier] = udone + WrapperPath(specifier)
 	}
+	for specifier := range r.Barrels {
+		imports[specifier] = udone + BarrelPath(specifier)
+	}
 	for written, file := range r.Redirects {
 		imports[prefix+written] = prefix + file
 	}
@@ -160,11 +166,11 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s, %s", plugin, CommonJSPlugin, PreactCompatPlugin)
 		}
 	}
-	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, false)
+	developed, err := makeMap(ctx, development, appDir, pkgDir, packages, plugins, nil, false)
 	if err != nil {
 		return nil, err
 	}
-	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, true)
+	produced, err := makeMap(ctx, production, appDir, pkgDir, packages, plugins, nil, true)
 	if err != nil {
 		return nil, err
 	}
@@ -174,8 +180,9 @@ func Make(ctx context.Context, development, production compiler, appDir, pkgDir 
 // makeMap walks the app once for the development or the production build:
 // the `development` condition against none, and process.env.NODE_ENV set to
 // "production" or not. Only the production map lists what to preload, since
-// only build declares it.
-func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins []string, production bool) (*Map, error) {
+// only build declares it. An app import of a barrel walks through its
+// wrapper, unless published names the specifier: those load as published.
+func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []npm.Package, plugins, published []string, production bool) (*Map, error) {
 	conditions, define := []string{"development"}, map[string]string(nil)
 	if production {
 		conditions, define = nil, map[string]string{"process.env.NODE_ENV": `"production"`}
@@ -184,6 +191,17 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	if err != nil {
 		return nil, err
 	}
+	app, err := WalkApp(ctx, c, appDir, starts)
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		barrel *Barrel
+		entry  string
+	}
+	var mu sync.Mutex
+	barrels := map[string]found{} // by specifier; a nil barrel loads as it is
+	fromPackages := map[string]bool{}
 	result := api.Build(api.BuildOptions{
 		EntryPoints:   starts,
 		AbsWorkingDir: pkgDir,
@@ -195,11 +213,66 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
 			}
+			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				// A wrapper imports package files by path, whether or not the
+				// package exports them, and as its entry wrote them.
+				if args.Namespace == barrelNamespace {
+					name := strings.TrimPrefix(args.Path, barrelFile)
+					file := filepath.Join(pkgDir, filepath.FromSlash(name))
+					if info, err := os.Stat(file); err == nil && !info.IsDir() {
+						return api.OnResolveResult{Path: file}, nil
+					}
+					found := b.Resolve("./"+name, api.ResolveOptions{ResolveDir: pkgDir, Kind: args.Kind})
+					if len(found.Errors) > 0 {
+						return api.OnResolveResult{}, errors.New(found.Errors[0].Text)
+					}
+					return api.OnResolveResult{Path: found.Path}, nil
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if rel, err := filepath.Rel(pkgDir, args.Importer); err == nil && filepath.IsLocal(rel) {
+					fromPackages[args.Path] = true
+					return api.OnResolveResult{}, nil
+				}
+				if args.Kind != api.ResolveJSImportStatement || slices.Contains(published, args.Path) {
+					return api.OnResolveResult{}, nil
+				}
+				f, ok := barrels[args.Path]
+				if !ok {
+					b, entry, err := barrel(pkgDir, args.Path, app.Names[args.Path], conditions, define)
+					if err != nil {
+						return api.OnResolveResult{}, err
+					}
+					f = found{b, entry}
+					barrels[args.Path] = f
+				}
+				if f.barrel == nil {
+					return api.OnResolveResult{}, nil
+				}
+				return api.OnResolveResult{Path: args.Path, Namespace: barrelNamespace}, nil
+			})
+			b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: barrelNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				return api.OnLoadResult{Contents: &barrels[args.Path].barrel.Module, ResolveDir: pkgDir, Loader: api.LoaderJS}, nil
+			})
 			b.OnLoad(api.OnLoadOptions{Filter: compiledFilter}, loader(ctx, c))
 		}}},
 	})
 	if len(result.Errors) > 0 {
 		return nil, errors.New(result.Errors[0].Text)
+	}
+	// An import map is for the whole page: a package that imports a barrel
+	// would get the wrapper too, without the names it needs. Walk again with
+	// that specifier as published.
+	var shared []string
+	for specifier, f := range barrels {
+		if f.barrel != nil && fromPackages[specifier] {
+			shared = append(shared, specifier)
+		}
+	}
+	if len(shared) > 0 {
+		return makeMap(ctx, c, appDir, pkgDir, packages, plugins, append(shared, published...), production)
 	}
 	var meta metafile
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
@@ -222,6 +295,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	isCommonJS := func(file string) bool {
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
 	}
+	isBarrel := func(file string) bool { return strings.HasPrefix(file, barrelNamespace+":") }
 	hash := func(file string) (name string, body []byte, err error) {
 		if name, err = versioned(file); err != nil {
 			return "", nil, err
@@ -233,8 +307,28 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		made.Integrity[name] = "sha384-" + base64.StdEncoding.EncodeToString(sum[:])
 		return name, body, nil
 	}
+	for specifier, f := range barrels {
+		if f.barrel == nil {
+			continue
+		}
+		if made.Barrels == nil {
+			made.Barrels = map[string]Barrel{}
+		}
+		made.Barrels[specifier] = *f.barrel
+		if made.Imports[specifier], err = versioned(f.entry); err != nil {
+			return nil, err
+		}
+	}
 	entries := map[string]bool{} // the CommonJS files that specifiers load
 	for file, input := range meta.Inputs {
+		if isBarrel(file) {
+			for _, imp := range input.Imports {
+				if made.Imports[imp.Original], err = versioned(imp.Path); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
 		if isCommonJS(file) {
 			if !commonJS {
 				continue // the import that reaches it fails below
@@ -307,6 +401,9 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				}
 				continue
 			}
+			if isBarrel(imp.Path) {
+				continue // in made.Imports already
+			}
 			target, err := versioned(imp.Path)
 			if err != nil {
 				return nil, err
@@ -333,7 +430,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			roots[i] = metaName(pkgDir, entry)
 		}
 		for file := range meta.static(roots) {
-			if filepath.IsLocal(file) && !isCommonJS(file) {
+			if filepath.IsLocal(file) && !isCommonJS(file) && !isBarrel(file) {
 				name, err := versioned(file)
 				if err != nil {
 					return nil, err
@@ -403,6 +500,11 @@ func (m metafile) static(roots []string) map[string]bool {
 type App struct {
 	// Imports are the package specifiers the modules import.
 	Imports map[string]bool
+	// Names are, sorted, the names the modules import from each specifier,
+	// "default" for a default import. "*" means the module as a whole, as
+	// with import * as, export * from or import(), or an import WalkApp
+	// could not read.
+	Names map[string][]string
 	// Static lists, sorted, the modules, relative to the app, that the entries
 	// reach through static imports, the entries not included.
 	Static []string
@@ -451,7 +553,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	for i, entry := range entries {
 		roots[i] = metaName(appDir, entry)
 	}
-	app := &App{Imports: found}
+	app := &App{Imports: found, Names: importedNames(result.OutputFiles, found)}
 	for file := range meta.static(roots) {
 		if !slices.Contains(roots, file) {
 			app.Static = append(app.Static, file)
