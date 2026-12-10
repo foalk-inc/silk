@@ -10,12 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
-- Types in your editor: `tidy` and `new` link the app's `node_modules` to the packages in the cache and write its `tsconfig.json`. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
+- Types in your editor, without `node_modules`: `udone editor` writes the app's `tsconfig.json`, pointing every import at its types in the cache. `new` writes it too, and `tidy` keeps it up to date. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 
 ### Changed
 
-- The cache keeps unpacked packages in a new place. Run `udone tidy` once in each app; until then `dev` loads its packages from the CDN.
+- `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 
 ## [v0.3.0] - 2026-12-10
 

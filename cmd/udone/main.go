@@ -41,6 +41,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -84,6 +85,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
+  udone editor [flags] [DIR] write tsconfig.json, so your editor finds the types
   udone upgrade              replace udone with the latest release
   udone version              print the version
 
@@ -91,7 +93,7 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy"}
+var commands = []string{"new", "dev", "build", "tidy", "editor"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
@@ -261,7 +263,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	if cfg.command == "new" {
+	isNew := cfg.command == "new"
+	if isNew {
 		if err := scaffold.Write(appDir, cfg.template); err != nil {
 			return err
 		}
@@ -338,12 +341,19 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	frozen := cfg.command == "dev" || cfg.command == "build"
+	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
+	if cfg.command == "editor" {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+	}
 	releases := tailwind.Releases
 	if frozen {
 		releases = "" // only tidy pins an executable
@@ -431,18 +441,35 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
-	// The app runs without it, so a failure is no reason to fail.
-	err = client.FetchTypes(ctx, cacheDir, pkgDir, packages)
-	if err == nil {
-		err = editor.Write(appDir, editor.Config{
-			PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
-			PreactCompat:    slices.Contains(declared.Udone.Plugins, importmap.PreactCompatPlugin),
-			CompilerOptions: declared.Udone.CompilerOptions,
-		})
+	// A new app gets a tsconfig.json for its editor; one that has it gets it
+	// kept up to date. The app runs without, so a failure is no reason to fail.
+	if isNew || editor.Written(appDir) {
+		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		}
 	}
+	return nil
+}
+
+// writeEditor writes the app's tsconfig.json, so that its editor finds the
+// types of the packages in pkgDir. c compiles the app.
+func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
+		return err
+	}
+	changed, err := editor.Write(appDir, editor.Config{
+		PkgDir:          pkgDir,
+		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
+		JSXImportSource: jsxImportSource(c),
+		Alias: func(specifier string) string {
+			return importmap.Aliased(declared.Udone.Plugins, specifier)
+		},
+		CompilerOptions: declared.Udone.CompilerOptions,
+	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		return err
 	}
+	report(filepath.Join(appDir, "tsconfig.json"), changed)
 	return nil
 }
 
@@ -533,10 +560,9 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version
-// change never collides. The app's node_modules links to it, and TypeScript
-// finds what a package imports only in a directory of that name.
+// change never collides.
 func treeDir(cacheDir, lockID string) string {
-	return filepath.Join(cacheDir, "trees", lockID, "node_modules")
+	return filepath.Join(cacheDir, "trees", lockID)
 }
 
 func replace(name string, content []byte) error {

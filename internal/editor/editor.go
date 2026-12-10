@@ -1,8 +1,8 @@
 // Package editor lets an editor's TypeScript find an app's packages and their
-// types, with nothing installed in the app: Write links its node_modules to the
-// unpacked packages in the cache, and writes its tsconfig.json. The app
-// configures TypeScript in package.json ("udone": {"compilerOptions": {...}}),
-// so tsconfig.json is never edited by hand and need not be committed.
+// types, with no node_modules: Write writes the app's tsconfig.json, which maps
+// each import to the declaration file in udone's cache. The app configures
+// TypeScript in package.json ("udone": {"compilerOptions": {...}}), so
+// tsconfig.json is never edited by hand and need not be committed.
 package editor
 
 import (
@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -23,54 +24,36 @@ const header = "// Written by udone from package.json: set compilerOptions in \"
 
 // Config is what Write needs to know.
 type Config struct {
-	PkgDir string // the unpacked packages of the lock, a directory named node_modules
+	PkgDir       string   // the unpacked packages of the lock, and of their types
+	Dependencies []string // the packages package.json declares
 	// JSXImportSource is the package whose JSX types the app uses, such as
 	// "react", or empty for none.
 	JSXImportSource string
-	PreactCompat    bool // react and react-dom are preact/compat
+	// Alias is what the app's plugins make of a specifier. Nil changes none.
+	Alias func(specifier string) string
 	// CompilerOptions are the app's own, from package.json. Each replaces
-	// the option of that name.
+	// the option of that name, except paths, whose entries are added.
 	CompilerOptions map[string]json.RawMessage
 }
 
-// Write links appDir/node_modules to c.PkgDir and writes appDir/tsconfig.json,
-// replacing what it wrote before, so that they follow the lock and
-// package.json. A node_modules or tsconfig.json of someone else's is left as it
-// is, and named in the error.
-func Write(appDir string, c Config) error {
-	return errors.Join(
-		linkModules(filepath.Join(appDir, "node_modules"), c.PkgDir),
-		writeConfig(filepath.Join(appDir, "tsconfig.json"), c),
-	)
+// Written reports whether appDir has a tsconfig.json that Write wrote.
+func Written(appDir string) bool {
+	content, err := os.ReadFile(filepath.Join(appDir, "tsconfig.json"))
+	return err == nil && bytes.HasPrefix(content, []byte(header))
 }
 
-// linkModules makes name a link to pkgDir.
-func linkModules(name, pkgDir string) error {
-	if _, err := os.Lstat(name); err == nil {
-		old, err := os.Readlink(name)
-		// A link of udone's leads to <cache>/trees/<lock>/node_modules.
-		if err != nil || filepath.Base(old) != "node_modules" || filepath.Base(filepath.Dir(filepath.Dir(old))) != "trees" {
-			return fmt.Errorf("%s was not made by udone; remove it to let udone link it", name)
-		}
-		if old == pkgDir {
-			return nil
-		}
-		if err := os.Remove(name); err != nil { // the link, not what it leads to
-			return err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return link(pkgDir, name)
-}
-
-// writeConfig writes the tsconfig.json for c to name.
-func writeConfig(name string, c Config) error {
-	old, err := os.ReadFile(name)
-	if err == nil && !bytes.HasPrefix(old, []byte(header)) {
-		return fmt.Errorf("%s was not written by udone; remove it to let udone write it from package.json", name)
+// Write writes appDir/tsconfig.json and reports whether that changed it. A
+// tsconfig.json of someone else's is an error, and left as it is.
+func Write(appDir string, c Config) (changed bool, err error) {
+	name := filepath.Join(appDir, "tsconfig.json")
+	if _, err := os.Stat(name); err == nil && !Written(appDir) {
+		return false, fmt.Errorf("%s was not written by udone; remove it to let udone write it from package.json", name)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return false, err
+	}
+	paths, err := typePaths(appDir, c)
+	if err != nil {
+		return false, err
 	}
 	options := map[string]any{
 		"target":                     "esnext",
@@ -78,6 +61,7 @@ func writeConfig(name string, c Config) error {
 		"moduleResolution":           "bundler",
 		"lib":                        []string{"esnext", "dom"},
 		"types":                      []string{}, // only what the app imports
+		"typeRoots":                  []string{filepath.ToSlash(filepath.Join(c.PkgDir, "@types"))},
 		"strict":                     true,
 		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
 		"isolatedModules":            true, // files are compiled one at a time
@@ -91,24 +75,24 @@ func writeConfig(name string, c Config) error {
 	if c.JSXImportSource == "@solidjs/web" {
 		options["jsx"] = "preserve" // Solid's own compiler turns JSX into code
 	}
-	if c.PreactCompat {
-		options["paths"] = map[string][]string{
-			"react":       {"./node_modules/preact/compat"},
-			"react/*":     {"./node_modules/preact/compat/*"},
-			"react-dom":   {"./node_modules/preact/compat"},
-			"react-dom/*": {"./node_modules/preact/compat/*"},
-		}
-	}
 	for key, value := range c.CompilerOptions {
-		options[key] = value
+		if key != "paths" {
+			options[key] = value
+			continue
+		}
+		var added map[string][]string
+		if err := json.Unmarshal(value, &added); err != nil {
+			return false, fmt.Errorf("package.json: udone.compilerOptions.paths: %w", err)
+		}
+		maps.Copy(paths, added)
 	}
+	options["paths"] = paths
 	content, err := json.MarshalIndent(map[string]any{
 		"compilerOptions": options,
 		"include":         []string{"src"},
 	}, "", "  ")
 	if err != nil {
-		return err
+		return false, err
 	}
-	_, err = files.Replace(name, append([]byte(header), append(content, '\n')...))
-	return err
+	return files.Replace(name, append([]byte(header), append(content, '\n')...))
 }

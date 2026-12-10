@@ -109,7 +109,7 @@ func run(ctx context.Context, cfg config) (report, error) {
 		return rep, err
 	}
 	rep.Modules = cfg.modules
-	trees, err := filepath.Glob(filepath.Join(cache, "trees", "*", "node_modules"))
+	trees, err := filepath.Glob(filepath.Join(cache, "trees", "*"))
 	if err != nil || len(trees) != 1 {
 		return rep, fmt.Errorf("want one package tree in %s, have %v (%v)", cache, trees, err)
 	}

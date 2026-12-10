@@ -2,7 +2,7 @@
 
 **Instant web apps. Just add code.** — A frontend toolchain with no Node.js.
 
-udone is a tool for frontend development without Node.js or installing `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
+udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
 > **Status: preview.** Commands, flags and file formats may still change between 0.x releases; a change that breaks them raises the minor version.
 
@@ -28,7 +28,7 @@ Docs: [docs.udone.dev](https://docs.udone.dev)
 
 - A single binary, with nothing else to install
 - No Node.js, and no other JavaScript runtime
-- No `node_modules` to install
+- No `node_modules`
 - Serve what the browser understands as it is, wherever possible
 - Versions change only when you update them explicitly
 
@@ -96,12 +96,11 @@ With the `tailwind` plugin, `dev` and `build` compile the style sheets under `sr
 
 ## Editors
 
-`udone tidy`, and `udone new` through it, let your editor's TypeScript find the app's packages and their types. An editor that ships TypeScript, such as VS Code, needs nothing else.
+`udone editor` lets your editor's TypeScript find the app's packages and their types, with no `node_modules`. It writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. An editor that ships TypeScript, such as VS Code, needs nothing else.
 
-- `node_modules` is a link (a junction on Windows) to the packages unpacked in the cache. Nothing is copied into the app and no install script runs.
-- `tsconfig.json` is for the editor only; udone never reads it. udone writes it whole each time, so keep it out of git, as the templates do. After a clone, run `udone tidy`.
+`udone new` writes it too, and `udone tidy` keeps it up to date. It is for the editor only (udone never reads it) and holds paths of your machine, so keep it out of git, as the templates do. After a clone, run `udone editor`.
 
-TypeScript options go in `package.json`. Each replaces udone's option of that name:
+TypeScript options go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
 
 ```json
 {
@@ -111,9 +110,9 @@ TypeScript options go in `package.json`. Each replaces udone's option of that na
 }
 ```
 
-A `node_modules` or `tsconfig.json` that udone did not make is left as it is, with a warning. Don't run `npm install` on the link: it would write into the cache.
+A `tsconfig.json` that udone did not write is left as it is.
 
-A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
+A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 
 ## Testing
 

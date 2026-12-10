@@ -4,10 +4,12 @@ import Editor from "./Editor.tsx";
 import FileTree from "./FileTree.tsx";
 import { defaultOpenFile, templates } from "./presets.js";
 import { decodeShareHash, encodeShareHash } from "./share.ts";
+import { FRAMEWORK_LABELS, TemplateCards } from "./TemplateCards.tsx";
 import { buildZip } from "./zip.ts";
 
 type InspectorTab = "preview" | "output" | "importmap";
 type ViewportMode = "desktop" | "mobile";
+type DrawerTab = "logs" | "console";
 
 type ConsoleEntry = {
   id: number;
@@ -15,18 +17,42 @@ type ConsoleEntry = {
   text: string;
 };
 
-const frameworks: { id: Framework; label: string }[] = [
-  { id: "react", label: "React" },
-  { id: "solid", label: "Solid" },
-  { id: "preact", label: "Preact" },
-];
+type BuildLogEntry = {
+  id: number;
+  time: string;
+  level: "udone" | "error";
+  text: string;
+};
+
+function formatTime(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
 
 const PROTECTED_FILES = new Set(["index.html", "package.json", "src/main.tsx"]);
 
+function parseTemplateParam(search: string): Framework | null {
+  const param = new URLSearchParams(search).get("template");
+  if (param === "react" || param === "solid" || param === "preact") {
+    return param;
+  }
+  return null;
+}
+
 export default function App() {
-  const initialFiles = { ...templates.react };
-  const [framework, setFramework] = createSignal<Framework>("react");
-  const [files, setFiles] = createSignal<Record<string, string>>(initialFiles);
+  const hasShareHash = window.location.hash.startsWith("#v1=");
+  const initialTemplate = parseTemplateParam(window.location.search);
+  const startFramework: Framework = initialTemplate ?? "react";
+
+  const [view, setView] = createSignal<"picker" | "ide">(hasShareHash || initialTemplate ? "ide" : "picker");
+  const [newOpen, setNewOpen] = createSignal(false);
+  const [shareOpen, setShareOpen] = createSignal(false);
+  const [shareURL, setShareURL] = createSignal("");
+  const [shareCopied, setShareCopied] = createSignal(false);
+
+  const [framework, setFramework] = createSignal<Framework>(startFramework);
+  const [files, setFiles] = createSignal<Record<string, string>>({ ...templates[startFramework] });
   const [openTabs, setOpenTabs] = createSignal<string[]>([
     defaultOpenFile,
     "src/components/Counter.tsx",
@@ -50,17 +76,50 @@ export default function App() {
   const [runtimeError, setRuntimeError] = createSignal<string | null>(null);
   const [durationMs, setDurationMs] = createSignal<number | null>(null);
 
+  const [buildLogs, setBuildLogs] = createSignal<BuildLogEntry[]>([]);
   const [consoleEntries, setConsoleEntries] = createSignal<ConsoleEntry[]>([]);
-  const [consoleOpen, setConsoleOpen] = createSignal(false);
-  const [shareLabel, setShareLabel] = createSignal("Share");
+  const [drawerOpen, setDrawerOpen] = createSignal(true);
+  const [drawerTab, setDrawerTab] = createSignal<DrawerTab>("logs");
 
   let workspaceRef: HTMLDivElement | undefined;
   let iframeRef: HTMLIFrameElement | undefined;
+  let shareWrapRef: HTMLDivElement | undefined;
+  let logListRef: HTMLDivElement | undefined;
   let debounceTimer: number | undefined;
+  let copyTimer: number | undefined;
   let nextConsoleId = 1;
+  let nextLogId = 1;
+  let loadingKind: "go" | "solid" | null = null;
+  let loadStarted = 0;
+
+  const pushBuildLog = (text: string, level: "udone" | "error" = "udone") => {
+    setBuildLogs((prev) => [...prev.slice(-99), { id: nextLogId++, time: formatTime(), level, text }]);
+    queueMicrotask(() => {
+      if (logListRef?.isConnected && drawerTab() === "logs") {
+        logListRef.scrollTop = logListRef.scrollHeight;
+      }
+    });
+  };
 
   const compiler = createPlaygroundCompiler((nextStatus, err) => {
     setStatus(nextStatus);
+    if (nextStatus === "loading-go") {
+      loadingKind = "go";
+      loadStarted = performance.now();
+      pushBuildLog("Loading udone.wasm…");
+    } else if (nextStatus === "loading-solid") {
+      loadingKind = "solid";
+      loadStarted = performance.now();
+      pushBuildLog("Loading udone-solid.wasm…");
+    } else if (nextStatus === "ready" && loadingKind) {
+      const elapsed = Math.round(performance.now() - loadStarted);
+      const name = loadingKind === "solid" ? "udone-solid.wasm" : "udone.wasm";
+      loadingKind = null;
+      pushBuildLog(`${name} ready (${elapsed} ms)`);
+    } else if (nextStatus === "error") {
+      loadingKind = null;
+      pushBuildLog(err || "Compiler worker failed", "error");
+    }
     if (err) setCompileError(err);
   });
 
@@ -83,7 +142,9 @@ export default function App() {
     if (!outcome) return;
     setDurationMs(outcome.durationMs);
     if (!outcome.result.ok) {
-      setCompileError(outcome.result.error || "Compilation failed");
+      const msg = outcome.result.error || "Compilation failed";
+      setCompileError(msg);
+      pushBuildLog("Build failed: " + msg, "error");
       return;
     }
     setCompileError(null);
@@ -92,6 +153,9 @@ export default function App() {
     setCompiledFiles(outcome.result.compiled ?? {});
     setImportMapText(outcome.result.importMap ?? "");
     setPreviewHTML(outcome.result.html ?? "");
+    const count = Object.keys(outcome.result.compiled ?? {}).length;
+    const engine = fw === "solid" ? "udone-solid.wasm + esbuild" : "udone.wasm / esbuild";
+    pushBuildLog(`Compiled ${count} modules in ${outcome.durationMs} ms (${engine})`);
   };
 
   const scheduleCompile = (fw: Framework, currentFiles: Record<string, string>, immediate = false) => {
@@ -142,37 +206,62 @@ export default function App() {
     }
   };
   const onPointerUp = () => setDragging(null);
+  const onWindowPointerDown = (e: PointerEvent) => {
+    if (shareOpen() && shareWrapRef && !shareWrapRef.contains(e.target as Node)) {
+      setShareOpen(false);
+    }
+  };
+  const onWindowKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      if (shareOpen()) setShareOpen(false);
+      if (newOpen()) setNewOpen(false);
+    }
+  };
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointerdown", onWindowPointerDown);
+  window.addEventListener("keydown", onWindowKeyDown);
 
   onCleanup(() => {
     window.removeEventListener("message", onMessage);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointerdown", onWindowPointerDown);
+    window.removeEventListener("keydown", onWindowKeyDown);
     if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+    if (copyTimer !== undefined) window.clearTimeout(copyTimer);
     compiler.dispose();
   });
 
   void (async () => {
-    const shared = await decodeShareHash(window.location.hash);
-    if (shared) {
-      const initial = shared.active && shared.active in shared.files
-        ? shared.active
-        : shared.files[defaultOpenFile]
-          ? defaultOpenFile
-          : Object.keys(shared.files)[0];
-      setFramework(shared.framework);
-      setFiles(shared.files);
-      setOpenTabs([initial]);
-      setActiveFile(initial);
-      setProjectKey((k) => k + 1);
-      scheduleCompile(shared.framework, shared.files, true);
-    } else {
-      scheduleCompile(framework(), files(), true);
+    if (hasShareHash) {
+      const shared = await decodeShareHash(window.location.hash);
+      if (shared) {
+        const initial = shared.active && shared.active in shared.files
+          ? shared.active
+          : shared.files[defaultOpenFile]
+            ? defaultOpenFile
+            : Object.keys(shared.files)[0];
+        setFramework(shared.framework);
+        setFiles(shared.files);
+        setOpenTabs([initial]);
+        setActiveFile(initial);
+        setProjectKey((k) => k + 1);
+        setView("ide");
+        scheduleCompile(shared.framework, shared.files, true);
+        return;
+      }
+      if (!initialTemplate) {
+        setView("picker");
+        return;
+      }
+    }
+    if (initialTemplate) {
+      scheduleCompile(initialTemplate, files(), true);
     }
   })();
 
-  const loadFramework = (fw: Framework) => {
+  const startProject = (fw: Framework) => {
     const nextFiles = { ...templates[fw] };
     const tabs = [defaultOpenFile, "src/components/Counter.tsx"].filter((t) => t in nextFiles);
     setFramework(fw);
@@ -180,12 +269,19 @@ export default function App() {
     setOpenTabs(tabs.length > 0 ? tabs : [Object.keys(nextFiles)[0]]);
     setActiveFile(defaultOpenFile in nextFiles ? defaultOpenFile : Object.keys(nextFiles)[0]);
     setProjectKey((k) => k + 1);
+    setCompileError(null);
+    setRuntimeError(null);
+    setConsoleEntries([]);
+    setPreviewHTML("");
+    setNewOpen(false);
+    setShareOpen(false);
+    window.history.replaceState(null, "", `${window.location.pathname}?template=${fw}`);
+    setView("ide");
     scheduleCompile(fw, nextFiles, true);
   };
 
   const resetFiles = () => {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
-    loadFramework(framework());
+    startProject(framework());
   };
 
   const selectFile = (filePath: string) => {
@@ -208,6 +304,7 @@ export default function App() {
   };
 
   const updateActiveCode = (next: string) => {
+    if (shareOpen()) setShareOpen(false);
     const name = activeFile();
     const updated = { ...files(), [name]: next };
     setFiles(updated);
@@ -230,6 +327,7 @@ export default function App() {
     if ("error" in res) return res.error;
     const normalized = /\.[A-Za-z0-9]+$/.test(res.path) ? res.path : `${res.path}.tsx`;
     if (normalized in files()) return "File already exists";
+    if (shareOpen()) setShareOpen(false);
     const base = normalized.slice(normalized.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
     const starter = normalized.endsWith(".css")
       ? `/* ${normalized} */\n`
@@ -249,6 +347,7 @@ export default function App() {
     if ("error" in res) return res.error;
     const target = res.path;
     if (target in files()) return "Target path already exists";
+    if (shareOpen()) setShareOpen(false);
     const updated = { ...files() };
     updated[target] = updated[oldPath];
     delete updated[oldPath];
@@ -264,6 +363,7 @@ export default function App() {
 
   const deleteFile = (filePath: string) => {
     if (PROTECTED_FILES.has(filePath)) return;
+    if (shareOpen()) setShareOpen(false);
     const updated = { ...files() };
     delete updated[filePath];
     setFiles(updated);
@@ -276,21 +376,41 @@ export default function App() {
     scheduleCompile(framework(), updated, true);
   };
 
-  const share = async () => {
+  const markCopied = () => {
+    setShareCopied(true);
+    if (copyTimer !== undefined) window.clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => {
+      copyTimer = undefined;
+      setShareCopied(false);
+    }, 1800);
+  };
+
+  const copyShareURL = async () => {
+    try {
+      await navigator.clipboard.writeText(shareURL());
+      markCopied();
+    } catch {
+      // Clipboard may be unavailable outside secure contexts.
+    }
+  };
+
+  const toggleShare = async () => {
+    if (shareOpen()) {
+      setShareOpen(false);
+      return;
+    }
     const hash = await encodeShareHash({
       framework: framework(),
       files: files(),
       active: activeFile(),
     });
     const url = `${window.location.origin}${window.location.pathname}${hash}`;
-    window.history.replaceState(null, "", hash);
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareLabel("Copied");
-    } catch {
-      setShareLabel("URL updated");
-    }
-    window.setTimeout(() => setShareLabel("Share"), 1800);
+    window.history.replaceState(null, "", `${window.location.pathname}${hash}`);
+    setShareURL(url);
+    setShareCopied(false);
+    setNewOpen(false);
+    setShareOpen(true);
+    await copyShareURL();
   };
 
   const downloadProject = () => {
@@ -309,9 +429,26 @@ export default function App() {
       setRuntimeError(null);
       setConsoleEntries([]);
       iframeRef.srcdoc = html;
+      pushBuildLog("Reloaded preview");
       return;
     }
     scheduleCompile(framework(), files(), true);
+  };
+
+  const goHome = () => {
+    setShareOpen(false);
+    setNewOpen(false);
+    setView("picker");
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+
+  const selectDrawerTab = (tab: DrawerTab) => {
+    if (drawerOpen() && drawerTab() === tab) {
+      setDrawerOpen(false);
+    } else {
+      setDrawerTab(tab);
+      setDrawerOpen(true);
+    }
   };
 
   const statusText = createMemo(() => {
@@ -338,43 +475,113 @@ export default function App() {
   });
 
   return (
-    <div class={`workbench ${dragging() ? "is-dragging" : ""}`}>
+    <div class={`workbench ${view() === "ide" && dragging() ? "is-dragging" : ""}`}>
       <header class="topbar">
         <div class="topbar-left">
-          <a class="brand" href="https://udone.dev/" title="udone.dev">
+          <a
+            class="brand"
+            href="/"
+            title="udone playground"
+            onClick={(e) => {
+              e.preventDefault();
+              goHome();
+            }}
+          >
             <img class="brand-logo" src="/logo.svg" alt="udone" width="1299" height="484" />
+            <span class="pill">Play</span>
           </a>
-          <span class="pill">Play</span>
-          <div class="tabs-light" role="tablist" aria-label="Framework">
-            <For each={frameworks}>
-              {(fw) => (
-                <button
-                  type="button"
-                  role="tab"
-                  class="tab"
-                  aria-selected={framework() === fw.id ? "true" : "false"}
-                  onClick={() => fw.id !== framework() && loadFramework(fw.id)}
-                >
-                  {fw.label}
-                </button>
-              )}
-            </For>
-          </div>
+          <Show when={view() === "ide"}>
+            <span class="fw-pill">{FRAMEWORK_LABELS[framework()]}</span>
+          </Show>
         </div>
         <div class="topbar-right">
-          <button type="button" class="tool-btn" onClick={downloadProject} title="Download as ZIP">
-            Download
-          </button>
-          <button type="button" class="tool-btn" onClick={() => void share()}>
-            {shareLabel()}
-          </button>
-          <button type="button" class="tool-btn" onClick={resetFiles}>
-            Reset
-          </button>
+          <Show when={view() === "ide"}>
+            <button
+              type="button"
+              class="tool-btn"
+              onClick={() => {
+                setShareOpen(false);
+                setNewOpen(true);
+              }}
+            >
+              + New
+            </button>
+            <button type="button" class="tool-btn" onClick={downloadProject} title="Download as ZIP">
+              Download
+            </button>
+            <div
+              class="share-wrap"
+              ref={(el) => {
+                shareWrapRef = el;
+              }}
+            >
+              <button
+                type="button"
+                class="tool-btn"
+                aria-expanded={shareOpen() ? "true" : "false"}
+                aria-haspopup="dialog"
+                onClick={() => void toggleShare()}
+              >
+                Share
+              </button>
+              <Show when={shareOpen()}>
+                <div class="share-popover" role="dialog" aria-label="Share playground">
+                  <div class="share-popover-head">
+                    <span class="share-popover-title">Share link</span>
+                    <button
+                      type="button"
+                      class="popover-close"
+                      aria-label="Close share dialog"
+                      onClick={() => setShareOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div class="share-url-row">
+                    <input
+                      type="text"
+                      class="share-url-input"
+                      readonly
+                      value={shareURL()}
+                      aria-label="Share URL"
+                      onClick={(e) => e.currentTarget.select()}
+                    />
+                    <button
+                      type="button"
+                      class="share-copy-btn"
+                      onClick={() => void copyShareURL()}
+                    >
+                      {shareCopied() ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                  <p class="share-note">Encoded in the URL — nothing is uploaded.</p>
+                </div>
+              </Show>
+            </div>
+            <button type="button" class="tool-btn" onClick={resetFiles}>
+              Reset
+            </button>
+          </Show>
+          <a class="nav-link" href="https://udone.dev/">udone.dev</a>
           <a class="nav-link" href="https://docs.udone.dev/">Docs</a>
           <a class="nav-link" href="https://github.com/foalk-inc/udone">GitHub</a>
         </div>
       </header>
+
+      <Show
+        when={view() === "ide"}
+        fallback={
+          <main class="launcher">
+            <div class="launcher-inner">
+              <h1>Start a new playground</h1>
+              <p class="launcher-sub">
+                Pick a framework to launch an in-browser workspace. No Node.js, no bundler — native ES modules and import maps.
+              </p>
+              <TemplateCards onSelect={startProject} />
+            </div>
+          </main>
+        }
+      >
 
       <main
         class="workspace"
@@ -497,7 +704,7 @@ export default function App() {
 
         <section class="pane pane-preview" aria-label="Preview and Inspector">
           <div class="pane-bar pane-bar-light">
-            <div class="tabs-light tabs-compact" role="tablist" aria-label="View">
+            <div class="tabs-light" role="tablist" aria-label="View">
               <button
                 type="button"
                 role="tab"
@@ -571,38 +778,92 @@ export default function App() {
               </div>
               <div class="console-drawer">
                 <div class="console-header">
-                  <button
-                    type="button"
-                    class="console-toggle"
-                    aria-expanded={consoleOpen() ? "true" : "false"}
-                    onClick={() => setConsoleOpen((v) => !v)}
-                  >
-                    Console ({consoleEntries().length})
-                  </button>
-                  <Show when={consoleEntries().length > 0}>
+                  <div class="console-tabs" role="tablist" aria-label="Output panels">
                     <button
                       type="button"
-                      class="console-clear"
-                      onClick={() => setConsoleEntries([])}
+                      role="tab"
+                      class="console-tab"
+                      aria-selected={drawerOpen() && drawerTab() === "logs" ? "true" : "false"}
+                      onClick={() => selectDrawerTab("logs")}
                     >
-                      Clear
+                      Logs ({buildLogs().length})
                     </button>
-                  </Show>
-                </div>
-                <Show when={consoleOpen()}>
-                  <div class="console-list">
-                    <Show
-                      when={consoleEntries().length > 0}
-                      fallback={<p class="console-empty">No console output.</p>}
+                    <button
+                      type="button"
+                      role="tab"
+                      class="console-tab"
+                      aria-selected={drawerOpen() && drawerTab() === "console" ? "true" : "false"}
+                      onClick={() => selectDrawerTab("console")}
                     >
-                      <For each={consoleEntries()}>
-                        {(entry) => (
-                          <div class={`console-line console-${entry.level}`}>
-                            <span class="console-level">{entry.level}</span>
-                            <span>{entry.text}</span>
-                          </div>
-                        )}
-                      </For>
+                      Console ({consoleEntries().length})
+                    </button>
+                  </div>
+                  <div class="console-actions">
+                    <Show when={drawerTab() === "logs" ? buildLogs().length > 0 : consoleEntries().length > 0}>
+                      <button
+                        type="button"
+                        class="console-clear"
+                        onClick={() => {
+                          if (drawerTab() === "logs") {
+                            setBuildLogs([]);
+                          } else {
+                            setConsoleEntries([]);
+                          }
+                        }}
+                      >
+                        Clear
+                      </button>
+                    </Show>
+                    <button
+                      type="button"
+                      class="console-toggle"
+                      aria-expanded={drawerOpen() ? "true" : "false"}
+                      aria-label={drawerOpen() ? "Collapse logs" : "Expand logs"}
+                      onClick={() => setDrawerOpen((v) => !v)}
+                    >
+                      {drawerOpen() ? "▾" : "▴"}
+                    </button>
+                  </div>
+                </div>
+                <Show when={drawerOpen()}>
+                  <div
+                    class="console-list"
+                    ref={(el) => {
+                      logListRef = el;
+                    }}
+                  >
+                    <Show
+                      when={drawerTab() === "logs"}
+                      fallback={
+                        <Show
+                          when={consoleEntries().length > 0}
+                          fallback={<p class="console-empty">No console output.</p>}
+                        >
+                          <For each={consoleEntries()}>
+                            {(entry) => (
+                              <div class={`console-line console-${entry.level}`}>
+                                <span class="console-level">{entry.level}</span>
+                                <span>{entry.text}</span>
+                              </div>
+                            )}
+                          </For>
+                        </Show>
+                      }
+                    >
+                      <Show
+                        when={buildLogs().length > 0}
+                        fallback={<p class="console-empty">No logs yet.</p>}
+                      >
+                        <For each={buildLogs()}>
+                          {(entry) => (
+                            <div class={`console-line console-${entry.level}`}>
+                              <span class="console-time">{entry.time}</span>
+                              <span class="console-level">{entry.level}</span>
+                              <span>{entry.text}</span>
+                            </div>
+                          )}
+                        </For>
+                      </Show>
                     </Show>
                   </div>
                 </Show>
@@ -623,6 +884,32 @@ export default function App() {
           </div>
         </section>
       </main>
+
+      <Show when={newOpen()}>
+        <div
+          class="modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setNewOpen(false);
+          }}
+        >
+          <div class="modal-card" role="dialog" aria-modal="true" aria-label="New project">
+            <div class="modal-head">
+              <h2>New project</h2>
+              <button
+                type="button"
+                class="popover-close"
+                aria-label="Close new project dialog"
+                onClick={() => setNewOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p class="modal-sub">Choose a framework to start a fresh playground.</p>
+            <TemplateCards current={framework()} onSelect={startProject} />
+          </div>
+        </div>
+      </Show>
+      </Show>
     </div>
   );
 }

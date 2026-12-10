@@ -146,33 +146,29 @@ func TestMake_Entry(t *testing.T) {
 	}
 }
 
-// The app's node_modules and tsconfig.json are for its editor. Neither may
-// decide what the page loads.
-func TestMake_IgnoresEditorFiles(t *testing.T) {
+// The app's tsconfig.json is for its editor: its paths may not decide what the
+// page loads.
+func TestMake_IgnoresTsconfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
 	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
 		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
 		"index.js":     `export const hello = 1;`,
-		"extra.js":     `export const more = 2;`,
 	})
 	cache := t.TempDir()
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
 	app := apptest.App(t, map[string]string{
-		"index.html":                      mainPage,
-		"src/main.tsx":                    `import { hello } from "greet"; console.log(hello, import("greet/extra.js"));`,
-		"node_modules/greet/package.json": `{"name":"greet","version":"0.9.0","type":"module","main":"old.js"}`,
-		"node_modules/greet/old.js":       `export const hello = 0;`,
-		"node_modules/greet/extra.js":     `export const more = 0;`,
-		"tsconfig.json":                   `{"compilerOptions":{"paths":{"greet":["./node_modules/greet/old.js"]}}}`,
+		"index.html":    mainPage,
+		"src/main.tsx":  `import { hello } from "greet"; console.log(hello);`,
+		"src/other.js":  `export const hello = 0;`,
+		"tsconfig.json": `{"compilerOptions":{"paths":{"greet":["./src/other.js"]}}}`,
 	})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, "greet@1.0.0/index.js", made.Imports["greet"])
-	assert.Equal(t, "greet@1.0.0/extra.js", made.Imports["greet/extra.js"])
 }
 
 func TestMake_Unresolved(t *testing.T) {
