@@ -2,7 +2,7 @@ import { createEffect, createMemo, For, Show } from "solid-js";
 import { Dynamic } from "@solidjs/web";
 import { docsPages } from "./pages.tsx";
 import type { DocsPage } from "./pages.tsx";
-import { latest, released } from "./release.tsx";
+import { latest, released } from "./release.ts";
 
 export default function DocsLayout(props: { page: DocsPage }) {
   const listed = createMemo(() => docsPages.filter((page) => released(page.since, latest())));

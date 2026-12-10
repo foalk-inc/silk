@@ -334,7 +334,7 @@ td:first-child {
   margin: 0;
 }
 
-/* ---------- Version a feature came in (see release.tsx) ---------- */
+/* ---------- Version a feature came in (see release.ts) ---------- */
 [data-since]:not([data-released]) {
   display: none;
 }
