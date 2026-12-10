@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,6 +39,9 @@ type Client struct {
 	minAge   time.Duration // versions published more recently are ignored
 	http     *http.Client
 	log      *slog.Logger
+	// unpacking is held by Fetch and FetchTypes: dev may call them from two
+	// goroutines at once, which would unpack into one directory.
+	unpacking sync.Mutex
 }
 
 // NewClient returns a client for registry (ending in "/") that resolves with

@@ -1,5 +1,8 @@
 {
   "private": true,
+  "udone": {
+    "tsconfig": true
+  },
   "dependencies": {
     "@solidjs/web": "^2.0.5",
     "solid-js": "^2.0.5"

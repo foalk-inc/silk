@@ -35,8 +35,8 @@ type Config struct {
 	CompilerOptions map[string]json.RawMessage
 }
 
-// Written reports whether appDir has a tsconfig.json that Write wrote.
-func Written(appDir string) bool {
+// written reports whether appDir has a tsconfig.json that Write wrote.
+func written(appDir string) bool {
 	content, err := os.ReadFile(filepath.Join(appDir, "tsconfig.json"))
 	return err == nil && bytes.HasPrefix(content, []byte(header))
 }
@@ -45,7 +45,7 @@ func Written(appDir string) bool {
 // tsconfig.json of someone else's is an error, and left as it is.
 func Write(appDir string, c Config) (changed bool, err error) {
 	name := filepath.Join(appDir, "tsconfig.json")
-	if _, err := os.Stat(name); err == nil && !Written(appDir) {
+	if _, err := os.Stat(name); err == nil && !written(appDir) {
 		return false, fmt.Errorf("%s was not written by udone, which reads only package.json: move its compilerOptions to \"udone\": {\"compilerOptions\": ...} there, and remove it", name)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err

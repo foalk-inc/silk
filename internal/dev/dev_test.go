@@ -2,6 +2,7 @@ package dev
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -206,4 +208,40 @@ func TestServe_StopsWithOpenHMRConnection(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("Serve waited for the HMR connection")
 	}
+}
+
+// Requests made while the types are being written come to one more write, and
+// a failure is reported once until it changes.
+func TestServer_WriteTypes(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var logged strings.Builder
+		s := &server{types: make(chan struct{}, 1), log: slog.New(slog.NewTextHandler(&logged, nil))}
+		calls := 0
+		release := make(chan struct{})
+		write := func(ctx context.Context) error {
+			calls++
+			if calls == 1 {
+				<-release
+			}
+			return errors.New("boom")
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			s.writeTypes(ctx, write)
+			close(done)
+		}()
+
+		s.askTypes()
+		synctest.Wait() // the first write is under way
+		s.askTypes()
+		s.askTypes()
+		close(release)
+		synctest.Wait()
+
+		assert.Equal(t, 2, calls, "two requests during a write make one more")
+		assert.Equal(t, 1, strings.Count(logged.String(), "boom"), "the same failure is reported once")
+		cancel()
+		<-done
+	})
 }

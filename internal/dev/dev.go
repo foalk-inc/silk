@@ -53,6 +53,10 @@ type Options struct {
 	Declared npm.Manifest
 	CDN      string
 	Log      *slog.Logger
+	// Types writes the tsconfig.json that gives the app's editor its types.
+	// Serve calls it in the background when it starts and after a source
+	// changes, so the page never waits for it. Nil writes none.
+	Types func(ctx context.Context) error
 }
 
 type styleCompiler interface {
@@ -68,7 +72,8 @@ type server struct {
 	plugins []string       // as package.json turns them on
 	imports *mapping
 	clients *hub
-	refresh bool // the react-refresh plugin is on
+	refresh bool          // the react-refresh plugin is on
+	types   chan struct{} // asks for Types; one waiting request stands for any number
 	log     *slog.Logger
 }
 
@@ -106,6 +111,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		plugins: o.Declared.Udone.Plugins,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
+		types:   make(chan struct{}, 1),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
@@ -180,6 +186,13 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		s.watch(ctx)
 		return nil
 	})
+	if o.Types != nil {
+		s.askTypes()
+		g.Go(func() error {
+			s.writeTypes(ctx, o.Types)
+			return nil
+		})
+	}
 	g.Go(func() error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -193,6 +206,35 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		return nil
 	})
 	return g.Wait()
+}
+
+// askTypes asks for the editor's types to be written again.
+func (s *server) askTypes() {
+	select {
+	case s.types <- struct{}{}:
+	default: // already asked
+	}
+}
+
+// writeTypes calls write whenever askTypes asks, until ctx is done. A failure
+// is a warning, given once until it changes: the app runs without the types.
+func (s *server) writeTypes(ctx context.Context, write func(context.Context) error) {
+	var last string
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.types:
+		}
+		err := write(ctx)
+		if err != nil && err.Error() != last && ctx.Err() == nil {
+			s.log.Warn("editor types", "err", err)
+		}
+		last = ""
+		if err != nil {
+			last = err.Error()
+		}
+	}
 }
 
 // localHost reports whether a request's Host names this machine in a way no
