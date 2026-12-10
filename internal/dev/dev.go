@@ -49,7 +49,8 @@ type Options struct {
 
 type server struct {
 	c       compiler
-	app     fs.FS
+	dir     string // the app on disk
+	app     fs.FS  // the same app
 	imports *mapping
 	clients *hub
 	log     *slog.Logger
@@ -84,7 +85,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	}
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
-		c: o.Compiler, app: appRoot.FS(), imports: imports,
+		c: o.Compiler, dir: o.AppDir, app: appRoot.FS(), imports: imports,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 	}
 	mux := http.NewServeMux()
