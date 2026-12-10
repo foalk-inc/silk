@@ -343,7 +343,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
-	pin, err := tailwindPin(ctx, declared, packages, appDir)
+	releases := tailwind.Releases
+	if frozen {
+		releases = "" // only tidy pins an executable
+	}
+	pin, err := tailwindPin(ctx, releases, declared, packages, appDir)
 	if err != nil {
 		return err
 	}
@@ -431,7 +435,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
 // nil without the plugin. The one js.importmap.json records is kept as long as
 // js.lock has its version.
-func tailwindPin(ctx context.Context, declared npm.Manifest, packages []npm.Package, appDir string) (*tailwind.Pin, error) {
+func tailwindPin(ctx context.Context, releases string, declared npm.Manifest, packages []npm.Package, appDir string) (*tailwind.Pin, error) {
 	if !slices.Contains(declared.Udone.Plugins, tailwind.Plugin) {
 		return nil, nil
 	}
@@ -439,7 +443,7 @@ func tailwindPin(ctx context.Context, declared npm.Manifest, packages []npm.Pack
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	return tailwind.PinFor(ctx, tailwind.Releases, packages, record.Tailwind)
+	return tailwind.PinFor(ctx, releases, packages, record.Tailwind)
 }
 
 // warn tells the user what in the app makes its page slow.

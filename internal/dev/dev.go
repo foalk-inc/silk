@@ -5,7 +5,6 @@ package dev
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -264,7 +263,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 // stylesheet serves what Tailwind makes of a style sheet.
 func (s *server) stylesheet(w http.ResponseWriter, r *http.Request, name string) {
 	var css []byte
-	err := fmt.Errorf("%s imports tailwindcss; add %q to udone.plugins in package.json and run udone tidy", name, tailwind.Plugin)
+	err := tailwind.NotEnabled(name)
 	if s.styles != nil {
 		css, err = s.styles.Compile(r.Context(), name, false)
 	}

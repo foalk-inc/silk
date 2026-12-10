@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -39,18 +40,27 @@ type Pin struct {
 	SHA256  map[string]string `json:"sha256"` // by file name, one for each system
 }
 
-var importsTailwind = regexp.MustCompile(`@import\s+(?:url\(\s*)?["']tailwindcss(?:/[^"']*)?["']`)
+// A style sheet that only borrows from another, to @apply its classes, says so
+// with @reference.
+var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']tailwindcss(?:/[^"']*)?["']|@reference\s*["']`)
 
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
 // Uses reports whether a style sheet is one that Tailwind has to compile.
 func Uses(css []byte) bool {
-	return importsTailwind.Match(comments.ReplaceAll(css, nil))
+	return needsTailwind.Match(comments.ReplaceAll(css, nil))
+}
+
+// NotEnabled is the error for a style sheet that Tailwind has to compile in an
+// app without the plugin, whose page would otherwise be silently unstyled.
+func NotEnabled(file string) error {
+	return fmt.Errorf("%s uses Tailwind; add %q to udone.plugins in package.json and run udone tidy", file, Plugin)
 }
 
 // PinFor returns the pin of the tailwindcss version that packages hold:
 // recorded if it is of that version, else one made from the checksums the
-// release at releases publishes.
+// release at releases publishes. With releases empty nothing is asked, and a
+// missing pin is an error: dev and build run only what tidy recorded.
 func PinFor(ctx context.Context, releases string, packages []npm.Package, recorded *Pin) (*Pin, error) {
 	version := ""
 	for _, p := range packages {
@@ -66,6 +76,9 @@ func PinFor(ctx context.Context, releases string, packages []npm.Package, record
 	}
 	if recorded != nil && recorded.Version == version {
 		return recorded, nil
+	}
+	if releases == "" {
+		return nil, fmt.Errorf("js.importmap.json does not pin tailwindcss %s; run udone tidy", version)
 	}
 	body, err := get(ctx, releases+"/v"+version+"/sha256sums.txt")
 	if err != nil {
@@ -100,10 +113,27 @@ func asset() string {
 	case "darwin":
 		return "tailwindcss-macos-" + arch
 	}
-	if musl, _ := filepath.Glob("/lib/ld-musl-*"); len(musl) > 0 { // not actionable: the pattern is valid
+	if musl("/bin/sh") {
 		arch += "-musl"
 	}
 	return "tailwindcss-" + runtime.GOOS + "-" + arch
+}
+
+// musl reports whether program, one of the system's own, is linked against
+// musl. That the musl loader is installed says less: glibc systems may have it.
+func musl(program string) bool {
+	f, err := elf.Open(program)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }() // not actionable: only read
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			loader, err := io.ReadAll(p.Open())
+			return err == nil && bytes.Contains(loader, []byte("musl"))
+		}
+	}
+	return false
 }
 
 // Compiler compiles an app's style sheets.
@@ -186,7 +216,14 @@ func download(ctx context.Context, url, name, want string) (err error) {
 	if err := os.Chmod(temp.Name(), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(temp.Name(), name)
+	if err := os.Rename(temp.Name(), name); err != nil {
+		// Another udone may have put it there first, and be running it.
+		if _, missing := os.Stat(name); missing != nil {
+			return err
+		}
+		return os.Remove(temp.Name())
+	}
+	return nil
 }
 
 func get(ctx context.Context, url string) (io.ReadCloser, error) {
@@ -207,6 +244,8 @@ func get(ctx context.Context, url string) (io.ReadCloser, error) {
 
 // styles copies the style sheets of the packages in pkgDir to dir, with the
 // package.json files that say where they are. It is done once for a lock.
+// Tailwind runs a .js file that @plugin names, but not a .css file that holds
+// JavaScript, so what is copied cannot be run.
 func styles(pkgDir, dir string) (err error) {
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -237,7 +276,13 @@ func styles(pkgDir, dir string) (err error) {
 	if err != nil {
 		return err
 	}
-	return os.Rename(temp, dir)
+	if err := os.Rename(temp, dir); err != nil {
+		// Another udone may have made it first.
+		if _, missing := os.Stat(dir); missing != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Compile returns the CSS that Tailwind makes of the style sheet, a file of

@@ -165,7 +165,7 @@ func copyApp(ctx context.Context, c compiler, styles styleCompiler, appDir, outD
 			content = []byte(builtPage(string(content), head))
 		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") && tailwind.Uses(content):
 			if styles == nil {
-				return fmt.Errorf("%s imports tailwindcss; add %q to udone.plugins in package.json", filepath.ToSlash(rel), tailwind.Plugin)
+				return tailwind.NotEnabled(filepath.ToSlash(rel))
 			}
 			if content, err = styles.Compile(ctx, filepath.ToSlash(rel), true); err != nil {
 				return err

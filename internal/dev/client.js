@@ -47,7 +47,14 @@ async function apply({ type, id, message }) {
       // does not flash unstyled while it is compiled.
       const next = link.cloneNode();
       next.href = `${id}?t=${Date.now()}`;
-      next.onload = () => link.remove();
+      // It replaces every sheet before it: one still loading when this one
+      // was added would otherwise stay.
+      next.onload = () => {
+        for (const old of document.querySelectorAll("link[data-udone-old]")) {
+          const earlier = old.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING;
+          if (earlier && new URL(old.href).pathname === id) old.remove();
+        }
+      };
       next.onerror = () => {
         next.remove();
         delete link.dataset.udoneOld;
