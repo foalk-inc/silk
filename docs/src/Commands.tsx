@@ -27,7 +27,7 @@ const commands = [
   {
     name: "upgrade",
     body:
-      "Replaces udone itself with the latest release, or the one UDONE_VERSION names. The download is checked against the release's SHA256SUMS, and with gh installed its build provenance is verified too. update, above, is for your app's packages.",
+      "Replaces udone itself with the latest release, or the one UDONE_VERSION names. The download is checked against the release's SHA256SUMS, and it prints the command that verifies where the binary was built. tidy -u is for your app's packages.",
   },
   {
     name: "version",

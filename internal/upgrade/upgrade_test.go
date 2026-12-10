@@ -90,7 +90,6 @@ func TestRun_RemovesTheOldBinary(t *testing.T) {
 func TestRun_Refused(t *testing.T) {
 	tests := map[string]struct {
 		files map[string]string
-		gh    string
 		want  string
 	}{
 		"not the binary the sums name": {
@@ -102,11 +101,6 @@ func TestRun_Refused(t *testing.T) {
 			want:  "no entry for udone-x",
 		},
 		"no such release": {files: map[string]string{}, want: "404"},
-		"provenance not verified": {
-			files: map[string]string{"SHA256SUMS": sums("udone-x", "new"), "udone-x": "new"},
-			gh:    "no-such-gh",
-			want:  "attestation verify failed",
-		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -114,7 +108,7 @@ func TestRun_Refused(t *testing.T) {
 			defer cancel()
 			exe := installed(t, "old")
 
-			replaced, err := upgrade.Run(ctx, upgrade.Options{Release: release(t, tt.files), Asset: "udone-x", Executable: exe, GH: tt.gh})
+			replaced, err := upgrade.Run(ctx, upgrade.Options{Release: release(t, tt.files), Asset: "udone-x", Executable: exe})
 
 			assert.ErrorContains(t, err, tt.want)
 			assert.False(t, replaced)

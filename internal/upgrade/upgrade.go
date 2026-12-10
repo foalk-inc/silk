@@ -1,9 +1,12 @@
 // Package upgrade replaces the udone binary with one from a release, checked
 // the way the installers check it.
+//
+// Like them it does not run gh to verify where the binary was built: gh fails
+// when it is not logged in, which is not the binary's fault. The command
+// prints how to do it.
 package upgrade
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,20 +16,20 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 )
 
-const repo = "foalk-inc/udone"
+// Repo is where udone's releases are.
+const Repo = "foalk-inc/udone"
 
 // Release is where the files of version, such as 0.2.0, are downloaded from.
 // An empty version is the latest release.
 func Release(version string) string {
 	if version == "" {
-		return "https://github.com/" + repo + "/releases/latest/download"
+		return "https://github.com/" + Repo + "/releases/latest/download"
 	}
-	return "https://github.com/" + repo + "/releases/download/v" + strings.TrimPrefix(version, "v")
+	return "https://github.com/" + Repo + "/releases/download/v" + strings.TrimPrefix(version, "v")
 }
 
 // Asset is the name of the release's binary for this system.
@@ -43,9 +46,6 @@ type Options struct {
 	Release    string // the URL the release's files are below
 	Asset      string // the binary's name in the release
 	Executable string // the file to replace
-	// GH is the gh command, which also verifies that the release workflow
-	// built the binary. Empty skips that, as the installers do without gh.
-	GH string
 }
 
 // Run replaces o.Executable with the release's binary, and reports whether it
@@ -91,11 +91,6 @@ func Run(ctx context.Context, o Options) (replaced bool, err error) {
 			err = errors.Join(err, os.Remove(next))
 		}
 	}()
-	if o.GH != "" {
-		if out, err := exec.CommandContext(ctx, o.GH, "attestation", "verify", next, "--repo", repo).CombinedOutput(); err != nil {
-			return false, fmt.Errorf("gh attestation verify failed for %s, so it was not installed: %w\n%s", o.Asset, err, bytes.TrimSpace(out))
-		}
-	}
 	// A running program cannot be written over on Windows, but it can be
 	// renamed.
 	if err := os.Rename(o.Executable, old); err != nil {
