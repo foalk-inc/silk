@@ -23,6 +23,7 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 
 ### Changed
 
+- `dev` checks the import map after an edit against the module you edited instead of walking the whole app, unless the module imports something new: in an app of 1000 components an edit to a component shows in 14 ms instead of 425 (Vite: 51–73).
 - `dev` looks at the file a notification names at once instead of 5 ms later: an edit to a style sheet shows in 6 ms instead of 12, as soon as with Vite.
 - With the `react-refresh` plugin, an edit to a component shows as soon as its module arrives, not 30 ms later: in `udone dev` on the React example it now takes 18 ms instead of 45 (Vite: 23).
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.

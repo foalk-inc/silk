@@ -95,6 +95,105 @@ func TestMapping_Refresh_NewImport(t *testing.T) {
 	assert.Equal(t, "greet@1.0.0/extra.js", m.made.Imports["greet/extra"])
 }
 
+func TestMapping_Edited(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	const main = importsGreet + `import { a } from "./a.tsx"; console.log(a);`
+	tests := map[string]struct {
+		files   map[string]string // written before the edit of main.tsx; "" removes
+		slow    bool              // the record warns that main.tsx uses greet as a whole
+		main    string
+		walks   bool
+		updated bool
+		err     string
+	}{
+		"an edit that imports nothing new": {
+			main: main + `console.log("edited");`,
+		},
+		"an import removed": {
+			main: `import { a } from "./a.tsx"; console.log(a);`,
+		},
+		"a new package import": {
+			main: main + `import { extra } from "greet/extra"; console.log(extra);`, walks: true, updated: true,
+		},
+		"an import of a package not in package.json": {
+			main: main + `import "nope";`, walks: true, err: "nope is not in package.json",
+		},
+		"an import of a new file, which imports a package": {
+			files: map[string]string{"src/b.tsx": `export { extra as b } from "greet/extra";`},
+			main:  main + `import { b } from "./b.tsx"; console.log(b);`, walks: true, updated: true,
+		},
+		"a file it imports is gone": {
+			files: map[string]string{"src/a.tsx": ""},
+			main:  main + `console.log("edited");`, walks: true, err: "a.tsx",
+		},
+		"index.html loads another entry": {
+			files: map[string]string{
+				"index.html":    `<script type="module" src="/src/main.tsx"></script><script type="module" src="/src/other.tsx"></script>`,
+				"src/other.tsx": `import { extra } from "greet/extra"; console.log(extra);`,
+			},
+			main: main + `console.log("edited");`, walks: true, updated: true,
+		},
+		"the paths of package.json change, which may change what other modules import": {
+			files: map[string]string{"package.json": `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`},
+			main:  main + `console.log("edited");`, walks: true,
+		},
+		"a slow import, which only a walk tells is mended": {
+			slow: true, main: main + `console.log("edited");`, walks: true, updated: true,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			m, _ := testMapping(t, main)
+			apptest.Write(t, filepath.Join(m.appDir, "src", "a.tsx"), `export const a = 1;`)
+			_, err := m.refresh(ctx)
+			require.NoError(t, err)
+			if tt.slow {
+				m.made.Slow = []importmap.Slow{{Specifier: "greet", App: "src/main.tsx", Files: 100}}
+			}
+			for file, content := range tt.files {
+				if content == "" {
+					require.NoError(t, os.Remove(filepath.Join(m.appDir, filepath.FromSlash(file))))
+				} else {
+					apptest.Write(t, filepath.Join(m.appDir, filepath.FromSlash(file)), content)
+				}
+			}
+			apptest.Write(t, filepath.Join(m.appDir, "src", "main.tsx"), tt.main)
+			code, err := m.c.Compile(ctx, "main.tsx", []byte(tt.main))
+			require.NoError(t, err)
+			counted := &fakeCompiler{c: m.c}
+			m.c = counted
+
+			updated, err := m.edited(ctx, "src/main.tsx", code)
+
+			if tt.err != "" {
+				assert.ErrorContains(t, err, tt.err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tt.updated, updated)
+			assert.Equal(t, tt.walks, counted.compiled.Load() > 0, "whether the app was walked")
+		})
+	}
+}
+
+func TestMapping_Edited_AfterAFailedWalk(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	m, _ := testMapping(t, importsGreet)
+	_, err := m.refresh(ctx)
+	require.NoError(t, err)
+	apptest.Write(t, filepath.Join(m.appDir, "src", "main.tsx"), importsGreet+`import "./gone.tsx";`)
+	_, err = m.refresh(ctx)
+	require.Error(t, err)
+	code, err := m.c.Compile(ctx, "main.tsx", []byte(importsGreet))
+	require.NoError(t, err)
+
+	_, err = m.edited(ctx, "src/main.tsx", code)
+
+	assert.Error(t, err, "the file on disk still imports what is gone, which only a walk sees")
+}
+
 func TestMapping_Refresh_Undeclared(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

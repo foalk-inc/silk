@@ -631,6 +631,9 @@ type App struct {
 	// Static lists, sorted, the modules, relative to the app, that the entries
 	// reach through static imports, the entries not included.
 	Static []string
+	// Files are the files of the app the walk read, relative to it: the
+	// entries and all they reach.
+	Files map[string]bool
 }
 
 // WalkApp finds what the app's own modules import, starting from entries. It
@@ -680,8 +683,11 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	for i, entry := range entries {
 		roots[i] = metaName(appDir, entry)
 	}
-	app := &App{Imports: found}
+	app := &App{Imports: found, Files: map[string]bool{}}
 	app.Names, app.Whole = importedNames(result.OutputFiles, found)
+	for file := range meta.Inputs {
+		app.Files[file] = true
+	}
 	for file := range meta.static(roots) {
 		if !slices.Contains(roots, file) {
 			app.Static = append(app.Static, file)
@@ -689,6 +695,88 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	}
 	slices.Sort(app.Static)
 	return app, nil
+}
+
+// Module is what one module of the app imports, read from its own code.
+type Module struct {
+	// Names are, sorted, the names it imports from each package specifier,
+	// as in App. Taken from the whole module, they may be more than a walk
+	// finds, which leaves out what no other module uses.
+	Names map[string][]string
+	// Files are the files of the app it imports, relative to the app.
+	Files []string
+}
+
+// ReadModule reads what a module of the app imports, from code, the module
+// as WalkApp compiles it, and file, its name relative to appDir. It resolves
+// the imports as WalkApp does, but follows none of them. An import that
+// names neither a package nor a file of the app is an error, as one is that
+// resolves to nothing.
+func ReadModule(appDir, file, code string) (*Module, error) {
+	var mu sync.Mutex
+	found := map[string]bool{}
+	files := map[string]bool{}
+	result := api.Build(api.BuildOptions{
+		Stdin: &api.StdinOptions{
+			Contents: code, Sourcefile: path.Base(file), Loader: api.LoaderJS,
+			ResolveDir: filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file))),
+		},
+		AbsWorkingDir: appDir,
+		Bundle:        true, Write: false,
+		Platform: api.PlatformBrowser, Format: api.FormatESModule,
+		LogLevel:    api.LogLevelSilent,
+		TsconfigRaw: compat.Tsconfig(appDir),
+		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
+			resolveApp := compat.Resolver(b, appDir)
+			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if args.Kind == api.ResolveEntryPoint || compat.Probing(args) {
+					return api.OnResolveResult{}, nil
+				}
+				external := api.OnResolveResult{Path: args.Path, External: true}
+				if target, ok := resolveApp(args); ok {
+					mu.Lock()
+					defer mu.Unlock()
+					files[metaName(appDir, target)] = true
+					return external, nil
+				}
+				if strings.HasPrefix(args.Path, ".") || strings.HasPrefix(args.Path, "/") || strings.Contains(args.Path, "://") {
+					return external, fmt.Errorf("%s imports %q, which is not a file of the app", file, args.Path)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				found[args.Path] = true
+				return external, nil
+			})
+		}}},
+	})
+	if len(result.Errors) > 0 {
+		return nil, errors.New(result.Errors[0].Text)
+	}
+	read := fileNames(result.OutputFiles[0].Contents, found) // with the imports of files of the app
+	names := map[string][]string{}
+	for specifier := range found { // each package, even one the output leaves out
+		slices.Sort(read[specifier])
+		names[specifier] = slices.Compact(read[specifier])
+	}
+	return &Module{Names: names, Files: slices.Sorted(maps.Keys(files))}, nil
+}
+
+// Covers reports whether r has all that m imports: each specifier, and each
+// name m imports from a barrel in its wrapper.
+func (r *Map) Covers(m *Module) bool {
+	for specifier, names := range m.Names {
+		if _, ok := r.Imports[specifier]; !ok {
+			return false
+		}
+		if b, ok := r.Barrels[specifier]; ok {
+			for _, name := range names {
+				if !slices.Contains(b.Names, name) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // styleSheetsAlone keeps the walk from following what a style sheet refers to:
