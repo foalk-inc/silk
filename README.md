@@ -28,7 +28,7 @@ Specifications are recorded as ADRs in GitHub Discussions.
 |---|---|
 | `src/` | Solid transform and dependency resolution (Rust, built to WASM) |
 | `serve/` | The command: flags, and which step runs for each subcommand (Go) |
-| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `cjs` (CommonJS packages to ES modules) |
+| `internal/` | The steps: `npm` (resolve, fetch), `importmap`, `tidy`, `build`, `dev` (server, HMR), `wasm` (runs the Rust helper), `jsx` (React and Preact TSX), `scaffold` (templates for `new`) |
 | `bench/` | Transform timing (Go) |
 | `examples/` | Small apps to try it with: `solid` (the default), `react`, `preact` |
 
@@ -48,6 +48,13 @@ Open `http://127.0.0.1:5199/` to see the sample app. Edits under `examples/solid
 
 The cache is only for speed. Without `-cache`, the browser loads packages from a CDN (jsDelivr by default, `-cdn` to change it), checking each file against the hashes in `js.importmap.json`. With `-cache <cache-dir>`, locked packages that are already there are served locally.
 
+To start a new app, run `new` with a directory: `-template` picks `react` (the default), `preact` or `solid`, and the app's packages are added at their newest versions, as `tidy` does. It needs `-cache`.
+
+```sh
+go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -cache <cache-dir> -template react new my-app
+go run ./serve -wasm target/wasm32-wasip1/release/udone-solid.wasm -app my-app dev
+```
+
 Instead of `dev` you can run `install` (add what is missing to `js.lock`), `update` (resolve everything again) or `tidy` (make `dependencies` in `package.json` match what `src` imports, then install: a package `js.lock` already holds keeps its version, a new one gets the newest). These need `-cache`. Versions published less than `-min-age` ago (default `24h`, `0` turns it off) are skipped. `dev` updates `js.importmap.json` by itself when you import something new from a declared package, but never touches `js.lock`; after changing `package.json`, run `install` and restart `dev`. Flags go before the command; `-v` also logs every request and fetched package.
 
 On Windows without the MSVC Build Tools, you can build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
@@ -63,7 +70,7 @@ The framework is the one `package.json` declares; declaring more than one is an 
 | `preact` | esbuild, automatic JSX runtime | no: an edit reloads the page |
 | none | esbuild, types stripped only | no |
 
-React is published as CommonJS only, which a browser cannot load. udone lists such packages under `commonjs` in `js.importmap.json` and converts them to ES modules on your machine with esbuild (all in one go, so React is loaded once), much like Vite's dependency pre-bundling. Their exports are found statically, the way Node's cjs-module-lexer does, so no JavaScript runs. `dev` serves the converted modules locally, from `<cache-dir>/esm` or, without `-cache`, from a temporary directory; `build` writes them to `dist/@udone/esm`. They never load from the CDN, so these packages are downloaded even without `-cache`. ES module packages, Preact and Solid included, are still served as published, from the CDN or the cache.
+React is published as CommonJS only, which a browser cannot load as a module. With the `commonjs` plugin (`"udone": {"plugins": ["commonjs"]}` in `package.json`), a small loader runs these files in the browser as they are published: `install` records each CommonJS file with its hash and where each `require` in it leads, and the loader fetches the files from the CDN or the cache with that integrity and runs them. Nothing is converted. Without the plugin, a CommonJS package is an error that names it. With the `preact-compat` plugin instead, `react` and `react-dom` resolve to `preact/compat`, so code written for React runs on Preact with no CommonJS at all; `preact` must be declared. ES module packages, Preact and Solid included, are served as published, from the CDN or the cache.
 
 `build` makes production output: TSX is compiled without dev checks and hot module code, and the output of your TSX and the CSS under `src` are minified; plain `.js` and other files are copied as they are. Packages use their production files, which `install` records in `js.importmap.json` next to the development ones (under `production`), and they are served as published, so they are not minified. With the `commonjs` plugin the loader gives the packages `NODE_ENV` `"production"` in `build` and `"development"` in `dev`. `build` also writes a `<link rel="modulepreload">` into `index.html` for every module the page loads whatever it does (the ones static imports reach, never what only an `import()` reaches), with the hash the record holds for package files. `install` records those package files under `preload`. Run `install` again after updating udone if `build` says the record does not cover an import.
 
