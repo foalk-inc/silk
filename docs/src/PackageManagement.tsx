@@ -5,7 +5,8 @@ import StatusNote from "./components/StatusNote.tsx";
 const files = [
   {
     name: "package.json",
-    body: "Declares dependencies and devDependencies, with npm version ranges such as ^2.0.5. You edit it, or tidy does.",
+    body:
+      "Declares dependencies and devDependencies, with npm version ranges such as ^2.0.5. You edit it, or tidy does.",
   },
   {
     name: "js.lock",
@@ -13,7 +14,8 @@ const files = [
   },
   {
     name: "js.importmap.json",
-    body: "Where each import points, as name@version/path, a sha384 hash for every package file the app reaches, and a hash of the js.lock it was made from. With it, dev needs no package files.",
+    body:
+      "Where each import points, as name@version/path, a sha384 hash for every package file the app reaches, and a hash of the js.lock it was made from. With it, dev needs no package files.",
   },
 ] as const;
 
@@ -63,47 +65,48 @@ export default function PackageManagement() {
           <code>dev</code> and <code>build</code> never rewrite <code>js.lock</code>.
         </li>
         <li>
-          <code>install</code> keeps locked versions, adds what is missing and drops what is no
-          longer declared.
+          <code>tidy</code> keeps locked versions, adds what <code>src</code>{" "}
+          imports and drops what it no longer does.
         </li>
         <li>
           <code>update</code> resolves everything again. It is the only way versions go up.
         </li>
         <li>
-          Versions published less than <code>-min-age</code> ago (24 hours by default) are
-          skipped when choosing.
+          Versions published less than <code>-min-age</code>{" "}
+          ago (24 hours by default) are skipped when choosing.
         </li>
       </ul>
 
       <h2>tidy</h2>
       <p>
         <code>tidy</code> reads every module under <code>src</code>, not only those{" "}
-        <code>main.tsx</code> reaches, and makes <code>dependencies</code> match what they
-        import. A
-        package that <code>js.lock</code> already holds as an indirect dependency is declared at
-        its locked version, so nothing moves. Only a package that is nowhere yet gets a new
-        version. Packages no longer imported are removed; a package named only in a type import
-        counts as used.
+        <code>main.tsx</code> reaches, and makes <code>dependencies</code>{" "}
+        match what they import. A package that <code>js.lock</code>{" "}
+        already holds as an indirect dependency is declared at its locked version, so nothing moves.
+        Only a package that is nowhere yet gets a new version. Packages no longer imported are
+        removed; a package named only in a type import counts as used.
       </p>
       <CodeBlock code={tidyExample} label="Example" />
 
       <h2>Importing while dev runs</h2>
       <p>
-        When the app imports something that <code>js.importmap.json</code> does not cover from a
-        declared package, <code>dev</code> fetches the locked packages (into the cache, or a
-        temporary directory it removes afterwards), verifies them, updates the file and reloads
-        the page. <code>js.lock</code> stays as it is.
+        When the app imports something that <code>js.importmap.json</code>{" "}
+        does not cover from a declared package, <code>dev</code>{" "}
+        fetches the locked packages (into the cache, or a temporary directory it removes
+        afterwards), verifies them, updates the file and reloads the page. <code>js.lock</code>{" "}
+        stays as it is.
       </p>
       <p>
-        Importing a package that <code>package.json</code> does not declare shows an error in the
-        page. Run <code>tidy</code> and restart <code>dev</code>.
+        Importing a package that <code>package.json</code>{" "}
+        does not declare shows an error in the page. Run <code>tidy</code> and restart{" "}
+        <code>dev</code>.
       </p>
 
       <h2>Verification</h2>
       <p>
-        Every fetched package is checked against its sha512 integrity before anything is
-        written. The per-file sha384 hashes come from those verified packages, and the browser
-        checks each file against them when it loads it, from the cache or from the CDN.
+        Every fetched package is checked against its sha512 integrity before anything is written.
+        The per-file sha384 hashes come from those verified packages, and the browser checks each
+        file against them when it loads it, from the cache or from the CDN.
       </p>
 
       <StatusNote>
@@ -116,7 +119,7 @@ export default function PackageManagement() {
           <li>One version per package name.</li>
           <li>The default npm registry only, without authentication.</li>
           <li>
-            After a change to <code>package.json</code>, run <code>install</code> and restart{" "}
+            After a change to <code>package.json</code>, run <code>tidy</code> and restart{" "}
             <code>dev</code>.
           </li>
         </ul>

@@ -310,13 +310,6 @@ code {
   box-shadow: var(--shadow);
 }
 
-.install-soon {
-  margin-left: auto;
-  padding-right: 0.6rem;
-  color: var(--code-faint);
-  font-size: 0.75rem;
-}
-
 .install-command {
   margin: 0;
   border-top: 1px solid var(--code-line);
