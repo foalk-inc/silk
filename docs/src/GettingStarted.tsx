@@ -100,6 +100,12 @@ export default function GettingStarted() {
         TypeScript options in <code>package.json</code>, under{" "}
         <code>udone.compilerOptions</code>.
       </p>
+      <p data-since="0.4.0">
+        This works with TypeScript's own language servers: the one VS Code ships, TypeScript 7, and
+        the one Zed runs. Deno's does not read <code>tsconfig.json</code>'s <code>paths</code>
+        : if the Deno extension is on in VS Code, turn it off for the app with{" "}
+        <code>"deno.enable": false</code> in <code>.vscode/settings.json</code>.
+      </p>
     </>
   );
 }

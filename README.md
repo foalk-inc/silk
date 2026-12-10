@@ -114,6 +114,8 @@ udone does not overwrite a `tsconfig.json` it did not write: move its options to
 
 A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
 
+This works with TypeScript's own language servers: the one VS Code ships, TypeScript 7 (`tsgo`), and the one Zed runs. Deno's does not read `paths`, so if the Deno extension is on in VS Code, turn it off for the app with `"deno.enable": false` in `.vscode/settings.json`.
+
 ## Testing
 
 The Go tests load the WASM, so build it first. To skip the Rust build, download one that CI built:
