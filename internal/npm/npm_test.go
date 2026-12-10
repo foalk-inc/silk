@@ -50,6 +50,27 @@ func TestClient_Fetch_Types(t *testing.T) {
 	assert.EqualValues(t, 0, downloads2.Load()+downloads3.Load())
 }
 
+func TestClient_FetchTypes(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{"index.js": "export {};"})
+	unist2, _ := npmtest.Package(t, "@types/unist", "2.0.11", map[string]string{"index.d.ts": "export type V2 = 2;"})
+	unist3, _ := npmtest.Package(t, "@types/unist", "3.0.3", map[string]string{"index.d.ts": "export type V3 = 3;"})
+	packages := []npm.Package{unist3, greet, unist2}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	client := npmtest.Client(t, "")
+	require.NoError(t, client.Fetch(ctx, cache, tree, packages))
+
+	require.NoError(t, client.FetchTypes(ctx, cache, tree, packages))
+	require.NoError(t, client.FetchTypes(ctx, cache, tree, packages), "a second time does nothing")
+
+	content, err := os.ReadFile(filepath.Join(tree, "@types", "unist", "index.d.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, "export type V3 = 3;", string(content), "of two versions the newest is kept")
+	assert.FileExists(t, filepath.Join(tree, "greet", "index.js"))
+}
+
 func TestClient_Fetch_Integrity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()

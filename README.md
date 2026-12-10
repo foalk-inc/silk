@@ -94,6 +94,26 @@ React is published as CommonJS only, which a browser cannot load as a module. Wi
 
 With the `tailwind` plugin, `dev` and `build` compile the style sheets under `src` that `@import "tailwindcss"`, by running Tailwind's standalone executable of the version in `js.lock`. The first run downloads it into udone's cache (about 100 MB), and `js.importmap.json` pins its hash.
 
+## Editors
+
+`udone editor` lets your editor's TypeScript find the app's packages and their types, with no `node_modules`. It writes `tsconfig.json`, which maps each import to its type declarations in udone's cache. An editor that ships TypeScript, such as VS Code, needs nothing else.
+
+`udone new` writes it too, and `udone tidy` keeps it up to date. It is for the editor only (udone never reads it) and holds paths of your machine, so keep it out of git, as the templates do. After a clone, run `udone editor`.
+
+TypeScript options go in `package.json`. Each replaces udone's option of that name, except `paths`, whose entries are added:
+
+```json
+{
+  "udone": {
+    "compilerOptions": { "noUnusedLocals": true }
+  }
+}
+```
+
+A `tsconfig.json` that udone did not write is left as it is. With the `ts-compat` plugin, udone follows the `paths` aliases in such a file. To let udone write the file instead, move them to `udone.compilerOptions.paths` in `package.json`.
+
+A subpath you have not imported before, such as `hono/jwt`, gets its types the next time `udone editor` or `udone tidy` runs. A package without types of its own needs its `@types` package in `devDependencies`, as the React template does.
+
 ## Testing
 
 The Go tests load the WASM, so build it first. To skip the Rust build, download one that CI built:

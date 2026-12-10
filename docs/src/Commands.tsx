@@ -5,6 +5,7 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone tidy [flags] [DIR]
+udone editor [flags] [DIR]
 udone version`;
 
 interface Command {
@@ -28,6 +29,12 @@ const commands: readonly Command[] = [
     name: "tidy",
     body:
       "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. With -u, every package is resolved again, to the newest version package.json allows: the only way versions you already have go up. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "editor",
+    body:
+      "Writes tsconfig.json, which maps each import to its types in udone's cache, so your editor finds them with no node_modules. Needs js.lock. new writes it too, and tidy keeps it up to date. A tsconfig.json udone did not write is left as it is.",
+    since: "0.4.0",
   },
   {
     name: "upgrade",

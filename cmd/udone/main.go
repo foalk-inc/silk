@@ -41,6 +41,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -53,6 +54,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/dev"
+	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
@@ -83,6 +85,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
+  udone editor [flags] [DIR] write tsconfig.json, so your editor finds the types
   udone upgrade              replace udone with the latest release
   udone version              print the version
 
@@ -90,7 +93,7 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy"}
+var commands = []string{"new", "dev", "build", "tidy", "editor"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
@@ -260,7 +263,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	if cfg.command == "new" {
+	isNew := cfg.command == "new"
+	if isNew {
 		if err := scaffold.Write(appDir, cfg.template); err != nil {
 			return err
 		}
@@ -337,12 +341,19 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
-	frozen := cfg.command == "dev" || cfg.command == "build"
+	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
 	if err != nil {
 		return err
 	}
 	lockID := importmap.LockID(newLock)
+	if cfg.command == "editor" {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+	}
 	releases := tailwind.Releases
 	if frozen {
 		releases = "" // only tidy pins an executable
@@ -404,6 +415,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		})
 	}
 
+	// Only tidy, and new through it, gets this far.
 	pkgDir := treeDir(cacheDir, lockID)
 	if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
@@ -429,7 +441,45 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
+	// A new app gets a tsconfig.json for its editor; one that has it gets it
+	// kept up to date. The app runs without, so a failure is no reason to fail.
+	if isNew || editor.Written(appDir) {
+		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		}
+	}
 	return nil
+}
+
+// writeEditor writes the app's tsconfig.json, so that its editor finds the
+// types of the packages in pkgDir. c compiles the app.
+func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
+		return err
+	}
+	changed, err := editor.Write(appDir, editor.Config{
+		PkgDir:          pkgDir,
+		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
+		JSXImportSource: jsxImportSource(c),
+		Alias: func(specifier string) string {
+			return importmap.Aliased(declared.Udone.Plugins, specifier)
+		},
+		CompilerOptions: declared.Udone.CompilerOptions,
+	})
+	if err != nil {
+		return err
+	}
+	report(filepath.Join(appDir, "tsconfig.json"), changed)
+	return nil
+}
+
+// jsxImportSource is the package whose JSX types an editor needs for an app
+// that c compiles, or empty for none.
+func jsxImportSource(c compiler) string {
+	if j, ok := c.(jsx.Compiler); ok {
+		return j.ImportSource
+	}
+	return "@solidjs/web" // the Solid compiler
 }
 
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or

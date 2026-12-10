@@ -87,6 +87,19 @@ export default function GettingStarted() {
         too. In <code>index.html</code>, refer to your files from the app root, as in{" "}
         <code>/src/main.tsx</code>; <code>build</code> makes these URLs relative.
       </p>
+
+      <h2 data-since="0.4.0">Types in your editor</h2>
+      <p data-since="0.4.0">
+        <code>udone editor</code> writes the app's <code>tsconfig.json</code>, which maps each
+        import to its types in udone's cache. An editor that ships TypeScript, such as VS Code,
+        then finds them, with no <code>node_modules</code>. <code>new</code> writes it too, and{" "}
+        <code>tidy</code> keeps it up to date.
+      </p>
+      <p data-since="0.4.0">
+        Keep it out of git, and run <code>udone editor</code> after a clone. Don't edit it; put
+        TypeScript options in <code>package.json</code>, under{" "}
+        <code>udone.compilerOptions</code>.
+      </p>
     </>
   );
 }

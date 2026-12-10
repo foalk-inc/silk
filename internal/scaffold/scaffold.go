@@ -13,7 +13,8 @@ import (
 )
 
 // The templates declare no dependencies: tidy adds what they import, at the
-// newest versions, so they never go stale.
+// newest versions, so they never go stale. Only packages of types, which no
+// import names, are declared, as devDependencies.
 //
 //go:embed all:templates
 var templates embed.FS

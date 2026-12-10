@@ -119,7 +119,8 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 		// Not the browser platform, which would replace process.env.NODE_ENV.
 		Platform: api.PlatformNeutral, Format: api.FormatESModule, Charset: api.CharsetUTF8,
 		MinifyWhitespace: minify, MinifySyntax: minify, MinifyIdentifiers: minify,
-		LogLevel: api.LogLevelSilent,
+		LogLevel:    api.LogLevelSilent,
+		TsconfigRaw: Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compat", Setup: func(b api.PluginBuild) {
 			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				if Probing(args) || args.Kind == api.ResolveEntryPoint {
