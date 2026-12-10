@@ -115,8 +115,8 @@ export default function Scope() {
         purpose.
       </p>
       <p data-since="0.4.0">
-        <code>build</code> bundles your own code into one file per page; packages still load from
-        the CDN as published.
+        Your code, bundled. Packages, as published: <code>build</code> turns your app into a few
+        small files, and every package loads straight from the CDN.
       </p>
 
       <h2>Rules</h2>

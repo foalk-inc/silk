@@ -21,7 +21,7 @@ const session: readonly Line[] = [
   { kind: "out", text: "wrote package.json, js.lock, js.importmap.json" },
   { kind: "cmd", text: "cd my-app && udone dev" },
   { kind: "out", text: "ready  http://127.0.0.1:5199/" },
-  { kind: "dim", text: "no node_modules · no install scripts · every package file checked" },
+  { kind: "dim", text: "no node_modules · no install scripts · no bundler config" },
 ];
 
 const frameworks = [
@@ -51,9 +51,9 @@ const features: readonly Feature[] = [
   },
   {
     icon: "globe",
-    title: "Static, optimized output",
+    title: "Your code, bundled. Packages, as published.",
     body:
-      "build writes static files for any host and path: your code bundled and minified, packages loaded from the CDN as published, each with its hash and declared up front with modulepreload.",
+      "udone build turns your app into a few small files. React and every other package load straight from the CDN, as their authors published them. No node_modules, no bundler config.",
   },
 ];
 
@@ -71,7 +71,7 @@ const steps = [
   {
     title: "Packages served as published",
     body:
-      "Packages go to the browser as the npm package holds them, from the CDN through an import map, with a hash for every file. build bundles your own code.",
+      "React and every other package load straight from the CDN, as their authors published them. build bundles only your own code.",
   },
 ] as const;
 

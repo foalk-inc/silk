@@ -9,7 +9,9 @@ export default function Production() {
   return (
     <>
       <p>
-        <code>udone build</code> bundles your own code. It never bundles packages.
+        Your code, bundled. Packages, as published. <code>udone build</code> turns your app into a
+        few small files. React and every other package load straight from the CDN, as their
+        authors published them.
       </p>
       <CodeBlock code={layout} label="What build writes" />
 
