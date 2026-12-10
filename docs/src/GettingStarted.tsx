@@ -74,7 +74,7 @@ export default function GettingStarted() {
         <a href="/plugins">Plugins</a>. For Preact, and for React by default, an edit reloads the
         page.
       </p>
-      <p data-since="0.3.0">
+      <p data-since="0.4.0">
         Turn on the <code>react-refresh</code>{" "}
         plugin too, and an edit to a React component keeps the page's state.
       </p>
