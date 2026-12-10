@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -60,6 +61,8 @@ type styleCompiler interface {
 type server struct {
 	c       compiler
 	styles  styleCompiler
+	appDir  string
+	compat  compat.Imports // the imports the app's plugins allow
 	app     fs.FS
 	imports *mapping
 	clients *hub
@@ -97,6 +100,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
 		c: o.Compiler, styles: o.Styles, app: appRoot.FS(), imports: imports,
+		appDir: o.AppDir, compat: compat.Of(o.Declared.Udone.Plugins),
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}
@@ -233,7 +237,20 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
+		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included, or add "+quote(compat.TSResolutionPlugin)+" to udone.plugins", http.StatusNotFound)
+		return
+	}
+	if sheet, ok := strings.CutSuffix(name, ".js"); ok && s.compat.CSSImport && path.Ext(sheet) == ".css" {
+		if _, err := fs.Stat(s.app, name); errors.Is(err, fs.ErrNotExist) {
+			module(w, compat.StyleModule(path.Base(sheet)))
+			return
+		}
+	}
+	if path.Ext(name) == ".css" && r.Header.Get("Sec-Fetch-Dest") == "script" {
+		// A module imports it. The page would stay blank with nothing said.
+		err := compat.Missing(name, path.Base(name), []string{compat.CSSImportPlugin})
+		s.log.Error("import", "err", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	if path.Ext(name) == ".css" {
@@ -242,7 +259,8 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !importmap.Compiled(path.Ext(name)) {
+	plain := (path.Ext(name) == ".js" || path.Ext(name) == ".mjs") && s.compat.Any()
+	if !importmap.Compiled(path.Ext(name)) && !plain {
 		http.ServeFileFS(w, r, s.app, name)
 		return
 	}
@@ -251,8 +269,15 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	code, err := s.c.Compile(r.Context(), path.Base(name), source)
+	code, err := string(source), nil
+	if !plain {
+		code, err = s.c.Compile(r.Context(), path.Base(name), source)
+	}
+	if err == nil && s.compat.Any() {
+		code, err = s.compat.Rewrite(s.appDir, name, code)
+	}
 	if err != nil {
+		s.log.Error("module", "file", name, "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

@@ -22,6 +22,7 @@ import (
 	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -174,7 +175,7 @@ func (r *Map) Head(prefix, udone, nodeEnv string) (string, error) {
 // the record also holds what the loader needs to run the CommonJS files.
 func Make(ctx context.Context, development, production compiler, appDir, pkgDir string, packages []npm.Package, plugins []string) (*Record, error) {
 	for _, plugin := range plugins {
-		if plugins := []string{CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin, tailwind.Plugin}; !slices.Contains(plugins, plugin) {
+		if plugins := []string{CommonJSPlugin, PreactCompatPlugin, ReactRefreshPlugin, tailwind.Plugin, compat.TSResolutionPlugin, compat.CSSImportPlugin}; !slices.Contains(plugins, plugin) {
 			return nil, fmt.Errorf("package.json: unknown plugin %q in udone.plugins; the plugins are: %s", plugin, strings.Join(plugins, ", "))
 		}
 	}
@@ -222,10 +223,20 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
+			styleSheetsAlone(b)
 			if slices.Contains(plugins, PreactCompatPlugin) {
 				b.OnResolve(api.OnResolveOptions{Filter: compatFilter}, toPreactCompat(b))
 			}
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if compat.Probing(args) {
+					return api.OnResolveResult{}, nil
+				}
+				// An alias of tsconfig.json names a file of the app, not a package.
+				if rel, err := filepath.Rel(appDir, args.Importer); err == nil && filepath.IsLocal(rel) && args.Namespace == "file" {
+					if target, ok := compat.Resolve(b, appDir, args); ok {
+						return api.OnResolveResult{Path: target}, nil
+					}
+				}
 				// A wrapper imports package files by path, whether or not the
 				// package exports them, and as its entry wrote them.
 				if args.Namespace == barrelNamespace {
@@ -311,6 +322,17 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		return filepath.IsLocal(file) && meta.Inputs[file].Format == "cjs"
 	}
 	isBarrel := func(file string) bool { return strings.HasPrefix(file, barrelNamespace+":") }
+	// appName is the name of a file of the app, relative to it.
+	appName := func(file string) (string, bool) {
+		if isBarrel(file) {
+			return "", false
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(pkgDir, filepath.FromSlash(file))
+		}
+		rel, err := filepath.Rel(appDir, file)
+		return filepath.ToSlash(rel), err == nil && filepath.IsLocal(rel)
+	}
 	hash := func(file string) (name string, body []byte, err error) {
 		if name, err = versioned(file); err != nil {
 			return "", nil, err
@@ -367,6 +389,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			continue
 		}
 		inPackage := filepath.IsLocal(file) // app files are outside pkgDir
+		importer, ofApp := appName(file)
+		ofApp = ofApp && !inPackage
+		if ofApp && path.Ext(file) == ".css" {
+			continue // the browser, or Tailwind, loads what it refers to
+		}
 		if inPackage {
 			_, body, err := hash(file)
 			if err != nil {
@@ -392,6 +419,16 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				return nil, fmt.Errorf("%s imports %q, which no locked package provides", name, imp.Path)
 			}
 			if imp.Original == "" {
+				continue
+			}
+			if target, ok := appName(imp.Path); ofApp && ok {
+				with := len(imp.With) > 0
+				if needs := compat.Of(plugins).Needs(importer, imp.Original, target, with); len(needs) > 0 {
+					return nil, compat.Missing(importer, imp.Original, needs)
+				}
+				if path.Ext(target) == ".json" && !with {
+					return nil, fmt.Errorf(`%s imports %q, which a browser takes only as: with { type: "json" }`, importer, imp.Original)
+				}
 				continue
 			}
 			if strings.HasPrefix(imp.Original, ".") {
@@ -477,6 +514,8 @@ type metafile struct {
 			Kind     string `json:"kind"`
 			Original string `json:"original"`
 			External bool   `json:"external"`
+			// With are the import's attributes, such as type: "json".
+			With map[string]string `json:"with"`
 		} `json:"imports"`
 		Format string `json:"format"`
 	} `json:"inputs"`
@@ -543,16 +582,18 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
 		LogLevel: api.LogLevelSilent,
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
+			styleSheetsAlone(b)
 			b.OnResolve(api.OnResolveOptions{Filter: `^[^./]`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 				switch args.Kind {
 				case api.ResolveEntryPoint:
 					return api.OnResolveResult{}, nil
-				case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
-					// In CSS "a.png" is relative, and import maps do not apply.
-					return api.OnResolveResult{Path: args.Path, External: true}, nil
 				}
-				if strings.Contains(args.Path, "://") {
+				if strings.Contains(args.Path, "://") || compat.Probing(args) {
 					return api.OnResolveResult{}, nil
+				}
+				// An alias of tsconfig.json names a file of the app, not a package.
+				if target, ok := compat.Resolve(b, appDir, args); ok {
+					return api.OnResolveResult{Path: target}, nil
 				}
 				mu.Lock()
 				defer mu.Unlock()
@@ -582,6 +623,18 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	}
 	slices.Sort(app.Static)
 	return app, nil
+}
+
+// styleSheetsAlone keeps the walk from following what a style sheet refers to:
+// the browser, or Tailwind, loads that, not the import map.
+func styleSheetsAlone(b api.PluginBuild) {
+	b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+		switch args.Kind {
+		case api.ResolveCSSImportRule, api.ResolveCSSURLToken, api.ResolveCSSComposesFrom:
+			return api.OnResolveResult{Path: args.Path, External: true}, nil
+		}
+		return api.OnResolveResult{}, nil
+	})
 }
 
 // loader lets esbuild read the files that c compiles.

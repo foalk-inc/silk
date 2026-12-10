@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
+- `ts-resolution-compat` plugin: your app's imports may leave out the extension, name a folder for its index file, or use the `paths` of `tsconfig.json`, such as `@/lib/utils`.
+- `css-import-compat` plugin: your app's modules may `import "./index.css"`.
+
+An import of a style sheet or of JSON that a browser cannot load is now an error, where it used to build into a blank page.
 
 ## [v0.3.0] - 2026-12-10
 

@@ -1,0 +1,52 @@
+package build
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/compat"
+	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// An app written for a bundler: the output holds only what a browser takes.
+func TestBuild_Compat(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	app := testBuildApp(t, map[string]string{
+		"index.html":       testPage,
+		"tsconfig.json":    `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
+		"src/main.tsx":     `import "greet"; import "./style.css"; import { a } from "@/lib/a"; import { b } from "./old"; console.log(a, b);`,
+		"src/lib/a.ts":     `export const a = 1;`,
+		"src/old/index.js": `export { a as b } from "../lib/a";`,
+		"src/style.css":    `p { color: red }`,
+	})
+	plugins := []string{compat.CSSImportPlugin, compat.TSResolutionPlugin}
+	recordPath := filepath.Join(app, "js.importmap.json")
+	made, err := importmap.Read(recordPath)
+	require.NoError(t, err)
+	made.Plugins = plugins
+	_, err = importmap.Write(recordPath, &made)
+	require.NoError(t, err)
+	out := filepath.Join(app, "dist")
+
+	require.NoError(t, Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, "https://cdn.test/npm/", made.Lock, plugins))
+
+	read := func(name string) string {
+		content, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(name)))
+		require.NoError(t, err)
+		return string(content)
+	}
+	main := read("src/main.js")
+	assert.Contains(t, main, `"./style.css.js"`)
+	assert.Contains(t, main, `"./lib/a.js"`)
+	assert.Contains(t, main, `"./old/index.js"`)
+	assert.Contains(t, read("src/old/index.js"), `"../lib/a.js"`)
+	assert.Contains(t, read("src/style.css.js"), `new URL("./style.css", import.meta.url)`)
+	assert.Contains(t, read("index.html"), `<link rel="modulepreload" href="./src/lib/a.js">`)
+}

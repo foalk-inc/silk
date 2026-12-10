@@ -180,6 +180,10 @@ func (s *server) change(ctx context.Context, name string) message {
 			return message{Type: "reload"}
 		}
 		code, err := s.c.Compile(ctx, path.Base(name), source)
+		if err == nil && s.compat.Any() {
+			// For its errors, which the page then shows.
+			_, err = s.compat.Rewrite(s.appDir, name, code)
+		}
 		if err != nil {
 			s.log.Error("hmr: compile", "id", id, "err", err)
 			return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}
