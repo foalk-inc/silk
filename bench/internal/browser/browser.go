@@ -34,7 +34,7 @@ func DefaultPath() string {
 
 // Sample is one load.
 type Sample struct {
-	Ready    float64  `json:"ready"` // ms from navigation to the first content in #root
+	Ready    float64  `json:"ready"` // ms from navigation until the load event has ended and #root has content
 	LCP      float64  `json:"lcp"`   // ms to the largest contentful paint
 	Requests int      `json:"requests"`
 	Bytes    float64  `json:"bytes"` // transferred
@@ -199,7 +199,9 @@ type Network struct {
 	BytesPerSecond float64 // -1 for no limit
 }
 
-// Records, from the start of the page, when #root first has content.
+// Records, from the start of the page, when #root first has content. A page
+// may put content there before its scripts run, so the load event, which waits
+// for the module scripts and what they import, counts too.
 const readyScript = `
 window.__ready = null;
 new MutationObserver((_, o) => {
@@ -218,7 +220,7 @@ const collectScript = `(() => {
   for (const s of starts) { if (s - last > 0.6 * ` + "%d" + `) waves++; last = s; }
   const nav = performance.getEntriesByType('navigation')[0];
   return JSON.stringify({
-    ready: window.__ready, lcp: window.__lcp, waves,
+    ready: Math.max(window.__ready, nav.loadEventEnd), lcp: window.__lcp, waves,
     requests: res.length + 1,
     bytes: res.reduce((n, e) => n + e.transferSize, nav.transferSize),
     slow: res.filter(e => e.responseEnd - e.startTime > 1500)
@@ -287,7 +289,7 @@ func (b *Browser) Load(ctx context.Context, url string, n Network) (Sample, erro
 			return Sample{}, fmt.Errorf("%s never showed content: %w", url, ctx.Err())
 		case <-time.After(25 * time.Millisecond):
 		}
-		if ready, err := eval(`String(window.__ready)`); err == nil && ready != "null" && ready != "undefined" && ready != "" {
+		if ready, err := eval(`String(document.readyState === 'complete' && window.__ready !== null && performance.getEntriesByType('navigation')[0].loadEventEnd > 0)`); err == nil && ready == "true" {
 			break
 		}
 	}

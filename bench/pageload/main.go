@@ -216,7 +216,7 @@ func compare(results map[string][]sample) []metric {
 		base := median(a)
 		metrics = append(metrics, metric{
 			Name: m.name, Unit: m.unit, Plain: summarize(a), Preload: summarize(b),
-			Change: 100 * (median(b) - base) / base, Low: 100 * low / base, High: 100 * high / base,
+			Change: percentOf(median(b)-base, base), Low: percentOf(low, base), High: percentOf(high, base),
 		})
 	}
 	return metrics
@@ -237,6 +237,15 @@ func (r report) String() string {
 	return w.String()
 }
 
+// percentOf is part over whole in percent, and 0 when whole is: JSON has no
+// infinity, and a measure that is 0 in every run has nothing to compare.
+func percentOf(part, whole float64) float64 {
+	if whole == 0 {
+		return 0
+	}
+	return 100 * part / whole
+}
+
 func summarize(v []float64) stats {
 	s := slices.Clone(v)
 	slices.Sort(s)
@@ -251,7 +260,7 @@ func summarize(v []float64) stats {
 	}
 	return stats{
 		Median: median(s), P25: quantile(s, 0.25), P75: quantile(s, 0.75),
-		CV: 100 * math.Sqrt(variance/float64(len(s)-1)) / mean, Max: s[len(s)-1],
+		CV: percentOf(math.Sqrt(variance/float64(len(s)-1)), mean), Max: s[len(s)-1],
 	}
 }
 
