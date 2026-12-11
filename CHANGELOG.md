@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-11
+
 ### Added
 
 - `react-refresh` plugin: edits to React components keep their state in `dev`. The `react` template turns it on.
@@ -30,9 +32,6 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 - With the `react-refresh` plugin, an edit to a component shows as soon as its module arrives, not 30 ms later: in `udone dev` on the React example it now takes 18 ms instead of 45 (Vite: 23).
 - `dev` notices edits through file notifications instead of looking every 100 ms, so they reach the page sooner. Where notifications don't work, it still looks: every 100 ms if it can't watch at all, and every second otherwise.
 - With the `commonjs` plugin, `build` preloads the CommonJS files the page needs, so they load alongside the modules instead of after them. `udone tidy` records which files those are.
-
-### Changed
-
 - `build` bundles the app's own modules into one file per page, so a large app loads in a few requests. Packages are still not bundled.
 - `build`, `tidy` and `dev` find the files a large app imports much faster: an app of 1000 components built in 1.2 s instead of 41 s on Windows.
 - `dev` serves each module of a large app faster, so its first page shows sooner: it no longer looks for an import of a package among the app's files unless an alias or the app's own name could put it there.
