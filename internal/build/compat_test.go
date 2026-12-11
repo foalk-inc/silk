@@ -20,7 +20,7 @@ func TestBuild_Compat(t *testing.T) {
 	defer cancel()
 	app := testBuildApp(t, map[string]string{
 		"index.html":       testPage,
-		"package.json":     `{"udone": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}}`,
+		"tsconfig.json":    `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`,
 		"src/main.tsx":     `import "greet"; import "./style.css"; import "./img/icon"; import { a } from "@/lib/a"; import { b } from "./old"; console.log(a, b);`,
 		"src/lib/a.ts":     `export const a = 1;`,
 		"src/old/index.js": `export { a as b } from "../lib/a";`,

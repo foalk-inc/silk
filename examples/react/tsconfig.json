@@ -1,0 +1,3 @@
+{
+  "extends": "./.udone/tsconfig.json"
+}

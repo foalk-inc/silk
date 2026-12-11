@@ -151,8 +151,8 @@ func TestMake_Entry(t *testing.T) {
 	}
 }
 
-// udone reads no tsconfig.json: where one maps a package, as the one udone
-// writes for the editor does, may not decide what the page loads.
+// The tsconfig.json udone writes for the editor may not decide what the page
+// loads, though the app's extends it.
 func TestMake_IgnoresTsconfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
@@ -164,10 +164,11 @@ func TestMake_IgnoresTsconfig(t *testing.T) {
 	tree := filepath.Join(cache, "tree")
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
 	app := apptest.App(t, map[string]string{
-		"index.html":    mainPage,
-		"src/main.tsx":  `import { hello } from "greet"; console.log(hello);`,
-		"src/other.js":  `export const hello = 0;`,
-		"tsconfig.json": `{"compilerOptions":{"paths":{"greet":["./src/other.js"]}}}`,
+		"index.html":           mainPage,
+		"src/main.tsx":         `import { hello } from "greet"; console.log(hello);`,
+		"src/other.js":         `export const hello = 0;`,
+		"tsconfig.json":        `{"extends":"./.udone/tsconfig.json"}`,
+		".udone/tsconfig.json": `{"compilerOptions":{"paths":{"greet":["../src/other.js"]}}}`,
 	})
 
 	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
@@ -593,7 +594,7 @@ func TestWalkApp_Static(t *testing.T) {
 
 func TestReadModule(t *testing.T) {
 	app := apptest.App(t, map[string]string{
-		"package.json":    `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`,
+		"tsconfig.json":   `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
 		"src/main.tsx":    ``,
 		"src/a.ts":        ``,
 		"src/deep/b.ts":   ``,

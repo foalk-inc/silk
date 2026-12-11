@@ -1,8 +1,7 @@
 {
   "private": true,
   "udone": {
-    "plugins": ["commonjs", "react-refresh"],
-    "tsconfig": true
+    "plugins": ["commonjs", "react-refresh"]
   },
   "devDependencies": {
     "@types/react": "^19",

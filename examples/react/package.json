@@ -4,8 +4,7 @@
     "plugins": [
       "commonjs",
       "react-refresh"
-    ],
-    "tsconfig": true
+    ]
   },
   "dependencies": {
     "react": "^19.3.1",
