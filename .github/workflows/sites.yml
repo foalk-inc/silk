@@ -59,7 +59,7 @@ jobs:
           cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
       # Each app is a udone app: build reads its js.lock and js.importmap.json,
-      # and the pages load packages from the CDN.
+      # and the pages load packages from the site itself.
       - name: Build the site, the demos, the docs and the playground
         run: |
           udone() { "$RUNNER_TEMP/udone" "$@"; }

@@ -29,37 +29,37 @@ export interface PlaygroundReport {
 }
 
 export const playground: PlaygroundReport = {
-  "date": "2026-12-10",
-  "commit": "1dec4f8",
+  "date": "2026-12-11",
+  "commit": "35bc950",
   "browser": "Chrome/158.0.8127.88",
   "machine": "linux/amd64, 4 cpus",
   "runs": 5,
   "edits": 5,
-  "timestamp": "2026-12-10T20:58:58Z",
-  "runUrl": "https://github.com/foalk-inc/udone/actions/runs/48645782538",
+  "timestamp": "2026-12-11T09:36:37Z",
+  "runUrl": "https://github.com/foalk-inc/udone/actions/runs/48750231887",
   "engines": [
     {
       "name": "udone",
       "coop_coep_required": false,
       "cold_ms": {
-        "median": 1063.6,
-        "min": 1020.4,
-        "max": 1464.6
+        "median": 1268.9,
+        "min": 1224.6,
+        "max": 1653.5
       },
       "warm_ms": {
-        "median": 513.2,
-        "min": 495.8,
-        "max": 560.2
+        "median": 630.7,
+        "min": 615,
+        "max": 848.3
       },
       "edit_ms": {
-        "median": 104.6,
-        "min": 51.5,
-        "max": 151.2
+        "median": 124.9,
+        "min": 63.1,
+        "max": 222.7
       },
       "requests": {
-        "median": 22,
-        "min": 20,
-        "max": 22
+        "median": 21,
+        "min": 15,
+        "max": 23
       },
       "transfer_mb": {
         "median": 3.8,
@@ -76,23 +76,23 @@ export const playground: PlaygroundReport = {
       "name": "udone-solid",
       "coop_coep_required": false,
       "cold_ms": {
-        "median": 1199.4,
-        "min": 1152,
-        "max": 1550.1
+        "median": 1444.9,
+        "min": 1427.7,
+        "max": 1583.7
       },
       "warm_ms": {
-        "median": 547.7,
-        "min": 510,
-        "max": 554
+        "median": 689.8,
+        "min": 682.7,
+        "max": 726
       },
       "edit_ms": {
-        "median": 123.9,
-        "min": 61.5,
-        "max": 174
+        "median": 170.7,
+        "min": 117,
+        "max": 225.8
       },
       "requests": {
-        "median": 56,
-        "min": 55,
+        "median": 55,
+        "min": 53,
         "max": 56
       },
       "transfer_mb": {
@@ -110,27 +110,27 @@ export const playground: PlaygroundReport = {
       "name": "webcontainer",
       "coop_coep_required": true,
       "cold_ms": {
-        "median": 10901.4,
-        "min": 10528.8,
-        "max": 13850.1
+        "median": 12642.1,
+        "min": 12503.6,
+        "max": 14989.4
       },
       "warm_ms": {
-        "median": 9535,
-        "min": 9352.1,
-        "max": 9881.5
+        "median": 11817.2,
+        "min": 11690.6,
+        "max": 12175.5
       },
       "edit_ms": {
-        "median": 113.8,
-        "min": 100.6,
-        "max": 155.4
+        "median": 141.8,
+        "min": 106.9,
+        "max": 234.3
       },
       "requests": {
-        "median": 259,
+        "median": 258,
         "min": 256,
-        "max": 270
+        "max": 259
       },
       "transfer_mb": {
-        "median": 26.1,
+        "median": 25.4,
         "min": 25.4,
         "max": 26.1
       },
@@ -144,19 +144,19 @@ export const playground: PlaygroundReport = {
       "name": "sandpack",
       "coop_coep_required": false,
       "cold_ms": {
-        "median": 1186.6,
-        "min": 991.4,
-        "max": 2222.8
+        "median": 1223.4,
+        "min": 1160.4,
+        "max": 1247.7
       },
       "warm_ms": {
-        "median": 580.1,
-        "min": 575.8,
-        "max": 594.6
+        "median": 740.2,
+        "min": 720.2,
+        "max": 758.8
       },
       "edit_ms": {
-        "median": 65.9,
-        "min": 64.9,
-        "max": 70
+        "median": 67.5,
+        "min": 66.4,
+        "max": 72.5
       },
       "requests": {
         "median": 39,
@@ -171,7 +171,7 @@ export const playground: PlaygroundReport = {
       "js_heap_mb": {
         "median": 1.6,
         "min": 1.6,
-        "max": 1.7
+        "max": 1.6
       }
     }
   ]

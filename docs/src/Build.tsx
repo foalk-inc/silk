@@ -30,9 +30,8 @@ export default function Build() {
     <>
       <p>
         The same React counter built for production by udone and by Vite, then loaded in headless
-        Chrome. udone's output loads its packages from a CDN; here they come from the same local
-        server as the pages, so neither side has a CDN the other lacks. Every file is served
-        gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
+        Chrome. Both outputs hold everything the page loads, served by the same local server.
+        Every file is served gzipped, as hosts and CDNs do. The server reads and compresses every file before the first
         load, so neither adds to a load's time.
       </p>
 
@@ -60,16 +59,17 @@ export default function Build() {
         />
       </div>
       <p>
-        Medians of {build.builds[0]?.runs} builds after one not counted. udone writes only the app's
-        own files; React and React DOM stay on the CDN, so they are not in its bytes.
+        Medians of {build.builds[0]?.runs} builds after one not counted. Both write React and React
+        DOM into their output, minified.
       </p>
 
       <h3>Loading what each wrote</h3>
       <p>
-        Vite's output is one bundle; udone's is the app's modules and the packages as published,
-        with <code>modulepreload</code> links. For this app the bundle loads faster: React ships as
-        CommonJS, which udone loads through a wrapper and unminified, in more requests. On a
-        returning visit the packages come from the browser's cache and the gap mostly closes.
+        Vite's output is one bundle; udone's is the app's code and the packages, minified but not
+        bundled, with <code>modulepreload</code> links, in more requests. For this app the bundle
+        loads faster on every network but HTTP/2 at 100 ms, where the two are within the noise. On
+        a returning visit both load almost everything from the browser's cache, and Vite's is still
+        faster.
       </p>
       <LoadChart report={build} />
 
@@ -148,9 +148,9 @@ export function LoadChart(props: { readonly report: BuildReport }) {
         contexts with caches off, the two tools alternating.
         <Show when={props.report.pageLoads.some((p) => p.repeat)}>
           {" "}The returning visit loads the page again in a context that has loaded it once, with
-          the cache on and the headers of a static host and a CDN: every file Vite wrote, and
-          udone's, is checked with the server, and udone's packages, whose URLs name their
-          versions, are kept.
+          the cache on and the headers of a static host and a CDN. Files whose names carry their
+          hash, Vite's and udone's, udone's packages among them, are kept for a year. The rest,
+          such as the page, is checked with the server.
         </Show>
         <Show when={props.report.pageLoads.some((p) => Object.values(p.stalled).some((n) => n > 0))}>
           {" "}Some loads hung for over 10 s and are left out of the medians.
