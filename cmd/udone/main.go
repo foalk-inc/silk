@@ -13,7 +13,8 @@
 // The cache, in the user's cache directory unless -cache or UDONE_CACHE says
 // otherwise, only makes things faster: dev serves the locked packages it holds
 // locally, and the browser loads the rest from -cdn. build writes the
-// packages into its output, minified, from the cache. tidy and update also
+// packages into its output, minified, from the cache, where it keeps them
+// minified for the next build. tidy and update also
 // record js.importmap.json, so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
@@ -389,7 +390,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
-		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, lockID, declared.Udone.Plugins)
+		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, filepath.Join(cacheDir, "minified"), lockID, declared.Udone.Plugins)
 		if err != nil {
 			return err
 		}

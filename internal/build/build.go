@@ -39,14 +39,15 @@ type styleCompiler interface {
 // through the production import map recorded in js.importmap.json, which
 // Build only reads; it must have been made from the js.lock named lockID and
 // with plugins. With CommonJS packages or barrels the output also holds the
-// wrappers.
+// wrappers. What it minifies it keeps in minifiedDir, unless that is empty,
+// so that the next build of the same packages need not minify them again.
 //
 // c must compile for production, and CSS under src is minified here.
 // styles compiles the style sheets that import Tailwind; it is nil without
 // the tailwind plugin.
 //
 // It returns what the user should know of the build that did not stop it.
-func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, lockID string, plugins []string) (warnings []string, err error) {
+func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, pkgDir, minifiedDir, lockID string, plugins []string) (warnings []string, err error) {
 	c = &cachedCompiler{c: c}
 	made, entries, err := builtRecord(ctx, c, appDir, lockID, plugins)
 	if err != nil {
@@ -64,7 +65,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err != nil {
 		return nil, err
 	}
-	dir, packages, err := hostPackages(outDir, pkgDir, &made.Production)
+	dir, packages, err := hostPackages(outDir, pkgDir, minifier{dir: minifiedDir, esbuild: esbuildVersion()}, &made.Production)
 	if err != nil {
 		return nil, err
 	}
