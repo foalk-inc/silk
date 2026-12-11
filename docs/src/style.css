@@ -539,7 +539,6 @@ td:first-child {
 }
 
 .chart-track {
-  position: relative;
   height: 0.85rem;
   border-radius: 999px;
   background-color: var(--chart-track);
@@ -590,11 +589,6 @@ td:first-child {
 .chart-bar.tone-udone,
 .chart-swatch.tone-udone {
   background: var(--chart-udone);
-}
-
-.chart-bar.tone-other,
-.chart-swatch.tone-other {
-  background: var(--chart-other);
 }
 
 .chart-seg {

@@ -1,11 +1,12 @@
 import "./wasm/wasm_exec.js";
-import { runWasi } from "./wasm/wasi.js";
+import { concatBytes, runWasi } from "./wasm/wasi.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 let goReadyPromise = null;
 let solidModulePromise = null;
+let latestId = 0;
 
 async function fetchWasmBytes(url) {
   const res = await fetch(url);
@@ -20,9 +21,20 @@ async function ensureGoWasm() {
   goReadyPromise = (async () => {
     postMessage({ type: "status", status: "loading-go" });
     const go = new globalThis.Go();
-    const ready = new Promise((resolve) => {
-      globalThis.__udoneReady = resolve;
+    let resolveReady;
+    let rejectReady;
+    let settled = false;
+    const ready = new Promise((resolve, reject) => {
+      resolveReady = (v) => {
+        settled = true;
+        resolve(v);
+      };
+      rejectReady = (err) => {
+        settled = true;
+        reject(err);
+      };
     });
+    globalThis.__udoneReady = resolveReady;
 
     const url = new URL("./wasm/udone.wasm", import.meta.url);
     const res = await fetchWasmBytes(url);
@@ -35,13 +47,25 @@ async function ensureGoWasm() {
       instantiated = await WebAssembly.instantiate(buf, go.importObject);
     }
 
-    go.run(instantiated.instance).catch((err) => {
-      postMessage({ type: "status", status: "error", error: String(err) });
-    });
+    go.run(instantiated.instance)
+      .then(() => {
+        globalThis.__udone = undefined;
+        goReadyPromise = null;
+        if (!settled) rejectReady(new Error("udone.wasm exited before ready"));
+      })
+      .catch((err) => {
+        globalThis.__udone = undefined;
+        goReadyPromise = null;
+        if (!settled) rejectReady(err);
+        postMessage({ type: "status", status: "error", error: String(err) });
+      });
     await ready;
     postMessage({ type: "status", status: "ready" });
     return globalThis.__udone;
-  })();
+  })().catch((err) => {
+    goReadyPromise = null;
+    throw err;
+  });
 
   return goReadyPromise;
 }
@@ -63,25 +87,16 @@ async function ensureSolidWasm() {
     }
     postMessage({ type: "status", status: "ready" });
     return mod;
-  })();
+  })().catch((err) => {
+    solidModulePromise = null;
+    throw err;
+  });
 
   return solidModulePromise;
 }
 
 function isSolidSource(name) {
   return name.endsWith(".tsx") || name.endsWith(".jsx");
-}
-
-function concatBytes(parts) {
-  let len = 0;
-  for (const p of parts) len += p.length;
-  const out = new Uint8Array(len);
-  let offset = 0;
-  for (const p of parts) {
-    out.set(p, offset);
-    offset += p.length;
-  }
-  return out;
 }
 
 async function precompileSolid(files) {
@@ -119,6 +134,9 @@ async function precompileSolid(files) {
     }
     const bodyStart = nl + 1;
     const bodyEnd = bodyStart + len;
+    if (bodyEnd > stdout.length) {
+      throw new Error(`Truncated udone-solid response for ${name}`);
+    }
     const body = decoder.decode(stdout.subarray(bodyStart, bodyEnd));
     offset = bodyEnd;
     if (status !== "ok") {
@@ -131,12 +149,15 @@ async function precompileSolid(files) {
 
 onmessage = async (event) => {
   const { id, req } = event.data;
+  latestId = id;
   const started = performance.now();
   try {
     const udone = await ensureGoWasm();
+    if (id !== latestId) return;
     let payload = req;
     if (req.framework === "solid") {
       const precompiled = await precompileSolid(req.files || {});
+      if (id !== latestId) return;
       payload = { ...req, precompiled };
     }
     const raw = udone.build(JSON.stringify(payload));

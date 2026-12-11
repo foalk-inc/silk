@@ -140,19 +140,24 @@ export default function App() {
       files: currentFiles,
     });
     if (!outcome) return;
-    setDurationMs(outcome.durationMs);
     if (!outcome.result.ok) {
       const msg = outcome.result.error || "Compilation failed";
       setCompileError(msg);
       pushBuildLog("Build failed: " + msg, "error");
       return;
     }
+    setDurationMs(outcome.durationMs);
     setCompileError(null);
     setRuntimeError(null);
     setConsoleEntries([]);
     setCompiledFiles(outcome.result.compiled ?? {});
     setImportMapText(outcome.result.importMap ?? "");
-    setPreviewHTML(outcome.result.html ?? "");
+    const nextHTML = outcome.result.html ?? "";
+    if (nextHTML === previewHTML() && iframeRef?.isConnected) {
+      iframeRef.srcdoc = nextHTML;
+    } else {
+      setPreviewHTML(nextHTML);
+    }
     const count = Object.keys(outcome.result.compiled ?? {}).length;
     const engine = fw === "solid" ? "udone-solid.wasm + esbuild" : "udone.wasm / esbuild";
     pushBuildLog(`Compiled ${count} modules in ${outcome.durationMs} ms (${engine})`);
@@ -177,9 +182,7 @@ export default function App() {
     if (!iframeRef || event.source !== iframeRef.contentWindow) return;
     const data = event.data;
     if (!data || data.source !== "udone-play") return;
-    if (data.type === "ready") {
-      setRuntimeError(null);
-    } else if (data.type === "error") {
+    if (data.type === "error") {
       setRuntimeError(String(data.message || "Runtime error"));
     } else if (data.type === "console") {
       const level = data.level === "warn" || data.level === "error" || data.level === "info" ? data.level : "log";
@@ -219,6 +222,7 @@ export default function App() {
   };
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
   window.addEventListener("pointerdown", onWindowPointerDown);
   window.addEventListener("keydown", onWindowKeyDown);
 
@@ -226,6 +230,7 @@ export default function App() {
     window.removeEventListener("message", onMessage);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
     window.removeEventListener("pointerdown", onWindowPointerDown);
     window.removeEventListener("keydown", onWindowKeyDown);
     if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
@@ -237,9 +242,9 @@ export default function App() {
     if (hasShareHash) {
       const shared = await decodeShareHash(window.location.hash);
       if (shared) {
-        const initial = shared.active && shared.active in shared.files
+        const initial = shared.active && Object.hasOwn(shared.files, shared.active)
           ? shared.active
-          : shared.files[defaultOpenFile]
+          : Object.hasOwn(shared.files, defaultOpenFile)
             ? defaultOpenFile
             : Object.keys(shared.files)[0];
         setFramework(shared.framework);
@@ -272,6 +277,9 @@ export default function App() {
     setCompileError(null);
     setRuntimeError(null);
     setConsoleEntries([]);
+    setCompiledFiles({});
+    setImportMapText("");
+    setDurationMs(null);
     setPreviewHTML("");
     setNewOpen(false);
     setShareOpen(false);
@@ -312,10 +320,15 @@ export default function App() {
   };
 
   const normalizeFilePath = (raw: string): { path: string } | { error: string } => {
-    const norm = raw.trim().replace(/\\/g, "/").replace(/^\/+/, "");
-    if (!norm || norm.includes("..") || norm.endsWith("/")) {
+    const trimmed = raw.trim().replace(/\\/g, "/");
+    if (!trimmed || trimmed.endsWith("/")) {
       return { error: "Invalid file path" };
     }
+    const parts = trimmed.split("/").filter((s) => s !== "" && s !== ".");
+    if (parts.length === 0 || parts.some((s) => s === "..")) {
+      return { error: "Invalid file path" };
+    }
+    const norm = parts.join("/");
     if (!/^[A-Za-z0-9_./-]+$/.test(norm)) {
       return { error: "Use letters, numbers, /, ., -, _" };
     }
@@ -326,14 +339,20 @@ export default function App() {
     const res = normalizeFilePath(raw);
     if ("error" in res) return res.error;
     const normalized = /\.[A-Za-z0-9]+$/.test(res.path) ? res.path : `${res.path}.tsx`;
-    if (normalized in files()) return "File already exists";
+    if (!/\.(tsx|ts|jsx|js|mjs|css|json)$/.test(normalized)) {
+      return "Use .tsx, .ts, .jsx, .js, .mjs, .css, or .json";
+    }
+    if (Object.hasOwn(files(), normalized)) return "File already exists";
     if (shareOpen()) setShareOpen(false);
     const base = normalized.slice(normalized.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+    const ident = base.replace(/[^A-Za-z0-9_$]+/g, "_").replace(/^(\d)/, "_$1") || "Component";
     const starter = normalized.endsWith(".css")
       ? `/* ${normalized} */\n`
       : normalized.endsWith(".json")
         ? `{}\n`
-        : `export function ${base || "Component"}() {\n  return <div>${normalized}</div>;\n}\n`;
+        : /\.(tsx|jsx)$/.test(normalized)
+          ? `export function ${ident}() {\n  return <div>${normalized}</div>;\n}\n`
+          : `export {};\n`;
     const updated = { ...files(), [normalized]: starter };
     setFiles(updated);
     selectFile(normalized);
@@ -346,7 +365,7 @@ export default function App() {
     const res = normalizeFilePath(newPath);
     if ("error" in res) return res.error;
     const target = res.path;
-    if (target in files()) return "Target path already exists";
+    if (Object.hasOwn(files(), target)) return "Target path already exists";
     if (shareOpen()) setShareOpen(false);
     const updated = { ...files() };
     updated[target] = updated[oldPath];
@@ -356,13 +375,12 @@ export default function App() {
     if (activeFile() === oldPath) {
       setActiveFile(target);
     }
-    setProjectKey((k) => k + 1);
     scheduleCompile(framework(), updated, true);
     return null;
   };
 
   const deleteFile = (filePath: string) => {
-    if (PROTECTED_FILES.has(filePath)) return;
+    if (PROTECTED_FILES.has(filePath) || Object.keys(files()).length <= 1) return;
     if (shareOpen()) setShareOpen(false);
     const updated = { ...files() };
     delete updated[filePath];
@@ -460,6 +478,7 @@ export default function App() {
       case "error":
         return "Compiler error";
       case "ready": {
+        if (compileError()) return "Build failed";
         const engine = framework() === "solid" ? "udone-solid.wasm + esbuild" : "udone.wasm (esbuild)";
         const ms = durationMs();
         return ms === null ? engine : `Compiled in ${ms} ms · ${engine}`;
@@ -680,12 +699,13 @@ export default function App() {
             filename={activeFile()}
             value={activeContent()}
             projectKey={projectKey()}
+            fileKeys={Object.keys(files()).sort().join("\0")}
             onChange={updateActiveCode}
             onRun={() => scheduleCompile(framework(), files(), true)}
           />
 
           <div class="status-bar">
-            <span class={`status-dot status-${status()}`} aria-hidden="true" />
+            <span class={`status-dot status-${compileError() ? "error" : status()}`} aria-hidden="true" />
             <span>{statusText()}</span>
             <span class="status-hint">Ctrl/Cmd+S to run</span>
           </div>

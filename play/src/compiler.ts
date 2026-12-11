@@ -75,6 +75,7 @@ export function createPlaygroundCompiler(
     },
     dispose() {
       worker.terminate();
+      active?.resolve(null);
       active = null;
     },
   };

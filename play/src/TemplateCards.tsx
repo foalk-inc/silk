@@ -102,7 +102,6 @@ export function TemplateCards(props: { onSelect: (fw: Framework) => void; curren
           <button
             type="button"
             class="tpl-card"
-            data-template={t.id}
             onClick={() => props.onSelect(t.id)}
           >
             <div class="tpl-card-head">

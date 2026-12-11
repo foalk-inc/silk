@@ -54,13 +54,20 @@ export async function decodeShareHash(hash: string): Promise<SharedState | null>
     if (
       (parsed.framework !== "react" && parsed.framework !== "solid" && parsed.framework !== "preact") ||
       !parsed.files ||
-      typeof parsed.files !== "object"
+      typeof parsed.files !== "object" ||
+      Array.isArray(parsed.files)
     ) {
       return null;
     }
     const files: Record<string, string> = {};
     for (const [k, v] of Object.entries(parsed.files)) {
-      if (typeof k === "string" && typeof v === "string") {
+      if (
+        typeof k === "string" &&
+        typeof v === "string" &&
+        k !== "__proto__" &&
+        k !== "constructor" &&
+        k !== "prototype"
+      ) {
         files[k] = v;
       }
     }
@@ -68,7 +75,7 @@ export async function decodeShareHash(hash: string): Promise<SharedState | null>
     return {
       framework: parsed.framework,
       files,
-      active: typeof parsed.active === "string" && parsed.active in files ? parsed.active : undefined,
+      active: typeof parsed.active === "string" && Object.hasOwn(files, parsed.active) ? parsed.active : undefined,
     };
   } catch {
     return null;

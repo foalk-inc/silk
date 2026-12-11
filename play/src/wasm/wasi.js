@@ -145,12 +145,12 @@ export async function runWasi(module, args, stdinBytes) {
 
   return {
     code,
-    stdout: concatChunks(stdoutChunks),
-    stderr: concatChunks(stderrChunks),
+    stdout: concatBytes(stdoutChunks),
+    stderr: concatBytes(stderrChunks),
   };
 }
 
-function concatChunks(chunks) {
+export function concatBytes(chunks) {
   let len = 0;
   for (const c of chunks) len += c.length;
   const out = new Uint8Array(len);

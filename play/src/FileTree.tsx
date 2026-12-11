@@ -77,7 +77,8 @@ export default function FileTree(props: FileTreeProps) {
   let createInputRef: HTMLInputElement | undefined;
   let renameInputRef: HTMLInputElement | undefined;
 
-  const tree = createMemo(() => buildTree(Object.keys(props.files)));
+  const pathSignature = createMemo(() => Object.keys(props.files).sort().join("\0"));
+  const tree = createMemo(() => buildTree(pathSignature() ? pathSignature().split("\0") : []));
 
   createEffect(
     () => creating(),
@@ -135,7 +136,7 @@ export default function FileTree(props: FileTreeProps) {
 
   const startRename = (filePath: string, e: MouseEvent) => {
     e.stopPropagation();
-    setCreating(null);
+    setCreating(false);
     setRenaming(filePath);
     setRenameValue(filePath);
     setRenameError(null);
@@ -145,7 +146,7 @@ export default function FileTree(props: FileTreeProps) {
     e.preventDefault();
     const oldPath = renaming();
     if (!oldPath) return;
-    const nextPath = renameValue().trim().replace(/^\/+/, "");
+    const nextPath = renameValue().trim().replace(/\\/g, "/").replace(/^\/+/, "");
     if (!nextPath || nextPath === oldPath) {
       setRenaming(null);
       return;
