@@ -42,7 +42,7 @@ const features: readonly Feature[] = [
     icon: "folder",
     title: "No node_modules",
     body:
-      "An app is its own files: a new React app is 7 files and 21 KB. Every clone and every git worktree runs as it is, so agents working side by side never wait.",
+      "An app is its own files: a new React app is 8 files and 14 KB. Every clone and every git worktree runs as it is, so agents working side by side never wait.",
   },
   {
     icon: "layers",
@@ -54,7 +54,7 @@ const features: readonly Feature[] = [
     icon: "globe",
     title: "Static, optimized output",
     body:
-      "build writes plain files for any host and path: your code bundled and minified, packages served from the CDN with their hashes and declared up front with modulepreload.",
+      "build writes plain files for any host and path: your code bundled and minified, and each package file minified beside it with its hash, declared up front with modulepreload.",
   },
 ];
 
@@ -165,7 +165,7 @@ export default function Home() {
           <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
           <p class="section-lead">
             The same task app, built by <strong class="name">udone</strong> with React, Solid and
-            Preact. Each one here is the real thing, loaded from this site and the CDN as you watch.
+            Preact. Each one here is the real thing, loaded from this site as you watch.
             Add a task.
           </p>
         </DemoFrame>
