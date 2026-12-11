@@ -223,6 +223,21 @@ func TestWrite_CompilerOptions_BadPaths(t *testing.T) {
 	assert.ErrorContains(t, err, "udone.compilerOptions.paths")
 }
 
+func TestWrite_CompilerOptions_JSX(t *testing.T) {
+	for _, key := range []string{"jsx", "jsxImportSource", "jsxFactory", "jsxFragmentFactory"} {
+		t.Run(key, func(t *testing.T) {
+			app := t.TempDir()
+
+			_, err := editor.Write(app, editor.Config{PkgDir: t.TempDir(), JSXImportSource: "react", CompilerOptions: map[string]json.RawMessage{
+				key: json.RawMessage(`"hono/jsx/dom"`),
+			}})
+
+			assert.ErrorContains(t, err, "udone.compilerOptions."+key)
+			assert.NoFileExists(t, filepath.Join(app, "tsconfig.json"))
+		})
+	}
+}
+
 func TestWrite_JSX(t *testing.T) {
 	tests := map[string]struct {
 		source string

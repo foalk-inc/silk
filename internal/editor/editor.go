@@ -14,6 +14,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/foalk-inc/udone/internal/files"
 )
@@ -21,6 +22,12 @@ import (
 // header opens every tsconfig.json that Write writes. A file without it is
 // someone else's, and never overwritten.
 const header = "// Written by udone from package.json: set compilerOptions in \"udone\" there.\n"
+
+// jsxOptions say how TypeScript compiles JSX. udone takes that from the
+// framework the app declares, so an app setting them would have the editor
+// check its JSX against one framework while dev and build compile it for
+// another.
+var jsxOptions = []string{"jsx", "jsxImportSource", "jsxFactory", "jsxFragmentFactory"}
 
 // Config is what Write needs to know.
 type Config struct {
@@ -75,6 +82,9 @@ func Write(appDir string, c Config) (changed bool, err error) {
 		options["jsx"] = "preserve" // Solid's own compiler turns JSX into code
 	}
 	for key, value := range c.CompilerOptions {
+		if slices.Contains(jsxOptions, key) {
+			return false, fmt.Errorf("package.json: udone.compilerOptions.%s: udone compiles JSX for the framework package.json declares, and tells the editor the same; remove it", key)
+		}
 		if key != "paths" {
 			options[key] = value
 			continue

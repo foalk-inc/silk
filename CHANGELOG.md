@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `jsx`, `jsxImportSource`, `jsxFactory` and `jsxFragmentFactory` in `udone.compilerOptions` are now an error. They went into the editor's `tsconfig.json` only, so the editor checked JSX for one framework while `dev` and `build` compiled it for another.
+
 ## [v0.4.0] - 2026-12-11
 
 ### Added
