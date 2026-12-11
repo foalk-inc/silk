@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Your `tsconfig.json` is yours again: commit it. udone takes your aliases from its `compilerOptions.paths`, as TypeScript, Vite apps and shadcn/ui write them, and writes what the editor needs into `.udone/tsconfig.json`, which yours extends with `"extends": "./.udone/tsconfig.json"`. It points TypeScript at the packages' types through `typeRoots` and a declaration per import, not `paths`, so your aliases no longer replace them. `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone; keep `.udone/` out of git. `tidy` says what to add to a `tsconfig.json` that does not extend it.
+- Your app's modules may `import "./index.css"` with no plugin: the import adds the style sheet to the page, once however many modules import it, and `build` links the sheets from `index.html`, by names that carry their content's hash, so no page shows unstyled first. The `css-import` plugin is gone; take it out of `package.json`.
 
 ### Fixed
 

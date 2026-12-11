@@ -56,12 +56,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err := clearOut(appDir, outDir); err != nil {
 		return nil, err
 	}
-	imports := compat.Of(plugins)
 	env, err := viteenv.New(plugins, appDir, "production")
 	if err != nil {
 		return nil, err
 	}
-	scripts, err := bundle(ctx, c, imports, env, appDir, outDir, entries)
+	scripts, err := bundle(ctx, c, env, appDir, outDir, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +77,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return nil, err
 	}
 	head += preloads("./"+dir, scripts, packages, own)
-	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
+	if err := copyApp(ctx, styles, env, appDir, outDir, head, scripts); err != nil {
 		return nil, err
 	}
 	return env.Unset(), nil
@@ -169,8 +168,9 @@ func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
 // A style sheet under src is also written under a name that carries its
 // content's hash, as src/style.1a2b3c4d.css, which index.html links to, so
 // that a host can keep it for good; its own name still serves what imports
-// it by that.
-func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
+// it by that. index.html also links each style sheet the bundled modules
+// import, so that the page is styled when it first shows.
+func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry := range scripts.entries {
 		// bundle names the entry's file by its content, but the entry's
@@ -180,6 +180,7 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 	}
 	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
 	var page []byte                       // index.html, written once every style sheet's name is known
+	styleModules := map[string]bool{}     // style sheets a copied module imports
 	err := filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -229,10 +230,13 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 			// files, and import.meta.env written in if a plugin gives it.
 			code, err := env.Module(filepath.ToSlash(rel), string(content))
 			if err == nil {
-				code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, false)
+				code, err = compat.Rewrite(appDir, filepath.ToSlash(rel), code, false)
 			}
 			if err == nil {
 				content, err = relativeImports(code)
+			}
+			for _, m := range styleModule.FindAllStringSubmatch(string(content), -1) {
+				styleModules[path.Join(path.Dir(filepath.ToSlash(rel)), m[1])] = true
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
@@ -247,15 +251,6 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if imports.CSS && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
-			// What an import of the style sheet loads.
-			if _, err := os.Stat(name + ".js"); err == nil {
-				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))
-			}
-			if err := os.WriteFile(target+".js", []byte(compat.StyleModule(filepath.Base(target))), 0o644); err != nil {
-				return err
-			}
-		}
 		if filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
 			hashed[filepath.ToSlash(rel)] = contentName(filepath.ToSlash(rel), string(content))
 			if err := writeFile(outDir, hashed[filepath.ToSlash(rel)], string(content)); err != nil {
@@ -264,8 +259,29 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
-	if err != nil || page == nil {
+	if err != nil {
 		return err
+	}
+	// What a copied module's import of a style sheet loads, as in dev.
+	for _, sheet := range slices.Sorted(maps.Keys(styleModules)) {
+		if _, ok := written[filepath.Join(outDir, filepath.FromSlash(sheet+".js"))]; ok {
+			return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", sheet)
+		}
+		if err := writeFile(outDir, sheet+".js", compat.StyleModule(path.Base(sheet))); err != nil {
+			return err
+		}
+	}
+	if page == nil {
+		return nil
+	}
+	for _, sheet := range scripts.styles {
+		if !strings.Contains(string(page), `"/`+sheet+`"`) { // unless the page links it already
+			built, ok := hashed[sheet]
+			if !ok {
+				built = sheet
+			}
+			head += `<link rel="stylesheet" href="./` + html.EscapeString(built) + `">`
+		}
 	}
 	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(builtPage(string(page), head, hashed)), 0o644)
 }
@@ -352,6 +368,10 @@ func builtPage(page, head string, hashed map[string]string) string {
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }
+
+// styleModule finds, in a copied module, an import of a style sheet, which
+// compat.Rewrite points at the module beside it.
+var styleModule = regexp.MustCompile(`(?:\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*\.css)\.js"`)
 
 // Relative specifiers in the static, side-effect and dynamic imports that the
 // compiler prints, always in double quotes.

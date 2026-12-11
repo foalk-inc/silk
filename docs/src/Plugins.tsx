@@ -112,14 +112,6 @@ export default function Plugins() {
         file of your own app runs as Tailwind would run it. Tailwind 3 is not supported.
       </p>
 
-      <h2 data-since="0.4.0">css-import</h2>
-      <p data-since="0.4.0">
-        Lets a module <code>import "./index.css"</code>, as bundlers do: the import adds the style
-        sheet to the page. CSS modules and style sheets inside packages are not supported; link
-        those from <code>index.html</code>, or <code>@import</code> them from your CSS with the{" "}
-        <code>tailwind</code> plugin.
-      </p>
-
       <h2 data-since="0.4.0">vite-env</h2>
       <p data-since="0.4.0">
         Gives your modules <code>import.meta.env</code>{" "}

@@ -5,8 +5,9 @@
 //     the extension, naming a folder for its index file, or through the
 //     aliases declared in package.json. udone compiles TypeScript, and
 //     resolves its imports as TypeScript does, with no plugin.
-//   - with the css-import plugin, a style sheet, as bundlers allow, which
-//     adds it to the page.
+//   - of a style sheet, as bundlers allow, which adds it to the page. It is
+//     rewritten to a module beside the sheet that adds it once, however many
+//     modules import it.
 //
 // Each import is rewritten to the file it means. Only the app's modules are
 // rewritten; packages are served as published.
@@ -31,35 +32,6 @@ import (
 
 	"github.com/evanw/esbuild/pkg/api"
 )
-
-// CSSPlugin is the name package.json enables imports of style sheets by.
-const CSSPlugin = "css-import"
-
-// Imports says which kinds of import an app's plugins allow.
-type Imports struct {
-	CSS bool
-}
-
-// Of returns what plugins allow.
-func Of(plugins []string) Imports {
-	return Imports{CSS: slices.Contains(plugins, CSSPlugin)}
-}
-
-// Needs names the plugins that an import of the app needs and i lacks.
-// target is the file the import resolves to, as a slash path. with says the
-// import has attributes, which make it the web's own kind of import.
-func (i Imports) Needs(target string, with bool) []string {
-	var needs []string
-	if !i.CSS && !with && path.Ext(target) == ".css" {
-		needs = append(needs, CSSPlugin)
-	}
-	return needs
-}
-
-// Missing is the error for an import that needs plugins the app does not have.
-func Missing(file, as string, needs []string) error {
-	return fmt.Errorf("%s imports %q, which a browser cannot load; add %q to udone.plugins in package.json", file, as, strings.Join(needs, `" and "`))
-}
 
 // probe marks a resolution that Resolve asked for, so that the OnResolve
 // handlers it passes through leave it to esbuild.
@@ -167,7 +139,7 @@ var moduleExts = append([]string{".js", ".mjs"}, compiledExts...)
 // import that a browser could not load is an error, since the page would be
 // blank with nothing said. A module whose imports all name their files is
 // returned as it is.
-func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error) {
+func Rewrite(appDir, file, code string, minify bool) (string, error) {
 	dir := filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file)))
 	tsconfig, aliases := tsconfigRaw(appDir)
 	// Without aliases and a package.json that names itself, a bare specifier
@@ -209,9 +181,6 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 				}
 				if !strings.HasPrefix(filepath.ToSlash(inApp), "src/") {
 					return asWritten, fmt.Errorf("imports %q, which is outside src: only what is under src is served", args.Path)
-				}
-				if needs := i.Needs(filepath.ToSlash(inApp), len(args.With) > 0); len(needs) > 0 {
-					return asWritten, Missing(file, args.Path, needs)
 				}
 				specifier := filepath.ToSlash(rel)
 				if !strings.HasPrefix(specifier, "../") {

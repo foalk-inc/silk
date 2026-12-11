@@ -66,10 +66,9 @@ type styleCompiler interface {
 type server struct {
 	c       compiler
 	styles  styleCompiler
-	dir     string         // the app on disk
-	app     fs.FS          // the same app
-	compat  compat.Imports // the imports the app's plugins allow
-	plugins []string       // as package.json turns them on
+	dir     string   // the app on disk
+	app     fs.FS    // the same app
+	plugins []string // as package.json turns them on
 	imports *mapping
 	clients *hub
 	refresh bool          // the react-refresh plugin is on
@@ -107,7 +106,6 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	defer func() { err = errors.Join(err, appRoot.Close()) }()
 	s := &server{
 		c: o.Compiler, styles: o.Styles, dir: o.AppDir, app: appRoot.FS(), imports: imports,
-		compat:  compat.Of(o.Declared.Udone.Plugins),
 		plugins: o.Declared.Udone.Plugins,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
@@ -285,7 +283,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
 		return
 	}
-	if sheet, ok := strings.CutSuffix(name, ".js"); ok && s.compat.CSS && path.Ext(sheet) == ".css" {
+	if sheet, ok := strings.CutSuffix(name, ".js"); ok && path.Ext(sheet) == ".css" {
 		// A file of that name is served as it is.
 		_, own := fs.Stat(s.app, name)
 		if _, err := fs.Stat(s.app, sheet); err == nil && errors.Is(own, fs.ErrNotExist) {
@@ -335,7 +333,7 @@ func (s *server) module(name, code string) (string, error) {
 		code, err = env.Module(name, code)
 	}
 	if err == nil {
-		code, err = s.compat.Rewrite(s.dir, name, code, false)
+		code, err = compat.Rewrite(s.dir, name, code, false)
 	}
 	return code, err
 }

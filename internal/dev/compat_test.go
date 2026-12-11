@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -27,26 +26,23 @@ func TestServer_Source_Compat(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
 		require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
 	}
-	both := compat.Imports{CSS: true}
 	tests := map[string]struct {
-		compat compat.Imports
 		path   string
 		status int
 		body   []string
 	}{
-		"imports rewritten":         {compat: both, path: "/src/main.js", status: http.StatusOK, body: []string{`"./other.js"`, `"./style.css.js"`}},
-		"the style sheet's module":  {compat: both, path: "/src/style.css.js", status: http.StatusOK, body: []string{`new URL("./style.css"`}},
-		"no such sheet":             {compat: both, path: "/src/missing.css.js", status: http.StatusNotFound},
-		"a link to the sheet":       {compat: both, path: "/src/style.css", status: http.StatusOK, body: []string{"p {}"}},
-		"without plugins, as is":    {path: "/src/other.js", status: http.StatusOK},
-		"an asset, without plugins": {path: "/src/icon.js", status: http.StatusOK, body: []string{`new URL("./logo.svg", import.meta.url).href`}},
-		"the asset":                 {path: "/src/logo.svg", status: http.StatusOK, body: []string{"<svg/>"}},
-		"without plugins, resolved": {path: "/src/plain.js", status: http.StatusOK, body: []string{`"./other.js"`}},
-		"without plugins, refused":  {path: "/src/main.js", status: http.StatusInternalServerError, body: []string{compat.CSSPlugin}},
+		"imports rewritten":        {path: "/src/main.js", status: http.StatusOK, body: []string{`"./other.js"`, `"./style.css.js"`}},
+		"the style sheet's module": {path: "/src/style.css.js", status: http.StatusOK, body: []string{`new URL("./style.css"`}},
+		"no such sheet":            {path: "/src/missing.css.js", status: http.StatusNotFound},
+		"a link to the sheet":      {path: "/src/style.css", status: http.StatusOK, body: []string{"p {}"}},
+		"as is":                    {path: "/src/other.js", status: http.StatusOK},
+		"an asset":                 {path: "/src/icon.js", status: http.StatusOK, body: []string{`new URL("./logo.svg", import.meta.url).href`}},
+		"the asset":                {path: "/src/logo.svg", status: http.StatusOK, body: []string{"<svg/>"}},
+		"resolved":                 {path: "/src/plain.js", status: http.StatusOK, body: []string{`"./other.js"`}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			s := &server{dir: app, app: os.DirFS(app), compat: tt.compat, log: slog.New(slog.DiscardHandler)}
+			s := &server{dir: app, app: os.DirFS(app), log: slog.New(slog.DiscardHandler)}
 			r := httptest.NewRequest(http.MethodGet, tt.path, nil)
 			w := httptest.NewRecorder()
 
