@@ -86,8 +86,6 @@
       var to = this.other;
       g.setTimeout(function () { if (typeof to.onmessage === "function") to.onmessage({ data: data }); }, 0);
     };
-    Port.prototype.start = function () {};
-    Port.prototype.close = function () {};
     g.MessageChannel = function MessageChannel() {
       this.port1 = new Port();
       this.port2 = new Port();
