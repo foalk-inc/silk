@@ -68,8 +68,8 @@ export default function Benchmarks() {
         build of this site with and without the <code>modulepreload</code> links that{" "}
         <code>build</code> writes. Each pair compares the median of {results[0]?.runs} loads in
         fresh browser contexts with caches off. The returning visit loads the page again after a
-        first load, with the cache on: the site's own files are checked with the server, and the
-        packages, whose URLs name their versions, are kept.
+        first load, with the cache on: files whose names carry their hash, the packages among them,
+        are kept; the rest, such as the page, is checked with the server.
       </p>
 
       <div class="chart-grid">
