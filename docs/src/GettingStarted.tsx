@@ -108,7 +108,8 @@ export default function GettingStarted() {
       </p>
       <p data-since="0.4.0">
         A module may also <code>import "./index.css"</code>, as bundlers allow: the import adds the
-        style sheet to the page, once however many modules import it. CSS modules and the style
+        style sheet to the page, once however many modules import it. <code>build</code> links
+        such sheets from <code>index.html</code>, so the page is styled when it first shows. CSS modules and the style
         sheets of packages are not supported; link those from <code>index.html</code>, or{" "}
         <code>@import</code> them from your CSS with the <code>tailwind</code> plugin.
       </p>

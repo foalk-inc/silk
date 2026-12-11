@@ -168,7 +168,8 @@ func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
 // A style sheet under src is also written under a name that carries its
 // content's hash, as src/style.1a2b3c4d.css, which index.html links to, so
 // that a host can keep it for good; its own name still serves what imports
-// it by that.
+// it by that. index.html also links each style sheet the bundled modules
+// import, so that the page is styled when it first shows.
 func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry := range scripts.entries {
@@ -179,6 +180,7 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 	}
 	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
 	var page []byte                       // index.html, written once every style sheet's name is known
+	styleModules := map[string]bool{}     // style sheets a copied module imports
 	err := filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -233,6 +235,9 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 			if err == nil {
 				content, err = relativeImports(code)
 			}
+			for _, m := range styleModule.FindAllStringSubmatch(string(content), -1) {
+				styleModules[path.Join(path.Dir(filepath.ToSlash(rel)), m[1])] = true
+			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
 			}
@@ -247,15 +252,6 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 			return err
 		}
 		if filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
-			// What an import of the style sheet loads.
-			if _, err := os.Stat(name + ".js"); err == nil {
-				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))
-			}
-			if err := os.WriteFile(target+".js", []byte(compat.StyleModule(filepath.Base(target))), 0o644); err != nil {
-				return err
-			}
-		}
-		if filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
 			hashed[filepath.ToSlash(rel)] = contentName(filepath.ToSlash(rel), string(content))
 			if err := writeFile(outDir, hashed[filepath.ToSlash(rel)], string(content)); err != nil {
 				return err
@@ -263,8 +259,29 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 		}
 		return os.WriteFile(target, content, 0o644)
 	})
-	if err != nil || page == nil {
+	if err != nil {
 		return err
+	}
+	// What a copied module's import of a style sheet loads, as in dev.
+	for _, sheet := range slices.Sorted(maps.Keys(styleModules)) {
+		if _, ok := written[filepath.Join(outDir, filepath.FromSlash(sheet+".js"))]; ok {
+			return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", sheet)
+		}
+		if err := writeFile(outDir, sheet+".js", compat.StyleModule(path.Base(sheet))); err != nil {
+			return err
+		}
+	}
+	if page == nil {
+		return nil
+	}
+	for _, sheet := range scripts.styles {
+		if !strings.Contains(string(page), `"/`+sheet+`"`) { // unless the page links it already
+			built, ok := hashed[sheet]
+			if !ok {
+				built = sheet
+			}
+			head += `<link rel="stylesheet" href="./` + html.EscapeString(built) + `">`
+		}
 	}
 	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(builtPage(string(page), head, hashed)), 0o644)
 }
@@ -351,6 +368,10 @@ func builtPage(page, head string, hashed map[string]string) string {
 	})
 	return strings.Replace(page, "<!-- importmap -->", head, 1)
 }
+
+// styleModule finds, in a copied module, an import of a style sheet, which
+// compat.Rewrite points at the module beside it.
+var styleModule = regexp.MustCompile(`(?:\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*\.css)\.js"`)
 
 // Relative specifiers in the static, side-effect and dynamic imports that the
 // compiler prints, always in double quotes.

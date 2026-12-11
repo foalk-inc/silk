@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -35,6 +36,14 @@ const joinNamespace = "udone-join"
 // assetNamespace is where an import of an asset becomes the asset's URL.
 const assetNamespace = "udone-asset"
 
+// styleMark starts the import that an import of a style sheet becomes while
+// bundling: bundle takes it out of the script, and index.html links the sheet.
+const styleMark = "udone-style:"
+
+// styleImport is an import of a style sheet as esbuild prints it, statically
+// or dynamically, minified.
+var styleImport = regexp.MustCompile(`import"` + regexp.QuoteMeta(styleMark) + `([^"]*)";?|import\("` + regexp.QuoteMeta(styleMark) + `([^"]*)"\)`)
+
 // marked is a string bundle writes for pathMark, which esbuild prints in
 // double quotes because it holds none.
 var marked = regexp.MustCompile(`"` + regexp.QuoteMeta(pathMark) + `([^"]*)"`)
@@ -47,6 +56,9 @@ type bundled struct {
 	// entries maps each entry, relative to the app, to the file written for
 	// it, relative to the output: script, or a file that imports it.
 	entries map[string]string
+	// styles are the style sheets the app's modules import, relative to the
+	// app, in the order they apply.
+	styles []string
 }
 
 // bundle bundles the app's own modules, which the entries reach through
@@ -112,7 +124,17 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 	if len(result.OutputFiles) != 1 {
 		return nil, fmt.Errorf("bundling the app made %d files, not one", len(result.OutputFiles))
 	}
-	code := relativePaths(string(result.OutputFiles[0].Contents), path.Dir(script))
+	code := styleImport.ReplaceAllStringFunc(string(result.OutputFiles[0].Contents), func(found string) string {
+		m := styleImport.FindStringSubmatch(found)
+		if sheet := m[1] + m[2]; !slices.Contains(made.styles, sheet) {
+			made.styles = append(made.styles, sheet)
+		}
+		if m[2] != "" {
+			return "Promise.resolve({})" // linked from the start, so already applied
+		}
+		return ""
+	})
+	code = relativePaths(code, path.Dir(script))
 	made.script = contentName(script, code)
 	if err := writeFile(outDir, made.script, code); err != nil {
 		return nil, err
@@ -186,8 +208,8 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 				// Bundled in as the asset's URL, which copyApp copies.
 				return api.OnResolveResult{Path: rel, Namespace: assetNamespace}, nil
 			case path.Ext(rel) == ".css":
-				// The module that copyApp writes beside the style sheet.
-				return api.OnResolveResult{Path: pathMark + rel + ".js", External: true}, nil
+				// Linked from index.html instead: see styleMark.
+				return api.OnResolveResult{Path: styleMark + rel, External: true}, nil
 			case module(file):
 				return api.OnResolveResult{Path: file}, nil
 			}
