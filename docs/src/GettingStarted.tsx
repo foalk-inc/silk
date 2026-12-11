@@ -91,6 +91,18 @@ export default function GettingStarted() {
         <code>/src/main.tsx</code>; <code>build</code> makes these URLs relative.
       </p>
 
+      <h2 data-since="0.4.0">Imports</h2>
+      <p data-since="0.4.0">
+        Your app's imports may be written as TypeScript resolves them with{" "}
+        <code>moduleResolution: "bundler"</code>: without the extension (<code>./App</code>), naming
+        a folder for its index file (<code>./components</code>), or through an alias such as{" "}
+        <code>@/lib/utils</code>. Declare aliases in <code>package.json</code>, under{" "}
+        <code>"udone": {"{"} "compilerOptions": {"{"} "paths": ... {"}"} {"}"}</code>
+        ; udone reads no <code>tsconfig.json</code>. A browser loads exactly the file an import
+        names, so <code>dev</code> and <code>build</code> rewrite each one to the file it means.
+        Packages are served as published.
+      </p>
+
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">
         With <code>"udone": {"{"} "tsconfig": true {"}"}</code> in <code>package.json</code>, as

@@ -224,16 +224,14 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
 			return nil // bundled
 		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
-			// A plain module is copied as it is, unless a plugin gives it
-			// import.meta.env or has its imports rewritten.
+			// A plain module is copied, its imports pointed at the built
+			// files, and import.meta.env written in if a plugin gives it.
 			code, err := env.Module(filepath.ToSlash(rel), string(content))
 			if err == nil {
 				code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, false)
 			}
-			if err == nil && imports.Any() {
+			if err == nil {
 				content, err = relativeImports(code)
-			} else if err == nil {
-				content = []byte(code)
 			}
 			if err != nil {
 				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
@@ -359,8 +357,8 @@ func builtPage(page, head string, hashed map[string]string) string {
 var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
 
 // relativeImports points relative imports at the built files: an import of
-// Counter.tsx must load Counter.js. An import without an extension is an
-// error, as it is in dev.
+// Counter.tsx must load Counter.js. An import still without an extension
+// names no file of the app, and is an error.
 func relativeImports(code string) ([]byte, error) {
 	var missing string
 	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
@@ -375,7 +373,7 @@ func relativeImports(code string) ([]byte, error) {
 		return m[1] + `"` + specifier + `"`
 	})
 	if missing != "" {
-		return nil, fmt.Errorf("imports %q without its file name; write the extension, or add %q to udone.plugins in package.json", missing, compat.TSPlugin)
+		return nil, fmt.Errorf("imports %q, which is not a file of the app", missing)
 	}
 	return []byte(built), nil
 }

@@ -28,7 +28,7 @@ func TestTsconfig_Aliases(t *testing.T) {
 			files["src/util.ts"] = `export const x = 1;`
 			app := apptest.App(t, files)
 
-			got, err := compat.Imports{TS: true}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; import "greet"; console.log(x);`, false)
+			got, err := compat.Imports{}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; import "greet"; console.log(x);`, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, `"./util.ts"`)
@@ -44,7 +44,7 @@ func TestTsconfig_Ignored(t *testing.T) {
 		"src/util.ts":   `export const x = 1;`,
 	})
 
-	got, err := compat.Imports{TS: true}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; console.log(x);`, false)
+	got, err := compat.Imports{}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; console.log(x);`, false)
 
 	require.NoError(t, err)
 	assert.Contains(t, got, `"@/util"`)

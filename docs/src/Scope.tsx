@@ -67,8 +67,8 @@ const handled: readonly Handled[] = [
     since: "0.4.0",
   },
   {
-    name: "Imports as TypeScript resolves them (ts-resolve plugin)",
-    body: "Without extensions, and through aliases declared in package.json. Only your app's imports are rewritten.",
+    name: "Imports as TypeScript resolves them",
+    body: "Without extensions, and through aliases declared in package.json, with no plugin. Only your app's imports are rewritten.",
     since: "0.4.0",
   },
   {

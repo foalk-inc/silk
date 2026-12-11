@@ -34,7 +34,7 @@ func testApp(t *testing.T) string {
 	return app
 }
 
-var all = Imports{TS: true, CSS: true}
+var all = Imports{CSS: true}
 
 func TestImports_Rewrite(t *testing.T) {
 	app := testApp(t)
@@ -45,6 +45,7 @@ func TestImports_Rewrite(t *testing.T) {
 	}{
 		"a file as written":                   {code: `import "./lib/utils.ts";`, want: `import "./lib/utils.ts";`},
 		"without the extension":               {code: `import "./App";`, want: `import "./App.tsx";`},
+		"the .js a file builds to":            {code: `import "./lib/utils.js";`, want: `import "./lib/utils.ts";`},
 		"a folder":                            {code: `import "./components";`, want: `import "./components/index.ts";`},
 		"an alias":                            {code: `import "@/lib/utils";`, want: `import "./lib/utils.ts";`},
 		"an alias from below":                 {file: "src/components/ui/b.tsx", code: `import "@/lib/utils";`, want: `import "../../lib/utils.ts";`},
@@ -106,41 +107,18 @@ export default function App() { return a; }
 	}
 }
 
-// Each plugin allows its own kind of import, and the error names the one that
-// is missing.
-func TestImports_Rewrite_MissingPlugin(t *testing.T) {
-	app := testApp(t)
-	tests := map[string]struct {
-		imports Imports
-		code    string
-		want    string
-	}{
-		"no extension":  {imports: Imports{CSS: true}, code: `import "./App";`, want: TSPlugin},
-		"an alias":      {imports: Imports{CSS: true}, code: `import "@/lib/utils";`, want: TSPlugin},
-		"a style sheet": {imports: Imports{TS: true}, code: `import "./index.css";`, want: CSSPlugin},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			_, err := tt.imports.Rewrite(app, "src/main.tsx", tt.code, false)
-
-			assert.ErrorContains(t, err, tt.want)
-		})
-	}
-}
-
-// Without plugins nothing is rewritten, but an import that would leave the
-// page blank is still an error.
-func TestImports_Rewrite_NoPlugins(t *testing.T) {
+// A module whose imports all name their files is left as it is, but an
+// import that would leave the page blank is still an error, naming the plugin
+// that allows it if there is one.
+func TestImports_Rewrite_AsIs(t *testing.T) {
 	app := testApp(t)
 	tests := map[string]struct {
 		code    string
 		wantErr string
 	}{
-		"an alias":                  {code: `import "@/lib/utils";`, wantErr: TSPlugin},
 		"a style sheet":             {code: `import "./index.css";`, wantErr: CSSPlugin},
 		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: "not a module"},
 		"a file as written":         {code: `import   "./App.tsx";`},
-		"the .js a file builds to":  {code: `import   "./lib/utils.js";`},
 		"a style sheet in a string": {code: `const example = 'import "./index.css";';`},
 		"a package":                 {code: `import   "react";`},
 	}
@@ -185,7 +163,7 @@ func TestImports_Rewrite_SelfReference(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := Imports{TS: true}.Rewrite(app, tt.file, tt.code, false)
+			got, err := Imports{}.Rewrite(app, tt.file, tt.code, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, tt.want)
@@ -237,7 +215,7 @@ func TestImports_Rewrite_Asset(t *testing.T) {
 		"default":    {code: `import logo from "./logo.svg"; console.log(logo);`, want: `new URL("./logo.svg", import.meta.url).href`},
 		"upper case": {code: `import p from "./photo.JPG"; console.log(p);`, want: `new URL("./photo.JPG", import.meta.url).href`},
 		"by name":    {code: `import { logo } from "./logo.svg"; console.log(logo);`, wantErr: "No matching export"},
-		"an alias":   {code: `import logo from "@/logo.svg"; console.log(logo);`, wantErr: TSPlugin},
+		"an alias":   {code: `import logo from "@/logo.svg"; console.log(logo);`, want: `new URL("./logo.svg", import.meta.url).href`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

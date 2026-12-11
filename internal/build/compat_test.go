@@ -28,7 +28,7 @@ func TestBuild_Compat(t *testing.T) {
 		"src/img/icon.ts":  `import logo from "../logo.svg"; console.log(logo);`,
 		"src/logo.svg":     `<svg/>`,
 	})
-	plugins := []string{compat.CSSPlugin, compat.TSPlugin}
+	plugins := []string{compat.CSSPlugin}
 	recordPath := filepath.Join(app, "js.importmap.json")
 	made, err := importmap.Read(recordPath)
 	require.NoError(t, err)

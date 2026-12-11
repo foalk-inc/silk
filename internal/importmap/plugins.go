@@ -21,7 +21,6 @@ var builtIn = []builtInPlugin{
 	{PreactCompatPlugin, "load preact/compat where an import names React"},
 	{ReactRefreshPlugin, "keep React components' state across edits in dev"},
 	{tailwind.Plugin, "compile Tailwind CSS 4"},
-	{compat.TSPlugin, "import as TypeScript resolves: without extensions, of folders, and through the aliases in package.json"},
 	{viteenv.Plugin, "read import.meta.env as Vite defines it: the VITE_ variables of .env files, MODE, DEV and PROD"},
 }
 

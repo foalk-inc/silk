@@ -467,7 +467,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if target, ok := appName(imp.Path); ofApp && ok {
 				with := len(imp.With) > 0
-				for _, plugin := range compat.Of(plugins).Needs(importer, imp.Original, target, with) {
+				for _, plugin := range compat.Of(plugins).Needs(target, with) {
 					need(plugin, fmt.Sprintf("%s imports %q", importer, imp.Original))
 				}
 				if path.Ext(target) == ".json" && !with {
