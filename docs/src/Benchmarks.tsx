@@ -9,8 +9,11 @@ import Hmr from "./Hmr.tsx";
 import Large from "./Large.tsx";
 import { worktrees } from "./worktrees.data.ts";
 import { results, type Metric, type Report } from "./benchmarks.data.ts";
+import { latest, released } from "./release.ts";
 
-const reproduce = `udone build -cdn https://127.0.0.1:8443/npm/ -out dist site
+// From 0.4.0 build writes the packages into its output and has no -cdn.
+const reproduce = () =>
+  `udone build ${released("0.4.0", latest()) ? "" : "-cdn https://127.0.0.1:8443/npm/ "}-out dist site
 go run ./bench/pageload -dist dist -tree <cache>/trees/<lock id> -json report.json`;
 
 const rawData = "https://github.com/foalk-inc/udone/blob/main/docs/src/benchmarks.data.ts";
@@ -128,7 +131,7 @@ export default function Benchmarks() {
       </ul>
 
       <h3>Run it yourself</h3>
-      <CodeBlock code={reproduce} label="Reproduce" />
+      <CodeBlock code={reproduce()} label="Reproduce" />
       <p>
         The tool is <code>bench/pageload</code> in the repository; the{" "}
         <a href={rawData}>raw numbers on GitHub</a> are its <code>-json</code> output, taken at

@@ -127,6 +127,11 @@ export default function PackageManagement() {
         The per-file sha384 hashes come from those verified packages, and the browser checks each
         file against them when it loads it, from the cache or from the CDN.
       </p>
+      <p data-since="0.4.0">
+        <code>build</code>{" "}
+        checks each package file against its hash before it minifies it, and gives the file it writes
+        a hash of its own, which the browser checks.
+      </p>
 
       <StatusNote>
         <p>Known limits:</p>

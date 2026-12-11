@@ -6,10 +6,13 @@
 // holds, and has Chrome emulate the network: a round trip time and a
 // bandwidth. Every load is a new browser context, so no cache survives.
 //
-// Make the build with its packages below this server:
+// Make the build, which holds its packages:
 //
-//	udone build -cache C -cdn https://127.0.0.1:8443/npm/ -out /tmp/dist site
+//	udone build -cache C -out /tmp/dist site
 //	go run ./bench/pageload -dist /tmp/dist -tree C/trees/<lock id>
+//
+// A build of udone before 0.4.0 loads its packages from -cdn, which must then
+// be https://127.0.0.1:8443/npm/ for the server to serve them from -tree.
 package main
 
 import (
@@ -28,7 +31,7 @@ import (
 )
 
 func main() {
-	dist := flag.String("dist", "", "output of build, made with -cdn https://127.0.0.1:<port>/npm/")
+	dist := flag.String("dist", "", "output of build")
 	tree := flag.String("tree", "", "the unpacked packages, <cache>/trees/<lock id>")
 	port := flag.Int("port", 8443, "port of the server")
 	chrome := flag.String("chrome", browser.DefaultPath(), "Chrome or Edge")

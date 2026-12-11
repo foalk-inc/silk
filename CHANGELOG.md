@@ -24,6 +24,7 @@ An import of a style sheet or of JSON that a browser cannot load, and a read of 
 
 ### Changed
 
+- `build` writes the package files the page loads into its output, below `@udone/npm/`, minified with their license comments kept, and the page loads them from its own host instead of jsDelivr. They are still one file per package file, each checked against its recorded hash before it is minified and by the browser against the hash of the file as written. With the `commonjs` plugin, each CommonJS file becomes an ES module, so the built page needs no loader, and files that only pass on another's exports, such as `react/index.js`, are left out. The React counter's first load over HTTP/2 at 50 ms is ready in 170 ms instead of 205 (Vite: 156), over HTTP/1.1 at 100 ms in 363 ms instead of 451 (Vite: 254). `build` now needs the package files: it fetches them into the cache if they are not there. `-cdn` is a `dev` flag only.
 - `dev` checks the import map after an edit against the module you edited instead of walking the whole app, unless the module imports something new: in an app of 1000 components an edit to a component shows in 14 ms instead of 425 (Vite: 51–73).
 - `dev` looks at the file a notification names at once instead of 5 ms later: an edit to a style sheet shows in 6 ms instead of 12, as soon as with Vite.
 - With the `react-refresh` plugin, an edit to a component shows as soon as its module arrives, not 30 ms later: in `udone dev` on the React example it now takes 18 ms instead of 45 (Vite: 23).

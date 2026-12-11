@@ -69,7 +69,10 @@ export default function GettingStarted() {
         React is published as CommonJS only. Turn on the <code>commonjs</code> plugin in{" "}
         <code>package.json</code>{" "}
         and a small loader runs React's files in the browser as they are published, checked against
-        their hashes; nothing is converted. Or turn on <code>preact-compat</code>{" "}
+        their hashes; nothing is converted. <span data-since="0.4.0">
+          <code>build</code> minifies them and makes them ES modules.
+        </span>{" "}
+        Or turn on <code>preact-compat</code>{" "}
         instead, and code written for React runs on Preact. See{" "}
         <a href="/plugins">Plugins</a>. For Preact, and for React by default, an edit reloads the
         page.
