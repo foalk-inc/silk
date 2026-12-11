@@ -1,4 +1,4 @@
-import { For, Show } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 
 export interface BarItem {
   readonly label: string;
@@ -9,7 +9,7 @@ export interface BarItem {
 
 export interface SeriesMeta {
   readonly label: string;
-  readonly tone?: "udone" | "other" | "alt";
+  readonly tone?: "udone" | "other";
 }
 
 export interface GroupedRow {
@@ -42,6 +42,22 @@ function pct(value: number, max: number): string {
   return `${Math.min((value / max) * 100, 100).toFixed(2)}%`;
 }
 
+function ChartCard(props: {
+  readonly title: string;
+  readonly cue: string;
+  readonly children: JSX.Element;
+}) {
+  return (
+    <section class="chart-card" aria-label={props.title}>
+      <header class="chart-head">
+        <h4 class="chart-title">{props.title}</h4>
+        <span class="chart-cue">{props.cue}</span>
+      </header>
+      {props.children}
+    </section>
+  );
+}
+
 export function BarChart(props: {
   readonly title: string;
   readonly cue: string;
@@ -50,11 +66,7 @@ export function BarChart(props: {
   const max = () => Math.max(...props.items.map((i) => i.value), 0);
 
   return (
-    <section class="chart-card" aria-label={props.title}>
-      <header class="chart-head">
-        <h4 class="chart-title">{props.title}</h4>
-        <span class="chart-cue">{props.cue}</span>
-      </header>
+    <ChartCard title={props.title} cue={props.cue}>
       <div class="chart-rows">
         <For each={props.items}>
           {(item) => {
@@ -77,7 +89,7 @@ export function BarChart(props: {
           }}
         </For>
       </div>
-    </section>
+    </ChartCard>
   );
 }
 
@@ -90,15 +102,11 @@ export function GroupedBarChart(props: {
   const max = () =>
     Math.max(...props.rows.flatMap((r) => [r.values[0], r.values[1]]), 0);
 
-  const toneClass = (tone?: "udone" | "other" | "alt") =>
-    tone === "udone" ? "tone-udone" : tone === "alt" ? "tone-alt" : "tone-other";
+  const toneClass = (tone?: "udone" | "other") =>
+    tone === "udone" ? "tone-udone" : "tone-other";
 
   return (
-    <section class="chart-card" aria-label={props.title}>
-      <header class="chart-head">
-        <h4 class="chart-title">{props.title}</h4>
-        <span class="chart-cue">{props.cue}</span>
-      </header>
+    <ChartCard title={props.title} cue={props.cue}>
       <div class="chart-legend" aria-hidden="true">
         <For each={props.series}>
           {(s) => (
@@ -141,7 +149,7 @@ export function GroupedBarChart(props: {
           }}
         </For>
       </div>
-    </section>
+    </ChartCard>
   );
 }
 
@@ -158,11 +166,7 @@ export function StackedBarChart(props: {
     );
 
   return (
-    <section class="chart-card" aria-label={props.title}>
-      <header class="chart-head">
-        <h4 class="chart-title">{props.title}</h4>
-        <span class="chart-cue">{props.cue}</span>
-      </header>
+    <ChartCard title={props.title} cue={props.cue}>
       <div class="chart-legend" aria-hidden="true">
         <For each={props.segments}>
           {(seg) => (
@@ -204,7 +208,7 @@ export function StackedBarChart(props: {
           }}
         </For>
       </div>
-    </section>
+    </ChartCard>
   );
 }
 

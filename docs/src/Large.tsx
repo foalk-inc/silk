@@ -42,17 +42,18 @@ export default function Large() {
           { label: "With cache (again)", tone: "udone" },
         ]}
         rows={modules.flatMap((modCount) => {
-          const udone = findStart("udone", modCount, "first") ?? findStart("udone", modCount, "again");
+          const udoneFirst = findStart("udone", modCount, "first");
+          const udoneAgain = findStart("udone", modCount, "again");
           const viteFirst = findStart("vite", modCount, "first");
           const viteAgain = findStart("vite", modCount, "again");
           return [
             {
               label: `udone (${modCount})`,
               highlight: true,
-              values: [udone?.totalMs.median ?? 0, udone?.totalMs.median ?? 0],
+              values: [udoneFirst?.totalMs.median ?? 0, udoneAgain?.totalMs.median ?? 0],
               details: [
-                seconds(udone?.totalMs.median ?? 0),
-                seconds(udone?.totalMs.median ?? 0),
+                seconds(udoneFirst?.totalMs.median ?? 0),
+                seconds(udoneAgain?.totalMs.median ?? 0),
               ],
             },
             {

@@ -593,6 +593,11 @@ func (c *chromeClient) call(ctx context.Context, sessionID, method string, param
 	c.mu.Lock()
 	c.wait[id] = ch
 	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.wait, id)
+		c.mu.Unlock()
+	}()
 
 	req := map[string]any{"id": id, "method": method}
 	if sessionID != "" {
@@ -602,9 +607,6 @@ func (c *chromeClient) call(ctx context.Context, sessionID, method string, param
 		req["params"] = params
 	}
 	if err := wsjson.Write(ctx, c.conn, req); err != nil {
-		c.mu.Lock()
-		delete(c.wait, id)
-		c.mu.Unlock()
 		return err
 	}
 	select {
@@ -617,14 +619,8 @@ func (c *chromeClient) call(ctx context.Context, sessionID, method string, param
 		}
 		return nil
 	case <-c.done:
-		c.mu.Lock()
-		delete(c.wait, id)
-		c.mu.Unlock()
 		return errors.New("cdp connection closed")
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.wait, id)
-		c.mu.Unlock()
 		return ctx.Err()
 	}
 }
@@ -819,10 +815,8 @@ func measureRun(parentCtx context.Context, c *chromeClient, url, expect string, 
 	if err := waitPreview(coldCtx, sid, "count is 0"); err != nil {
 		return sample{}, fmt.Errorf("cold load: %w", err)
 	}
-	if ok, _ := c.findIframeText(coldCtx, expect); !ok {
-		if err := waitPreview(coldCtx, sid, expect); err != nil {
-			return sample{}, fmt.Errorf("cold load: %w", err)
-		}
+	if err := waitPreview(coldCtx, sid, expect); err != nil {
+		return sample{}, fmt.Errorf("cold load: %w", err)
 	}
 	coldMS := float64(time.Since(coldStart).Microseconds()) / 1000.0
 	if verbose {
