@@ -71,6 +71,11 @@ const handled: readonly Handled[] = [
     since: "0.4.0",
   },
   {
+    name: "Imports of images and other files",
+    body: 'import logo from "./logo.svg" gives the file\'s URL, written as new URL("./logo.svg", import.meta.url).href. No plugin needed.',
+    since: "0.4.0",
+  },
+  {
     name: "import.meta.env (vite-env plugin)",
     body: "The VITE_ variables of .env files and the environment are written into your modules, as Vite does.",
     since: "0.4.0",

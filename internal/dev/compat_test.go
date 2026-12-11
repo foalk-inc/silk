@@ -19,6 +19,8 @@ func TestServer_Source_Compat(t *testing.T) {
 		"src/main.js":   `import "./other"; import "./style.css";`,
 		"src/other.js":  ``,
 		"src/style.css": `p {}`,
+		"src/icon.js":   `import logo from "./logo.svg"; console.log(logo);`,
+		"src/logo.svg":  `<svg/>`,
 	} {
 		file := filepath.Join(app, filepath.FromSlash(name))
 		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
@@ -31,12 +33,14 @@ func TestServer_Source_Compat(t *testing.T) {
 		status int
 		body   []string
 	}{
-		"imports rewritten":        {compat: both, path: "/src/main.js", status: http.StatusOK, body: []string{`"./other.js"`, `"./style.css.js"`}},
-		"the style sheet's module": {compat: both, path: "/src/style.css.js", status: http.StatusOK, body: []string{`new URL("./style.css"`}},
-		"no such sheet":            {compat: both, path: "/src/missing.css.js", status: http.StatusNotFound},
-		"a link to the sheet":      {compat: both, path: "/src/style.css", status: http.StatusOK, body: []string{"p {}"}},
-		"without plugins, as is":   {path: "/src/other.js", status: http.StatusOK},
-		"without plugins, refused": {path: "/src/main.js", status: http.StatusInternalServerError, body: []string{compat.TSPlugin}},
+		"imports rewritten":         {compat: both, path: "/src/main.js", status: http.StatusOK, body: []string{`"./other.js"`, `"./style.css.js"`}},
+		"the style sheet's module":  {compat: both, path: "/src/style.css.js", status: http.StatusOK, body: []string{`new URL("./style.css"`}},
+		"no such sheet":             {compat: both, path: "/src/missing.css.js", status: http.StatusNotFound},
+		"a link to the sheet":       {compat: both, path: "/src/style.css", status: http.StatusOK, body: []string{"p {}"}},
+		"without plugins, as is":    {path: "/src/other.js", status: http.StatusOK},
+		"an asset, without plugins": {path: "/src/icon.js", status: http.StatusOK, body: []string{`new URL("./logo.svg", import.meta.url).href`}},
+		"the asset":                 {path: "/src/logo.svg", status: http.StatusOK, body: []string{"<svg/>"}},
+		"without plugins, refused":  {path: "/src/main.js", status: http.StatusInternalServerError, body: []string{compat.TSPlugin}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

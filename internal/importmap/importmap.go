@@ -229,6 +229,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		Conditions: conditions, Define: define,
+		Loader:      assetLoaders(),
 		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "compiled", Setup: func(b api.PluginBuild) {
 			resolveApp := compat.Resolver(b, appDir)
@@ -419,6 +420,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		ofApp = ofApp && !inPackage
 		if ofApp && path.Ext(file) == ".css" {
 			continue // the browser, or Tailwind, loads what it refers to
+		}
+		if compat.IsAsset(file) {
+			if !ofApp {
+				return nil, fmt.Errorf("%s is imported as a module, which a browser cannot load", file)
+			}
+			continue // not a module: its importer's turn says what it needs
 		}
 		if ofApp && !slices.Contains(plugins, viteenv.Plugin) {
 			source, err := os.ReadFile(filepath.Join(appDir, filepath.FromSlash(importer)))
@@ -647,6 +654,7 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 		Bundle:        true, Write: false, Metafile: true, Outdir: "unused",
 		EntryNames: "[dir]/[name]-[hash]", // a.ts and a.tsx must not collide
 		Platform:   api.PlatformBrowser, Format: api.FormatESModule,
+		Loader:      assetLoaders(),
 		LogLevel:    api.LogLevelSilent,
 		TsconfigRaw: compat.Tsconfig(appDir),
 		Plugins: []api.Plugin{{Name: "imports", Setup: func(b api.PluginBuild) {
@@ -789,6 +797,16 @@ func styleSheetsAlone(b api.PluginBuild) {
 		}
 		return api.OnResolveResult{}, nil
 	})
+}
+
+// assetLoaders let esbuild take the assets the app imports, which are not
+// modules, as empty: what matters is that they are imported.
+func assetLoaders() map[string]api.Loader {
+	loaders := map[string]api.Loader{}
+	for _, ext := range compat.AssetExts {
+		loaders[ext] = api.LoaderEmpty
+	}
+	return loaders
 }
 
 // loader lets esbuild read the files that c compiles.

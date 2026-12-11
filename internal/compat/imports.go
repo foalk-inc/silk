@@ -9,6 +9,10 @@
 //
 // Each import is rewritten to the file it means. Only the app's modules are
 // rewritten; packages are served as published.
+//
+// An import of an asset, such as an image, needs no plugin: it is rewritten
+// to the web's own way of naming the file, new URL("./logo.svg",
+// import.meta.url).href, which means the same.
 package compat
 
 import (
@@ -22,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
@@ -187,6 +192,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 	// nothing of the app is there, it lists every directory from the module's
 	// up, and the dev server asks once for each module the page loads.
 	packages := !aliases && !selfReferencing(appDir, dir)
+	var assets atomic.Bool // whether code imports one, and so is rewritten
 	result := api.Build(api.BuildOptions{
 		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: dir, Sourcefile: path.Base(file), Loader: api.LoaderJS},
 		AbsWorkingDir: appDir,
@@ -229,6 +235,9 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 					specifier = "./" + specifier
 				}
 				switch ext := path.Ext(specifier); {
+				case IsAsset(specifier) && len(args.With) == 0:
+					assets.Store(true)
+					return api.OnResolveResult{Path: specifier, Namespace: assetNamespace}, nil
 				case strings.HasSuffix(specifier, ".module.css"):
 					return asWritten, fmt.Errorf("imports %q: CSS modules are not supported", args.Path)
 				case ext == ".css" && len(args.With) == 0:
@@ -238,6 +247,10 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 				}
 				return api.OnResolveResult{Path: specifier, External: true}, nil
 			})
+			b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: assetNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+				code := AssetURL(args.Path)
+				return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
+			})
 		}}},
 	})
 	for _, e := range result.Errors {
@@ -245,7 +258,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 			return "", errors.New(e.Text)
 		}
 	}
-	if !i.Any() {
+	if !i.Any() && !assets.Load() {
 		return code, nil // what else is wrong with it is the browser's to say
 	}
 	if len(result.Errors) > 0 {
@@ -278,6 +291,31 @@ func selfReferencing(appDir, dir string) bool {
 		}
 		dir = filepath.Dir(dir)
 	}
+}
+
+// assetNamespace holds the modules that imports of assets become.
+const assetNamespace = "asset"
+
+// AssetExts are the extensions of the assets a module may import, as Vite's
+// are: images, media, fonts and a few documents.
+var AssetExts = []string{
+	".apng", ".avif", ".bmp", ".cur", ".gif", ".ico", ".jfif", ".jpeg", ".jpg", ".jxl", ".pjp", ".pjpeg", ".png", ".svg", ".webp",
+	".aac", ".flac", ".m4a", ".mov", ".mp3", ".mp4", ".ogg", ".opus", ".vtt", ".wav", ".webm",
+	".eot", ".otf", ".ttf", ".woff", ".woff2",
+	".pdf", ".txt", ".webmanifest",
+}
+
+// IsAsset reports whether the file named name is an asset, by its extension.
+func IsAsset(name string) bool {
+	return slices.Contains(AssetExts, strings.ToLower(path.Ext(name)))
+}
+
+// AssetURL is the module that an import of the asset at the relative URL
+// url becomes, bundled into the module that imports it: its default export
+// is the asset's URL, as the web names it.
+func AssetURL(url string) string {
+	quoted, _ := json.Marshal(url) // not actionable: a string always marshals
+	return "export default new URL(" + string(quoted) + ", import.meta.url).href;\n"
 }
 
 // StyleModule is the module that importing the style sheet named name loads:
