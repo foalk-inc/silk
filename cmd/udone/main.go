@@ -365,7 +365,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	var styles interface {
 		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 	}
-	if pin != nil && frozen {
+	if pin != nil && frozen && cfg.command != "check" { // check compiles no styles
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err

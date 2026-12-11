@@ -37,6 +37,10 @@ func TestCheck(t *testing.T) {
 			main: `import type { Value } from "kit"; const v: Value = { n: "one" }; console.log(v);`,
 			want: []string{"src/main.ts:1:54: Type 'string' is not assignable to type 'number'."},
 		},
+		"an error with its reasons, on one line": {
+			main: `import type { Value } from "kit"; const o = { n: "one" }; const v: Value = o; console.log(v);`,
+			want: []string{"src/main.ts:1:65: Type '{ n: string; }' is not assignable to type 'Value'. Types of property 'n' are incompatible. Type 'string' is not assignable to type 'number'."},
+		},
 		"no such package": {
 			main: `import { x } from "nope"; console.log(x);`,
 			want: []string{"src/main.ts:1:19: Cannot find module 'nope' or its corresponding type declarations."},
@@ -116,21 +120,86 @@ func TestCheck_Aliases(t *testing.T) {
 		"the alias leads to the file, whose type is checked")
 }
 
-func TestCheck_PreactCompat(t *testing.T) {
+func TestCheck_Sources(t *testing.T) {
 	tree := apptest.App(t, map[string]string{
-		"preact/package.json":        `{"name":"preact","types":"./index.d.ts"}`,
-		"preact/index.d.ts":          `export declare const h: unknown;`,
-		"preact/compat/package.json": `{"name":"preact-compat","types":"./index.d.ts"}`,
-		"preact/compat/index.d.ts":   `export declare function useState<T>(v: T): [T, (v: T) => void];`,
+		"tsk/package.json": `{"name":"tsk","exports":"./index.ts"}`,
+		"tsk/index.ts":     `export const n: number = "not a number";`,
 	})
-	app := apptest.App(t, map[string]string{"src/main.ts": `import { useState } from "react"; console.log(useState(0));`})
+	tests := map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"javascript only": {files: map[string]string{"src/main.js": `console.log(1);`}},
+		"no src":          {files: map[string]string{"index.html": `<p>hi</p>`}},
+		"typescript importing javascript": {
+			files: map[string]string{
+				"src/main.ts": `import { two } from "./two.js"; const s: string = two; console.log(s);`,
+				"src/two.js":  `export const two = 2;`,
+			},
+			want: []string{"src/main.ts:1:39: Type 'number' is not assignable to type 'string'."},
+		},
+		"a package's own errors are not the app's": {
+			files: map[string]string{"src/main.ts": `import { n } from "tsk"; console.log(n);`},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, tt.files)
+
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestCheck_ClassicJSX(t *testing.T) {
+	app := apptest.App(t, map[string]string{"src/main.tsx": `/** @jsx h */
+declare global { namespace JSX { interface IntrinsicElements { div: { id?: string } } } }
+function h(type: unknown, props: unknown, ...children: unknown[]) { return { type, props, children }; }
+export const page = <div id={1} />;`})
+
+	got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir()})
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"src/main.tsx:4:26: Type 'number' is not assignable to type 'string'."}, got,
+		"with no framework, JSX calls the pragma's function, as in dev and build")
+}
+
+// preact is preact's package as it lays out preact/compat: the types of some
+// entries are outside compat.
+var preact = map[string]string{
+	"preact/package.json": `{"name":"preact","exports":{
+		".":{"types":"./src/index.d.ts","import":"./dist/preact.mjs"},
+		"./compat":{"types":"./compat/src/index.d.ts","import":"./compat/dist/compat.mjs"},
+		"./compat/client":{"types":"./compat/client.d.ts","import":"./compat/client.mjs"},
+		"./compat/jsx-runtime":{"types":"./jsx-runtime/src/index.d.ts","import":"./jsx-runtime/dist/jsxRuntime.mjs"}}}`,
+	"preact/src/index.d.ts":             `export declare const h: unknown;`,
+	"preact/compat/src/index.d.ts":      `export declare function useState<T>(v: T): [T, (v: T) => void];`,
+	"preact/compat/client.d.ts":         `export declare function createRoot(e: Element): { render(v: unknown): void };`,
+	"preact/jsx-runtime/src/index.d.ts": `export declare function jsx(type: unknown, props: unknown): unknown;`,
+}
+
+func TestCheck_PreactCompat(t *testing.T) {
+	tree := apptest.App(t, preact)
+	app := apptest.App(t, map[string]string{"src/main.ts": `import { useState } from "react";
+import { createRoot } from "react-dom/client";
+import { jsx } from "react/jsx-runtime";
+import { useState as useShim } from "use-sync-external-store/shim";
+console.log(useState(0), createRoot, jsx, useShim);`})
 	tests := map[string]struct {
 		plugins []string
 		want    []string
 	}{
 		"with the plugin": {plugins: []string{importmap.PreactCompatPlugin}},
 		"without it": {
-			want: []string{"src/main.ts:1:26: Cannot find module 'react' or its corresponding type declarations."},
+			want: []string{
+				"src/main.ts:1:26: Cannot find module 'react' or its corresponding type declarations.",
+				"src/main.ts:2:28: Cannot find module 'react-dom/client' or its corresponding type declarations.",
+				"src/main.ts:3:21: Cannot find module 'react/jsx-runtime' or its corresponding type declarations.",
+				"src/main.ts:4:37: Cannot find module 'use-sync-external-store/shim' or its corresponding type declarations.",
+			},
 		},
 	}
 	for name, tt := range tests {

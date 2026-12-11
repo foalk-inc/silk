@@ -5,7 +5,3 @@ linters:
   exclusions:
     paths:
       - internal/tsgo
-formatters:
-  exclusions:
-    paths:
-      - internal/tsgo

@@ -10,15 +10,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/tsconfig"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/bundled"
 	"github.com/foalk-inc/udone/internal/tsgo/compiler"
+	"github.com/foalk-inc/udone/internal/tsgo/diagnostics"
 	"github.com/foalk-inc/udone/internal/tsgo/diagnosticwriter"
 	"github.com/foalk-inc/udone/internal/tsgo/locale"
 	"github.com/foalk-inc/udone/internal/tsgo/scanner"
@@ -60,8 +63,15 @@ func Check(ctx context.Context, c Config) ([]string, error) {
 	})
 	host := compiler.NewCachedFSCompilerHost(app, fs, bundled.LibPath(), nil, nil, nil)
 	config, diags := tsoptions.GetParsedCommandLineOfConfigFile(app+"/"+configName, nil, nil, host, nil)
+	// An app with no source in src has nothing to check.
+	diags = slices.DeleteFunc(diags, func(d *ast.Diagnostic) bool {
+		return d.Code() == diagnostics.No_inputs_were_found_in_config_file_0_Specified_include_paths_were_1_and_exclude_paths_were_2.Code()
+	})
 	if len(diags) > 0 {
 		return format(app, diags), nil
+	}
+	if len(config.FileNames()) == 0 {
+		return nil, nil
 	}
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host})
 	all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
@@ -70,35 +80,13 @@ func Check(ctx context.Context, c Config) ([]string, error) {
 
 // tsconfigFor is the tsconfig.json for the app at app, as udone compiles it.
 func tsconfigFor(c Config, app string) (string, error) {
-	options := map[string]any{
-		"target":                     "esnext",
-		"module":                     "esnext",
-		"moduleResolution":           "bundler",
-		"lib":                        []string{"esnext", "dom"},
-		"types":                      []string{},
-		"strict":                     true,
-		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
-		"isolatedModules":            true, // files are compiled one at a time
-		"noEmit":                     true,
-		"skipLibCheck":               true,
-	}
-	switch c.JSXImportSource {
-	case "":
-	case "@solidjs/web":
-		options["jsx"], options["jsxImportSource"] = "preserve", c.JSXImportSource
-	default:
-		options["jsx"], options["jsxImportSource"] = "react-jsx", c.JSXImportSource
-	}
+	options := tsconfig.CompilerOptions(c.JSXImportSource)
 	paths := maps.Clone(c.Aliases)
 	if slices.Contains(c.Plugins, importmap.PreactCompatPlugin) {
 		if paths == nil {
 			paths = map[string][]string{}
 		}
-		compat := app + "/node_modules/preact/compat"
-		for _, name := range []string{"react", "react-dom"} {
-			paths[name] = []string{compat}
-			paths[name+"/*"] = []string{compat + "/*"}
-		}
+		maps.Copy(paths, compatPaths(c, app))
 	}
 	if len(paths) > 0 {
 		options["paths"] = paths
@@ -107,16 +95,93 @@ func tsconfigFor(c Config, app string) (string, error) {
 	return string(content), err
 }
 
+// compatPaths maps what preact/compat stands in for, as importmap.Aliased
+// does for dev and build, to the types of preact/compat's entries. A path of
+// tsconfig.json is a file, so each entry is mapped by itself: preact's
+// exports are not read through it.
+func compatPaths(c Config, app string) map[string][]string {
+	exports := preactExports(c.PkgDir)
+	paths := map[string][]string{}
+	add := func(specifier string) {
+		entry := "." + strings.TrimPrefix(importmap.Aliased(c.Plugins, specifier), "preact")
+		if types, ok := exports[entry]; ok {
+			paths[specifier] = []string{app + "/node_modules/preact/" + strings.TrimPrefix(types, "./")}
+		}
+	}
+	for _, specifier := range []string{"react", "react-dom", "use-sync-external-store/shim", "use-sync-external-store/shim/index.js"} {
+		add(specifier)
+	}
+	for entry := range exports {
+		if sub, ok := strings.CutPrefix(entry, "./compat/"); ok {
+			add("react/" + sub)
+			add("react-dom/" + sub)
+		}
+	}
+	return paths
+}
+
+// preactExports are the types of each entry preact's package.json exports,
+// or none when preact is not in the tree.
+func preactExports(pkgDir string) map[string]string {
+	content, err := os.ReadFile(filepath.Join(pkgDir, "preact", "package.json"))
+	if err != nil {
+		return nil
+	}
+	var manifest struct {
+		Exports map[string]json.RawMessage `json:"exports"`
+	}
+	if json.Unmarshal(content, &manifest) != nil {
+		return nil
+	}
+	types := map[string]string{}
+	for entry, target := range manifest.Exports {
+		if t := typesOf(target); t != "" {
+			types[entry] = t
+		}
+	}
+	return types
+}
+
+// typesOf is the types file of an export's target: its "types" condition,
+// or that of the condition it would be imported with.
+func typesOf(target json.RawMessage) string {
+	var conditions map[string]json.RawMessage
+	if json.Unmarshal(target, &conditions) != nil {
+		return ""
+	}
+	if raw, ok := conditions["types"]; ok {
+		var types string
+		if json.Unmarshal(raw, &types) == nil {
+			return types
+		}
+		return typesOf(raw)
+	}
+	for _, condition := range []string{"browser", "import", "default"} {
+		if raw, ok := conditions[condition]; ok {
+			if types := typesOf(raw); types != "" {
+				return types
+			}
+		}
+	}
+	return ""
+}
+
+// format writes diagnostics one a line, leaving out those of the packages,
+// which the app cannot fix.
 func format(app string, diags []*ast.Diagnostic) []string {
 	var lines []string
 	for _, d := range diags {
-		message := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(d), "\n\t", locale.Default)
+		message := diagnosticwriter.FlattenDiagnosticMessage(diagnosticwriter.WrapASTDiagnostic(d), " ", locale.Default)
+		message = strings.Join(strings.Fields(message), " ")
 		if d.File() == nil {
 			lines = append(lines, message)
 			continue
 		}
-		line, character := scanner.GetECMALineAndUTF16CharacterOfPosition(d.File(), d.Pos())
 		name := strings.TrimPrefix(d.File().FileName(), app+"/")
+		if name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
+			continue
+		}
+		line, character := scanner.GetECMALineAndUTF16CharacterOfPosition(d.File(), d.Pos())
 		lines = append(lines, fmt.Sprintf("%s:%d:%d: %s", name, line+1, int(character)+1, message))
 	}
 	return lines

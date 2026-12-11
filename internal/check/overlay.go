@@ -2,7 +2,6 @@ package check
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -66,25 +65,17 @@ func (o *overlay) ReadFile(path string) (string, bool) {
 
 func (o *overlay) DirectoryExists(path string) bool { return o.FS.DirectoryExists(o.real(path)) }
 
-func (o *overlay) GetAccessibleEntries(path string) vfs.Entries {
-	entries := o.FS.GetAccessibleEntries(o.real(path))
-	if o.same(path, o.app) && !slices.Contains(entries.Directories, "node_modules") {
-		entries.Directories = append(entries.Directories, "node_modules")
-	}
-	return entries
-}
-
 func (o *overlay) Stat(path string) vfs.FileInfo { return o.FS.Stat(o.real(path)) }
 
 func (o *overlay) WalkDir(root string, walkFn vfs.WalkDirFunc) error {
 	return o.FS.WalkDir(o.real(root), walkFn)
 }
 
-// Realpath keeps a path below the app's node_modules there, so that a
-// package's own imports are looked up in the app's node_modules too: the
-// package tree has none above it.
+// Realpath leaves a path below the app's node_modules as it is. Were the app
+// to have a node_modules of its own, such as pnpm's of links, the real one
+// would lead out of the package tree.
 func (o *overlay) Realpath(path string) string {
-	if real := o.real(path); real != path {
+	if o.real(path) != path {
 		return path
 	}
 	return o.FS.Realpath(path)

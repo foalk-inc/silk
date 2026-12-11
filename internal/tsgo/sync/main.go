@@ -38,7 +38,7 @@ var users = []string{"github.com/foalk-inc/udone/internal/check"}
 var systems = []string{"linux", "darwin", "windows"}
 
 // ours are the files in dir that are udone's, which a refresh keeps.
-var ours = []string{"README.md", "VERSION", "doc.go", "sync"}
+var ours = []string{"README.md", "VERSION", "sync"}
 
 // skipped are directories of typescript-go's internal/ that only its tests
 // use.
