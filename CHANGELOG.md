@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 - `ts-resolve` plugin: your app's imports may leave out the extension, name a folder for its index file, or use an alias declared in `package.json`, such as `@/lib/utils`. udone reads no `tsconfig.json`.
 - `css-import` plugin: your app's modules may `import "./index.css"`.
+- Your app's modules may import an image, a font, a video and the like for its URL, as `import logo from "./logo.svg"`, with no plugin: udone writes the import as `new URL("./logo.svg", import.meta.url).href`, which a browser takes as is. `tidy` used to stop on such an import.
 - `vite-env` plugin: your app's modules may read `import.meta.env` as Vite defines it, with the `VITE_` variables of `.env`, `.env.local`, `.env.[mode]`, `.env.[mode].local` and the environment, and `MODE`, `DEV`, `PROD`, `SSR` and `BASE_URL`. `build` warns of a name the app reads that has no value.
 - `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
 - `build` names the files it bundles the app into by their content, as `src/main.1a2b3c4d.js`, so a host can serve them `immutable` for a year and a returning visit loads the app without asking.

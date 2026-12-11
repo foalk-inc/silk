@@ -113,3 +113,17 @@ func TestMake_NeedPlugins_ViteEnv(t *testing.T) {
 	_, err = Make(t.Context(), c, c, app, pkgDir, nil, []string{viteenv.Plugin})
 	assert.NoError(t, err)
 }
+
+// An asset needs no plugin, though esbuild has no loader for it.
+func TestMake_Asset(t *testing.T) {
+	app, pkgDir := t.TempDir(), t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(app, "src"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "index.html"), []byte(`<script type="module" src="/src/main.ts"></script>`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte(`import logo from "./logo.svg"; console.log(logo);`), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "logo.svg"), []byte(`<svg/>`), 0o644))
+	c := jsx.Compiler{ImportSource: "react"}
+
+	_, err := Make(t.Context(), c, c, app, pkgDir, nil, nil)
+
+	assert.NoError(t, err)
+}

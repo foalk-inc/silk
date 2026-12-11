@@ -23,6 +23,8 @@ func testApp(t *testing.T) string {
 		"src/index.css":               "",
 		"src/card.module.css":         "",
 		"src/data.json":               "{}",
+		"src/logo.svg":                "<svg/>",
+		"src/photo.JPG":               "",
 		"node_modules/react/index.js": "",
 	} {
 		file := filepath.Join(app, filepath.FromSlash(name))
@@ -47,6 +49,8 @@ func TestImports_Rewrite(t *testing.T) {
 		"an alias":                            {code: `import "@/lib/utils";`, want: `import "./lib/utils.ts";`},
 		"an alias from below":                 {file: "src/components/ui/b.tsx", code: `import "@/lib/utils";`, want: `import "../../lib/utils.ts";`},
 		"a style sheet":                       {code: `import "./index.css";`, want: `import "./index.css.js";`},
+		"an asset":                            {code: `import logo from "./logo.svg"; logo;`, want: `new URL("./logo.svg", import.meta.url).href`},
+		"an asset through an alias":           {file: "src/components/ui/b.tsx", code: `import logo from "@/logo.svg"; logo;`, want: `new URL("../../logo.svg", import.meta.url).href`},
 		"import()":                            {code: `import("./App");`, want: `import("./App.tsx");`},
 		"export from":                         {code: `export * from "./lib/utils";`, want: `export * from "./lib/utils.ts";`},
 		"a package, even one in node_modules": {code: `import "react";`, want: `import "react";`},
@@ -220,4 +224,32 @@ func TestImports_Rewrite_Production(t *testing.T) {
 	assert.Contains(t, got, "process.env.NODE_ENV")
 	assert.Contains(t, got, `"./lib/utils.ts"`)
 	assert.Less(t, strings.Count(got, "\n"), 3, "minified: %s", got)
+}
+
+// An asset needs no plugin: its import becomes the web's way to name it.
+func TestImports_Rewrite_Asset(t *testing.T) {
+	app := testApp(t)
+	tests := map[string]struct {
+		code    string
+		want    string
+		wantErr string
+	}{
+		"default":    {code: `import logo from "./logo.svg"; console.log(logo);`, want: `new URL("./logo.svg", import.meta.url).href`},
+		"upper case": {code: `import p from "./photo.JPG"; console.log(p);`, want: `new URL("./photo.JPG", import.meta.url).href`},
+		"by name":    {code: `import { logo } from "./logo.svg"; console.log(logo);`, wantErr: "No matching export"},
+		"an alias":   {code: `import logo from "@/logo.svg"; console.log(logo);`, wantErr: TSPlugin},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := Imports{}.Rewrite(app, "src/main.tsx", tt.code, false)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Contains(t, got, tt.want)
+			assert.NotContains(t, got, "import ")
+		})
+	}
 }
