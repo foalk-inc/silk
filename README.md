@@ -39,26 +39,7 @@ udone build             # static files in dist/
 
 ## Developing udone
 
-Requires Go 1.26.1 or later, and Rust 1.95 or later with the `wasm32-wasip1` target. Build the Solid compiler to WASM, then run an example app with it:
-
-```sh
-rustup toolchain install 1.95 --target wasm32-wasip1
-cargo +1.95 build --release --target wasm32-wasip1
-export UDONE_WASM=$PWD/target/wasm32-wasip1/release/udone-solid.wasm
-
-go run ./cmd/udone dev examples/solid
-```
-
-Test, with the WASM built first (or downloaded from CI with `gh run download --name udone-solid.wasm --dir target/wasm32-wasip1/release`):
-
-```sh
-go test ./...
-golangci-lint run   # CI uses v2.13.1
-CARGO_TARGET_WASM32_WASIP1_RUNNER="go run github.com/tetratelabs/wazero/cmd/wazero run" \
-  cargo +1.95 test --target wasm32-wasip1
-```
-
-On Windows without the MSVC Build Tools, build with MinGW `gcc` and the GNU toolchain (`1.95-x86_64-pc-windows-gnu`).
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build, run and test udone from source.
 
 ## License
 
