@@ -17,59 +17,35 @@ func TestCompilerFor(t *testing.T) {
 	h := &wasm.Helper{}
 	tests := map[string]struct {
 		deps       map[string]string
-		dev        map[string]string
 		plugins    []string
 		production bool
 		want       compiler
 		wantErr    string
 	}{
-		"solid":             {deps: map[string]string{"solid-js": "^2"}, want: h},
-		"react":             {deps: map[string]string{"react": "^19", "react-dom": "^19"}, want: jsx.Compiler{ImportSource: "react"}},
-		"preact":            {deps: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
-		"dev only":          {dev: map[string]string{"preact": "^11"}, want: jsx.Compiler{ImportSource: "preact"}},
+		"solid":             {plugins: []string{"solid"}, want: h},
+		"solid, production": {plugins: []string{"solid"}, production: true, want: h.Production()},
+		"react":             {plugins: []string{"react"}, want: jsx.Compiler{ImportSource: "react"}},
+		"react, production": {plugins: []string{"react"}, production: true, want: jsx.Compiler{ImportSource: "react", Production: true}},
+		"preact":            {plugins: []string{"preact", "preact-compat"}, want: jsx.Compiler{ImportSource: "preact"}},
+		"hono":              {plugins: []string{"hono"}, want: jsx.Compiler{ImportSource: "hono/jsx/dom"}},
 		"none":              {want: jsx.Compiler{}},
-		"solid, production": {deps: map[string]string{"solid-js": "^2"}, production: true, want: h.Production()},
-		"react, production": {
-			deps: map[string]string{"react": "^19"}, production: true,
-			want: jsx.Compiler{ImportSource: "react", Production: true},
-		},
-		"none, production": {production: true, want: jsx.Compiler{Production: true}},
-		"two of them":      {deps: map[string]string{"solid-js": "^2", "react": "^19"}, wantErr: "react, solid-js"},
-		"preact-compat, with react declared too": {
-			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat"},
-			want: jsx.Compiler{ImportSource: "preact"},
-		},
-		"preact-compat with solid": {
-			deps: map[string]string{"preact": "^11", "solid-js": "^2"}, plugins: []string{"preact-compat"}, wantErr: "declares solid-js",
+		"none, production":  {production: true, want: jsx.Compiler{Production: true}},
+		"declared, not a plugin": {
+			deps: map[string]string{"react": "^19", "hono": "^5"}, want: jsx.Compiler{},
 		},
 		"react-refresh": {
-			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"},
-			want: jsx.Compiler{ImportSource: "react", Refresh: true},
-		},
-		"react-refresh, production": {
-			deps: map[string]string{"react": "^19"}, plugins: []string{"commonjs", "react-refresh"}, production: true,
-			want: jsx.Compiler{ImportSource: "react", Production: true},
-		},
-		"react-refresh before tidy declares react": {
-			plugins: []string{"commonjs", "react-refresh"},
+			plugins: []string{"commonjs", "react", "react-refresh"},
 			want:    jsx.Compiler{ImportSource: "react", Refresh: true},
 		},
-		"react-refresh with preact": {
-			deps: map[string]string{"preact": "^11"}, plugins: []string{"react-refresh"}, wantErr: "declares preact",
+		"react-refresh, production": {
+			plugins: []string{"commonjs", "react", "react-refresh"}, production: true,
+			want: jsx.Compiler{ImportSource: "react", Production: true},
 		},
-		"react-refresh with solid": {
-			deps: map[string]string{"solid-js": "^2", "react": "^19"}, plugins: []string{"react-refresh"}, wantErr: "declares solid-js",
-		},
-		"react-refresh with preact-compat": {
-			deps: map[string]string{"preact": "^11", "react": "^19"}, plugins: []string{"preact-compat", "react-refresh"}, wantErr: "not Preact",
-		},
-		"preact-compat without preact": {
-			deps: map[string]string{"react": "^19"}, plugins: []string{"preact-compat"}, wantErr: "needs preact",
-		},
+		"two runtimes": {plugins: []string{"react", "solid"}, wantErr: "more than one runtime"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			m := npm.Manifest{Dependencies: tt.deps, DevDependencies: tt.dev}
+			m := npm.Manifest{Dependencies: tt.deps}
 			m.Udone.Plugins = tt.plugins
 			got, err := compilerFor(m, h, tt.production)
 

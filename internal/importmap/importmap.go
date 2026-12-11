@@ -326,6 +326,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	// needed are the plugins the app needs and does not have, each with the
 	// first thing that needs it, so that one error can name them all.
 	needed := map[string]string{}
+	hasRuntime := slices.ContainsFunc(runtimes, func(r runtimePlugin) bool { return slices.Contains(plugins, r.name) })
 	need := func(plugin, why string) {
 		if _, ok := needed[plugin]; !ok {
 			needed[plugin] = why
@@ -496,6 +497,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					return nil, fmt.Errorf("%s imports %q, which is CommonJS: only a bare import can load it, through the %s plugin", file, imp.Original, CommonJSPlugin)
 				}
 				continue
+			}
+			if ofApp && !hasRuntime {
+				if runtime := runtimeOf(Aliased(plugins, imp.Original)); runtime != "" {
+					need(runtime, fmt.Sprintf("%s imports %q", importer, imp.Original))
+				}
 			}
 			if isBarrel(imp.Path) {
 				continue // in made.Imports already

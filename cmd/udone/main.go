@@ -308,34 +308,29 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if cfg.update {
 		locked = nil
 	}
-	var added, removed []string // what tidy changed in package.json
-	if cfg.command == "tidy" {
-		m, err := npm.ParseManifest(content)
-		if err != nil {
-			return err
-		}
-		c, err := compilerFor(m, h, false)
-		if err != nil {
-			return err
-		}
-		result, err := tidy.Tidy(ctx, c, client, appDir, content, locked)
-		if err != nil {
-			return err
-		}
-		content, locked = result.Manifest, result.Lock
-		added, removed = result.Added, result.Removed
-	}
 	declared, err := npm.ParseManifest(content)
 	if err != nil {
 		return err
 	}
-	// After tidy, which may have added the framework that picks them.
+	// From the plugins, which tidy leaves as they are.
 	development, err := compilerFor(declared, h, false)
 	if err != nil {
 		return err
 	}
 	production, err := compilerFor(declared, h, true)
 	if err != nil {
+		return err
+	}
+	var added, removed []string // what tidy changed in package.json
+	if cfg.command == "tidy" {
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
+		if err != nil {
+			return err
+		}
+		content, locked = result.Manifest, result.Lock
+		added, removed = result.Added, result.Removed
+	}
+	if declared, err = npm.ParseManifest(content); err != nil {
 		return err
 	}
 	frozen := cfg.command != "tidy" // new is tidy by now
@@ -546,56 +541,26 @@ type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
 }
 
-// compilerFor picks the TSX compiler for the framework that m declares, for
-// production or development. With none, TSX is only stripped of its types.
-// With the preact-compat plugin the framework is Preact, even if m declares
-// react too for packages that ask for it. With the react-refresh plugin it is
-// React, even before tidy has declared react, and the development compiler
-// registers components for Fast Refresh.
+// compilerFor picks the TSX compiler for the runtime plugin of m, for
+// production or development. With none, TSX only loses its types. With the
+// react-refresh plugin the development compiler registers components for Fast
+// Refresh.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
-	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
-		if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
-			return nil, fmt.Errorf("the %s plugin is for React, not Preact with %s", importmap.ReactRefreshPlugin, importmap.PreactCompatPlugin)
+	runtime, err := importmap.Runtime(m.Udone.Plugins)
+	if err != nil {
+		return nil, err
+	}
+	if runtime == importmap.SolidPlugin {
+		if production {
+			return h.Production(), nil
 		}
-		if !m.Declares("preact") {
-			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
-		}
-		if m.Declares("solid-js") {
-			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
-		}
-		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+		return h, nil
 	}
-	if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
-		for _, other := range []string{"preact", "solid-js"} {
-			if m.Declares(other) {
-				return nil, fmt.Errorf("the %s plugin is for React; package.json declares %s", importmap.ReactRefreshPlugin, other)
-			}
-		}
-		return jsx.Compiler{ImportSource: "react", Production: production, Refresh: !production}, nil
-	}
-	var solid compiler = h
-	if production {
-		solid = h.Production()
-	}
-	compilers := map[string]compiler{
-		"solid-js": solid,
-		"react":    jsx.Compiler{ImportSource: "react", Production: production},
-		"preact":   jsx.Compiler{ImportSource: "preact", Production: production},
-	}
-	var found []string
-	for name := range compilers {
-		if m.Declares(name) {
-			found = append(found, name)
-		}
-	}
-	switch len(found) {
-	case 0:
-		return jsx.Compiler{Production: production}, nil
-	case 1:
-		return compilers[found[0]], nil
-	}
-	slices.Sort(found)
-	return nil, fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
+	return jsx.Compiler{
+		ImportSource: importmap.JSXImportSource(runtime),
+		Production:   production,
+		Refresh:      !production && slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin),
+	}, nil
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

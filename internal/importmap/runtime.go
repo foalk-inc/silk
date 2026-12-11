@@ -1,0 +1,89 @@
+package importmap
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// The runtime plugins say which framework the app's JSX is written for, and
+// so how it compiles. An app has one at most: with none, TSX only loses its
+// types and JSX takes the classic transform. The framework is not read from
+// package.json's dependencies, which tidy writes from the compiled app.
+const (
+	HonoPlugin   = "hono"
+	PreactPlugin = "preact"
+	ReactPlugin  = "react"
+	SolidPlugin  = "solid"
+)
+
+// runtimePlugin is a runtime plugin, with the imports that show an app is
+// written for it.
+type runtimePlugin struct {
+	name    string
+	imports *regexp.Regexp
+}
+
+// runtimes are the runtime plugins, each with the imports that show an app is
+// written for it. hono alone shows nothing: an app may use hono/client with
+// any framework.
+var runtimes = []runtimePlugin{
+	{HonoPlugin, regexp.MustCompile(`^hono/jsx(/|$)`)},
+	{PreactPlugin, regexp.MustCompile(`^preact(/|$)`)},
+	{ReactPlugin, regexp.MustCompile(`^react(-dom)?(/|$)`)},
+	{SolidPlugin, regexp.MustCompile(`^(solid-js|@solidjs/web)(/|$)`)},
+}
+
+// onRuntime are the plugins that work only on top of one runtime.
+var onRuntime = []struct{ plugin, runtime string }{
+	{PreactCompatPlugin, PreactPlugin},
+	{ReactRefreshPlugin, ReactPlugin},
+}
+
+// Runtime returns the runtime plugin of plugins, or empty for none. More than
+// one is an error, as is a plugin that works on top of a runtime plugins lacks.
+func Runtime(plugins []string) (string, error) {
+	var found []string
+	for _, r := range runtimes {
+		if slices.Contains(plugins, r.name) {
+			found = append(found, r.name)
+		}
+	}
+	if len(found) > 1 {
+		return "", fmt.Errorf("package.json: udone.plugins has more than one runtime: %s; the app's JSX is written for one of them", strings.Join(found, ", "))
+	}
+	runtime := ""
+	if len(found) == 1 {
+		runtime = found[0]
+	}
+	for _, o := range onRuntime {
+		if slices.Contains(plugins, o.plugin) && runtime != o.runtime {
+			return "", fmt.Errorf("package.json: the %s plugin works on the %s runtime; udone.plugins needs %q too, and no other runtime", o.plugin, o.runtime, o.runtime)
+		}
+	}
+	return runtime, nil
+}
+
+// JSXImportSource is the package whose jsx-runtime the JSX of runtime
+// imports, or empty for none and for solid, whose compiler has its own.
+func JSXImportSource(runtime string) string {
+	switch runtime {
+	case HonoPlugin:
+		return "hono/jsx/dom"
+	case PreactPlugin, ReactPlugin:
+		return runtime
+	}
+	return ""
+}
+
+// runtimeOf is the runtime plugin that an import of specifier shows the app is
+// written for, or empty.
+func runtimeOf(specifier string) string {
+	for _, r := range runtimes {
+		if r.imports.MatchString(specifier) {
+			return r.name
+		}
+	}
+	return ""
+}

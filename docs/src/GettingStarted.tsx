@@ -64,9 +64,11 @@ export default function GettingStarted() {
 
       <h2>React and Preact</h2>
       <p>
-        The framework is the one <code>package.json</code> declares: <code>solid-js</code>,{" "}
-        <code>react</code> or{" "}
-        <code>preact</code>. Solid TSX goes through the Solid compiler; React and Preact TSX through
+        The framework is the runtime plugin turned on in <code>package.json</code>:{" "}
+        <code>solid</code>, <code>react</code>, <code>preact</code> or{" "}
+        <code>hono</code>; the templates turn theirs on. Before 0.5.0 it is the package{" "}
+        <code>package.json</code> declares: <code>solid-js</code>, <code>react</code> or{" "}
+        <code>preact</code>. Solid TSX goes through the Solid compiler; the others through
         esbuild's automatic JSX transform.
       </p>
       <p>

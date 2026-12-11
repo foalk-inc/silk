@@ -313,7 +313,7 @@ func TestMake_PreactCompat(t *testing.T) {
 	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
 	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { createRoot } from "react-dom/client"; import { jsx } from "react/jsx-runtime"; import { use } from "store"; console.log(createRoot, jsx, use);`})
 
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.PreactCompatPlugin})
+	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, packages, []string{importmap.PreactPlugin, importmap.PreactCompatPlugin})
 
 	require.NoError(t, err, "react need not be locked: preact/compat stands in for it")
 	assert.Equal(t, map[string]string{
@@ -343,6 +343,24 @@ func TestMake_PreactCompat_MissingSubpath(t *testing.T) {
 
 	assert.ErrorContains(t, err, `"react-dom/profiling": with the preact-compat plugin it is "preact/compat/profiling"`,
 		"the error names what the app wrote")
+}
+
+func TestMake_NeedsRuntime(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	preact, _ := npmtest.Package(t, "preact", "11.0.0", map[string]string{
+		"package.json": `{"name":"preact","version":"11.0.0","type":"module","exports":{".":"./index.js"}}`,
+		"index.js":     `export const render = 1;`,
+	})
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{preact}))
+	app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": `import { render } from "preact"; console.log(render);`})
+
+	_, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{preact}, nil)
+
+	assert.ErrorContains(t, err, `preact         src/main.tsx imports "preact", to compile JSX for Preact`)
+	assert.ErrorContains(t, err, `"udone": { "plugins": ["preact"] }`)
 }
 
 func TestProvided(t *testing.T) {

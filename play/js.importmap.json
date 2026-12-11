@@ -1,5 +1,8 @@
 {
   "lock": "39c68d5edd801a6f",
+  "plugins": [
+    "solid"
+  ],
   "imports": {
     "@codemirror/autocomplete": "@codemirror/autocomplete@6.20.4/dist/index.js",
     "@codemirror/commands": "@codemirror/commands@6.11.2/dist/index.js",
