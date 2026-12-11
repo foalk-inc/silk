@@ -3,6 +3,7 @@ package dev
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -232,10 +233,10 @@ func TestServer_WriteTypes(t *testing.T) {
 			close(done)
 		}()
 
-		s.askTypes()
+		ask(s.types)
 		synctest.Wait() // the first write is under way
-		s.askTypes()
-		s.askTypes()
+		ask(s.types)
+		ask(s.types)
 		close(release)
 		synctest.Wait()
 
@@ -244,4 +245,112 @@ func TestServer_WriteTypes(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+// The type errors are printed when they change, as a block of the errors
+// now, and a failure to check is reported once until it changes. The steps
+// run in order, each one check; synctest has no subtests.
+func TestServer_Check(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out, logged strings.Builder
+		s := &server{checks: make(chan struct{}, 1), log: slog.New(slog.NewTextHandler(&logged, nil))}
+		steps := []struct {
+			name     string
+			lines    []string
+			err      error
+			printed  string // what this check adds to out
+			warnings int    // of the failures so far
+		}{
+			{name: "none at the start: nothing to say"},
+			{name: "one comes", lines: []string{"a.ts:1:1: x"}, printed: "type errors now: 1\n  a.ts:1:1: x\n"},
+			{name: "the same again", lines: []string{"a.ts:1:1: x"}},
+			{
+				name: "another joins", lines: []string{"a.ts:1:1: x", "b.ts:2:1: y"},
+				printed: "type errors now: 2\n  a.ts:1:1: x\n  b.ts:2:1: y\n",
+			},
+			{name: "a failure is a warning, and leaves the block", err: errors.New("boom"), warnings: 1},
+			{name: "the same failure again", err: errors.New("boom"), warnings: 1},
+			{name: "another failure", err: errors.New("bang"), warnings: 2},
+			{name: "after a failure, the same errors are not printed again", lines: []string{"a.ts:1:1: x", "b.ts:2:1: y"}, warnings: 2},
+			{name: "they go", printed: "type errors now: none\n", warnings: 2},
+			{name: "the first failure, once more, is new again", err: errors.New("boom"), warnings: 3},
+		}
+		next := make(chan int, 1) // the step the next check answers
+		check := func(context.Context) ([]string, error) {
+			step := steps[<-next]
+			return step.lines, step.err
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go func() {
+			s.check(ctx, check, &out)
+			close(done)
+		}()
+
+		want := ""
+		for i, step := range steps {
+			next <- i
+			ask(s.checks)
+			synctest.Wait()
+
+			want += step.printed
+			assert.Equal(t, want, out.String(), step.name)
+			assert.Equal(t, step.warnings, strings.Count(logged.String(), "level=WARN"), step.name)
+		}
+		cancel()
+		<-done
+	})
+}
+
+// A check that ends because dev stops is no failure.
+func TestServer_Check_Stopping(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var out, logged strings.Builder
+		s := &server{checks: make(chan struct{}, 1), log: slog.New(slog.NewTextHandler(&logged, nil))}
+		ctx, cancel := context.WithCancel(t.Context())
+		check := func(ctx context.Context) ([]string, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		done := make(chan struct{})
+		go func() {
+			s.check(ctx, check, &out)
+			close(done)
+		}()
+		ask(s.checks)
+		synctest.Wait() // the check is under way
+
+		cancel()
+		<-done
+
+		assert.Empty(t, out.String())
+		assert.Empty(t, logged.String())
+	})
+}
+
+func TestTypeErrors(t *testing.T) {
+	many := make([]string, maxTypeErrors+2)
+	for i := range many {
+		many[i] = fmt.Sprintf("a.ts:%d:1: x", i+1)
+	}
+	tests := map[string]struct {
+		lines []string
+		want  string
+	}{
+		"none": {want: "type errors now: none\n"},
+		"as many as are printed": {
+			lines: many[:maxTypeErrors],
+			want:  "type errors now: 10\n  " + strings.Join(many[:maxTypeErrors], "\n  ") + "\n",
+		},
+		"some": {lines: []string{"a.ts:1:1: x", "b.ts:2:3: y"}, want: "type errors now: 2\n  a.ts:1:1: x\n  b.ts:2:3: y\n"},
+		"more than are printed": {
+			lines: many,
+			want:  "type errors now: 12\n  " + strings.Join(many[:maxTypeErrors], "\n  ") + "\n  and 2 more; udone check lists them all\n",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, typeErrors(tt.lines))
+		})
+	}
 }
