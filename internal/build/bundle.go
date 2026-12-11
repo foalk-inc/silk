@@ -32,6 +32,9 @@ const pathMark = "udone-path:"
 // joinNamespace is where the module that joins several entries lives.
 const joinNamespace = "udone-join"
 
+// assetNamespace is where an import of an asset becomes the asset's URL.
+const assetNamespace = "udone-asset"
+
 // marked is a string bundle writes for pathMark, which esbuild prints in
 // double quotes because it holds none.
 var marked = regexp.MustCompile(`"` + regexp.QuoteMeta(pathMark) + `([^"]*)"`)
@@ -180,6 +183,9 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 			case with:
 			case strings.HasSuffix(rel, ".module.css"):
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q: CSS modules are not supported", importer, args.Path)
+			case compat.IsAsset(rel):
+				// Bundled in as the asset's URL, which copyApp copies.
+				return api.OnResolveResult{Path: rel, Namespace: assetNamespace}, nil
 			case path.Ext(rel) == ".css":
 				// The module that copyApp writes beside the style sheet.
 				return api.OnResolveResult{Path: pathMark + rel + ".js", External: true}, nil
@@ -189,6 +195,11 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
 			}
 			return api.OnResolveResult{Path: pathMark + builtName(rel), External: true}, nil
+		})
+		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: assetNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			// Its URL is the file's own, as in dev.
+			code, err := ownURL(compat.AssetURL("./"+path.Base(args.Path)), args.Path)
+			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, err
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			source, err := os.ReadFile(args.Path)
