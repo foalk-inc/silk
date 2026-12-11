@@ -388,6 +388,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
+		// The types of React and the like are packages of their own, which
+		// only the editor's types fetch otherwise.
+		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
 		lines, err := check.Check(ctx, check.Config{
 			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
 			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,

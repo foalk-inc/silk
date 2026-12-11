@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `tidy` prints what it added to and removed from `package.json` only once it has written it. When it failed, it used to print them too, though `package.json` was left as it was.
+- `udone check` fetches the packages of types, such as `@types/react`, itself. Before, it reported React's types as missing until `dev` or `tidy` had fetched them.
 - `dev` reloads the page when index.html changes, so a class added there gets its Tailwind style, and an edit to the page shows without reloading it yourself.
 
 ## [v0.4.0] - 2026-12-11
