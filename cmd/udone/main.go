@@ -306,6 +306,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if cfg.update {
 		locked = nil
 	}
+	var added, removed []string // what tidy changed in package.json
 	if cfg.command == "tidy" {
 		m, err := npm.ParseManifest(content)
 		if err != nil {
@@ -320,12 +321,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		content, locked = result.Manifest, result.Lock
-		for _, added := range result.Added {
-			fmt.Printf("added %s\n", added)
-		}
-		for _, removed := range result.Removed {
-			fmt.Printf("removed %s\n", removed)
-		}
+		added, removed = result.Added, result.Removed
 	}
 	declared, err := npm.ParseManifest(content)
 	if err != nil {
@@ -438,6 +434,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if cfg.command == "tidy" {
 		if err := replace(manifestPath, content); err != nil {
 			return err
+		}
+		// Only now: a failure before leaves package.json as it was.
+		for _, name := range added {
+			fmt.Printf("added %s\n", name)
+		}
+		for _, name := range removed {
+			fmt.Printf("removed %s\n", name)
 		}
 	}
 	if err := replace(lockPath, newLock); err != nil {
