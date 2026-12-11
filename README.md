@@ -32,14 +32,6 @@ Docs: [docs.udone.dev](https://docs.udone.dev)
 - Serve what the browser understands as it is, wherever possible
 - Versions change only when you update them explicitly
 
-Specifications are recorded as ADRs in GitHub Discussions.
-
-- [ADR 0001: Solid 2.0 and the official compiler (WASM)](https://github.com/foalk-inc/udone/discussions/1)
-- [ADR 0002: `package.json` and `js.lock`](https://github.com/foalk-inc/udone/discussions/2)
-- [ADR 0003: Unbundled delivery and import maps](https://github.com/foalk-inc/udone/discussions/3)
-- [ADR 0004: HMR](https://github.com/foalk-inc/udone/discussions/4)
-- [ADR 0005: Scope and acceptance criteria of the first release](https://github.com/foalk-inc/udone/discussions/5)
-
 ## Running it
 
 | Path | Contents |
