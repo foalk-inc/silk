@@ -13,7 +13,8 @@
 // The cache, in the user's cache directory unless -cache or UDONE_CACHE says
 // otherwise, only makes things faster: dev serves the locked packages it holds
 // locally, and the browser loads the rest from -cdn. build writes the
-// packages into its output, minified, from the cache. tidy and update also
+// packages into its output, minified, from the cache, where it keeps them
+// minified for the next build. tidy and update also
 // record js.importmap.json, so that dev needs no package files. When the app
 // imports something the record does not cover, dev remakes the record.
 //
@@ -63,6 +64,7 @@ import (
 	"github.com/foalk-inc/udone/internal/scaffold"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/tidy"
+	"github.com/foalk-inc/udone/internal/tsconfig"
 	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
 )
@@ -385,7 +387,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
-		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, lockID, declared.Udone.Plugins)
+		warnings, err := build.Build(ctx, production, styles, appDir, outDir, pkgDir, filepath.Join(cacheDir, "minified"), lockID, declared.Udone.Plugins)
 		if err != nil {
 			return err
 		}
@@ -406,7 +408,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return err
 		}
 		var types func(context.Context) error
-		if declared.Udone.Tsconfig {
+		if _, extended := tsconfig.ExtendsGenerated(appDir); extended {
 			types = func(ctx context.Context) error {
 				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 					return err
@@ -454,21 +456,25 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	report(recordPath, changed)
 	warn(made.Slow)
 	// The app runs without its editor's types, so a failure is no reason to fail.
-	if declared.Udone.Tsconfig {
+	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
+	case extended:
 		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
 		}
+	case has:
+		fmt.Fprintf(os.Stderr, "note: for your editor to find the packages' types, add \"extends\": %q to tsconfig.json\n", "./"+tsconfig.Generated)
 	}
 	return nil
 }
 
-// writeEditor writes the app's tsconfig.json, so that its editor finds the
-// types of the packages in pkgDir. c compiles the app.
+// writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
+// extends, so that its editor finds the types of the packages in pkgDir. c
+// compiles the app.
 func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
 	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
-	name := filepath.Join(appDir, "tsconfig.json")
+	name := filepath.Join(appDir, filepath.FromSlash(tsconfig.Generated))
 	_, err := os.Stat(name)
 	created := errors.Is(err, fs.ErrNotExist)
 	changed, err := editor.Write(appDir, editor.Config{
@@ -476,15 +482,17 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
 		JSXImportSource: jsxImportSource(c),
 		Plugins:         declared.Udone.Plugins,
-		CompilerOptions: declared.Udone.CompilerOptions,
 	})
 	if err != nil {
 		return err
 	}
-	report(name, changed)
-	if created && !gitIgnored(appDir, "tsconfig.json") {
-		// An app made before udone wrote it has no such line.
-		fmt.Fprintf(os.Stderr, "warning: tsconfig.json holds paths of this machine: add /tsconfig.json to .gitignore\n")
+	if changed {
+		fmt.Printf("wrote %s\n", tsconfig.Generated)
+	} else {
+		fmt.Printf("%s unchanged\n", tsconfig.Generated)
+	}
+	if created && !gitIgnored(appDir, ".udone") {
+		fmt.Fprintf(os.Stderr, "warning: .udone holds paths of this machine: add /.udone/ to .gitignore\n")
 	}
 	return nil
 }
@@ -497,7 +505,7 @@ func gitIgnored(appDir, name string) bool {
 		return false
 	}
 	for line := range strings.Lines(string(content)) {
-		if line = strings.TrimSpace(line); line == name || line == "/"+name {
+		if line = strings.TrimSuffix(strings.TrimSpace(line), "/"); line == name || line == "/"+name {
 			return true
 		}
 	}

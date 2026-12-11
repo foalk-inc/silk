@@ -25,7 +25,7 @@ func bundlerApp(t *testing.T) (app, pkgDir string) {
 		require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
 	}
 	write(app, "index.html", `<script type="module" src="/src/main.ts"></script>`)
-	write(app, "package.json", `{"udone": {"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}}`)
+	write(app, "tsconfig.json", `{"compilerOptions": {"paths": {"@/*": ["./src/*"]}}}`)
 	write(app, "src/main.ts", `import { a } from "@/lib/a"; import "./style.css"; console.log(a);`)
 	write(app, "src/lib/a.ts", `export { greet as a } from "greet";`)
 	write(app, "src/style.css", `@import "tailwindcss"; p { background: url("./missing.png") }`)

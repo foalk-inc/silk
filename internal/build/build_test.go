@@ -379,7 +379,7 @@ exports.hello = helper.greeting;`,
 	})
 	out := filepath.Join(app, "dist")
 
-	_, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, tree, made.Lock, made.Plugins)
+	_, err = Build(ctx, wasmtest.Helper(t).Production(), nil, app, out, tree, "", made.Lock, made.Plugins)
 
 	require.NoError(t, err)
 	loaders, err := filepath.Glob(filepath.Join(out, "@udone", "cjs.*.js"))
@@ -419,7 +419,7 @@ func TestBuild_Packages(t *testing.T) {
 	tree := packageTree(t, app, nil)
 	apptest.Write(t, filepath.Join(tree, "greet", "index.js"), `export const file = "changed";`)
 
-	_, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), tree, importmap.LockID([]byte(testLock)), nil)
+	_, err := Build(ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), tree, "", importmap.LockID([]byte(testLock)), nil)
 
 	assert.ErrorContains(t, err, "greet@1.0.0/index.js in the cache does not match js.importmap.json",
 		"a package file must be the one the record names before it is minified")
@@ -535,7 +535,7 @@ func TestClearOut_OtherVolume(t *testing.T) {
 // record.
 func build(tb testing.TB, ctx context.Context, c compiler, styles styleCompiler, appDir, outDir, lockID string, plugins []string) error {
 	tb.Helper()
-	_, err := Build(ctx, c, styles, appDir, outDir, packageTree(tb, appDir, nil), lockID, plugins)
+	_, err := Build(ctx, c, styles, appDir, outDir, packageTree(tb, appDir, nil), "", lockID, plugins)
 	return err
 }
 

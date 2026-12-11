@@ -14,11 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// readOptions reads the compilerOptions of the app's tsconfig.json, past its
-// comment line.
+// readOptions reads the compilerOptions of the .udone/tsconfig.json that
+// Write wrote, past its comment line.
 func readOptions(tb testing.TB, app string) map[string]any {
 	tb.Helper()
-	content, err := os.ReadFile(filepath.Join(app, "tsconfig.json"))
+	content, err := os.ReadFile(filepath.Join(app, ".udone", "tsconfig.json"))
 	require.NoError(tb, err)
 	require.True(tb, strings.HasPrefix(string(content), "// Written by udone"))
 	_, body, _ := strings.Cut(string(content), "\n")
@@ -27,148 +27,83 @@ func readOptions(tb testing.TB, app string) map[string]any {
 		Include         []string       `json:"include"`
 	}
 	require.NoError(tb, json.Unmarshal([]byte(body), &config))
-	assert.Equal(tb, []string{"src"}, config.Include)
+	assert.Equal(tb, []string{"../src"}, config.Include)
 	return config.CompilerOptions
 }
 
-// paths is what the app's tsconfig.json maps, each target relative to tree.
-func paths(tb testing.TB, app, tree string) map[string]string {
-	tb.Helper()
-	mapped, ok := readOptions(tb, app)["paths"].(map[string]any)
-	require.True(tb, ok)
-	got := map[string]string{}
-	for specifier, targets := range mapped {
-		list, ok := targets.([]any)
-		require.True(tb, ok)
-		require.Len(tb, list, 1)
-		target, ok := list[0].(string)
-		require.True(tb, ok)
-		got[specifier] = strings.TrimPrefix(target, filepath.ToSlash(tree)+"/")
-	}
-	return got
+// TypeScript finds the packages through typeRoots, not paths, which the app's
+// tsconfig.json, extending the file, would replace with its aliases: each
+// import as declared in .udone/types, then the cache's packages.
+func TestWrite(t *testing.T) {
+	tree := apptest.App(t, map[string]string{
+		"kit/package.json":      `{"exports": {"./button": {"types": "./types/button.d.ts"}}}`,
+		"kit/types/button.d.ts": "export declare const Button: string;",
+	})
+	app := apptest.App(t, map[string]string{"src/main.ts": `import { Button } from "kit/button";`})
+
+	_, err := editor.Write(app, editor.Config{PkgDir: tree})
+
+	require.NoError(t, err)
+	options := readOptions(t, app)
+	assert.Equal(t, []any{"./types", filepath.ToSlash(tree), filepath.ToSlash(filepath.Join(tree, "@types"))}, options["typeRoots"])
+	assert.NotContains(t, options, "paths")
+	content, err := os.ReadFile(filepath.Join(app, ".udone", "types", "kit", "button.d.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, `export * from "`+filepath.ToSlash(tree)+`/kit/types/button";`+"\n", string(content), "a subpath of exports, which typeRoots alone would not find")
 }
 
-func TestWrite_Paths(t *testing.T) {
+// A module is declared as its declaration file exports.
+func TestWrite_Declared(t *testing.T) {
 	tests := map[string]struct {
-		files    map[string]string // the packages
-		imported string
-		want     string // the file the import maps to; empty for none
+		file        string
+		declaration string
+		want        string
 	}{
-		"types field": {
-			files:    map[string]string{"kit/package.json": `{"types":"./types/kit.d.ts"}`, "kit/types/kit.d.ts": ""},
-			imported: "kit",
-			want:     "kit/types/kit.d.ts",
-		},
-		"beside main": {
-			files:    map[string]string{"kit/package.json": `{"main":"lib.js"}`, "kit/lib.js": "", "kit/lib.d.ts": ""},
-			imported: "kit",
-			want:     "kit/lib.d.ts",
-		},
-		"index": {
-			files:    map[string]string{"kit/package.json": `{}`, "kit/index.d.ts": ""},
-			imported: "kit",
-			want:     "kit/index.d.ts",
-		},
-		"subpath without exports": {
-			files:    map[string]string{"kit/package.json": `{}`, "kit/button/index.d.ts": ""},
-			imported: "kit/button",
-			want:     "kit/button/index.d.ts",
-		},
-		"exports with a types condition": {
-			files: map[string]string{
-				"kit/package.json": `{"exports":{"./cors":{"types":"./types/cors.d.ts","import":"./cors.js"}}}`,
-				"kit/cors.js":      "", "kit/types/cors.d.ts": "",
-			},
-			imported: "kit/cors",
-			want:     "kit/types/cors.d.ts",
-		},
-		"nested conditions": {
-			files: map[string]string{
-				"kit/package.json": `{"exports":{"import":{"types":"./esm.d.mts","default":"./esm.mjs"},"require":"./cjs.js"}}`,
-				"kit/esm.d.mts":    "", "kit/cjs.d.ts": "",
-			},
-			imported: "kit",
-			want:     "kit/esm.d.mts",
-		},
-		"pattern": {
-			files: map[string]string{
-				"kit/package.json":      `{"exports":{"./*":"./dist/*.js","./icons/*":"./icons/*.js"}}`,
-				"kit/icons/check.js":    "",
-				"kit/icons/check.d.ts":  "",
-				"kit/dist/icons/x.d.ts": "",
-			},
-			imported: "kit/icons/check",
-			want:     "kit/icons/check.d.ts",
-		},
-		"not exported": {
-			files:    map[string]string{"kit/package.json": `{"exports":{".":"./index.js"}}`, "kit/secret.d.ts": ""},
-			imported: "kit/secret",
-		},
-		"the @types package": {
-			files: map[string]string{
-				"kit/package.json": `{"main":"index.js"}`, "kit/index.js": "",
-				"@types/kit/package.json": `{"types":"index.d.ts"}`, "@types/kit/index.d.ts": "",
-			},
-			imported: "kit",
-			want:     "@types/kit/index.d.ts",
-		},
-		"the @types package of a scoped name": {
-			files:    map[string]string{"@scope/kit/package.json": `{}`, "@types/scope__kit/index.d.ts": ""},
-			imported: "@scope/kit",
-			want:     "@types/scope__kit/index.d.ts",
-		},
+		"export =":       {file: "kit/index.d.ts", declaration: "declare namespace K {}\nexport = K;", want: "import target = require(\"TREE/kit/index\");\nexport = target;\n"},
+		"ES module":      {file: "kit/index.d.ts", declaration: "export declare const defaultValue: 1;", want: "export * from \"TREE/kit/index\";\n"},
+		"with a default": {file: "kit/index.d.ts", declaration: "declare const c: {}; export default c;", want: "export * from \"TREE/kit/index\";\nexport { default } from \"TREE/kit/index\";\n"},
+		".d.mts":         {file: "kit/index.d.mts", declaration: "export {};", want: "export * from \"TREE/kit/index.mjs\";\n"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			tree := apptest.App(t, tt.files)
-			app := apptest.App(t, map[string]string{"src/main.ts": `import { x } from "` + tt.imported + `";`})
+			tree := apptest.App(t, map[string]string{tt.file: tt.declaration})
+			app := apptest.App(t, map[string]string{"src/main.ts": `import "kit";`})
 
 			_, err := editor.Write(app, editor.Config{PkgDir: tree})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, paths(t, app, tree)[tt.imported])
+			content, err := os.ReadFile(filepath.Join(app, ".udone", "types", "kit.d.ts"))
+			require.NoError(t, err)
+			assert.Equal(t, strings.ReplaceAll(tt.want, "TREE", filepath.ToSlash(tree)), string(content))
 		})
 	}
 }
 
-// What a declaration file imports is mapped too, however deep.
-func TestWrite_Paths_Follows(t *testing.T) {
-	tree := apptest.App(t, map[string]string{
-		"kit/index.d.ts":        `/// <reference types="globals" />` + "\n" + `export * from "./more.js";`,
-		"kit/more.d.ts":         `import type { Style } from "style"; export declare const s: Style;`,
-		"style/index.d.ts":      `export type Style = import("color").Color;`,
-		"color/index.d.ts":      `export type Color = string;`,
-		"globals/index.d.ts":    ``,
-		"declared/index.d.ts":   ``,
-		"unrelated/index.d.ts":  ``,
-		"jsx/jsx-runtime.d.ts":  ``,
-		"jsx/index.d.ts":        ``,
-		"@types/kit/index.d.ts": ``,
-	})
-	app := apptest.App(t, map[string]string{"src/main.ts": `import "kit";`})
-
-	_, err := editor.Write(app, editor.Config{PkgDir: tree, Dependencies: []string{"declared", "@types/kit"}, JSXImportSource: "jsx"})
-
-	require.NoError(t, err)
-	assert.Equal(t, map[string]string{
-		"kit":             "kit/index.d.ts",
-		"style":           "style/index.d.ts",
-		"color":           "color/index.d.ts",
-		"globals":         "globals/index.d.ts",
-		"declared":        "declared/index.d.ts",
-		"jsx":             "jsx/index.d.ts",
-		"jsx/jsx-runtime": "jsx/jsx-runtime.d.ts",
-	}, paths(t, app, tree))
-}
-
+// What preact/compat stands in for is declared under the name the app
+// imports.
 func TestWrite_PreactCompat(t *testing.T) {
-	tree := apptest.App(t, map[string]string{"preact/compat.d.ts": ""})
+	tree := apptest.App(t, map[string]string{"preact/compat.d.ts": "export {};"})
 	app := apptest.App(t, map[string]string{"src/main.ts": `import "react";`})
 
 	_, err := editor.Write(app, editor.Config{PkgDir: tree, Plugins: []string{importmap.PreactCompatPlugin}})
 
 	require.NoError(t, err)
-	assert.Equal(t, "preact/compat.d.ts", paths(t, app, tree)["react"])
+	content, err := os.ReadFile(filepath.Join(app, ".udone", "types", "react.d.ts"))
+	require.NoError(t, err)
+	assert.Equal(t, `export * from "`+filepath.ToSlash(tree)+`/preact/compat";`+"\n", string(content))
+}
+
+// A declaration no longer needed goes.
+func TestWrite_PreactCompat_Removed(t *testing.T) {
+	tree := apptest.App(t, map[string]string{"preact/compat.d.ts": ""})
+	app := apptest.App(t, map[string]string{"src/main.ts": `import "react";`})
+	_, err := editor.Write(app, editor.Config{PkgDir: tree, Plugins: []string{importmap.PreactCompatPlugin}})
+	require.NoError(t, err)
+
+	_, err = editor.Write(app, editor.Config{PkgDir: tree})
+
+	require.NoError(t, err)
+	assert.NoFileExists(t, filepath.Join(app, ".udone", "types", "react.d.ts"))
 }
 
 func TestWrite_Again(t *testing.T) {
@@ -182,45 +117,6 @@ func TestWrite_Again(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, changed)
-}
-
-func TestWrite_NotUdones(t *testing.T) {
-	mine := `{"compilerOptions": {"strict": false}}`
-	app := apptest.App(t, map[string]string{"tsconfig.json": mine})
-
-	_, err := editor.Write(app, editor.Config{PkgDir: t.TempDir()})
-
-	require.ErrorContains(t, err, "was not written by udone")
-	content, readErr := os.ReadFile(filepath.Join(app, "tsconfig.json"))
-	require.NoError(t, readErr)
-	assert.Equal(t, mine, string(content))
-}
-
-func TestWrite_CompilerOptions(t *testing.T) {
-	tree := apptest.App(t, map[string]string{"kit/index.d.ts": ""})
-	app := t.TempDir()
-
-	_, err := editor.Write(app, editor.Config{PkgDir: tree, Dependencies: []string{"kit"}, CompilerOptions: map[string]json.RawMessage{
-		"strict":         json.RawMessage(`false`),
-		"noUnusedLocals": json.RawMessage(`true`),
-		"paths":          json.RawMessage(`{"@/*": ["./src/*"]}`),
-	}})
-
-	require.NoError(t, err)
-	options := readOptions(t, app)
-	assert.Equal(t, false, options["strict"], "the app's options win")
-	assert.Equal(t, true, options["noUnusedLocals"])
-	got := paths(t, app, tree)
-	assert.Equal(t, "./src/*", got["@/*"], "the app's paths are added")
-	assert.Equal(t, "kit/index.d.ts", got["kit"], "and udone's kept")
-}
-
-func TestWrite_CompilerOptions_BadPaths(t *testing.T) {
-	_, err := editor.Write(t.TempDir(), editor.Config{PkgDir: t.TempDir(), CompilerOptions: map[string]json.RawMessage{
-		"paths": json.RawMessage(`["not", "a", "map"]`),
-	}})
-
-	assert.ErrorContains(t, err, "udone.compilerOptions.paths")
 }
 
 func TestWrite_JSX(t *testing.T) {

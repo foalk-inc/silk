@@ -9,18 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The aliases are those of package.json, wherever a tsconfig.json says
-// otherwise: udone reads no tsconfig.json.
+// The aliases are those of the app's tsconfig.json, as TypeScript reads them.
 func TestTsconfig_Aliases(t *testing.T) {
-	manifest := `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`
 	tests := map[string]map[string]string{
-		"package.json": {"package.json": manifest},
-		"beside a tsconfig.json": {
-			"package.json":  manifest,
-			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./elsewhere/*"],"greet":["./src/util.ts"]}}}`,
+		"tsconfig.json": {
+			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
+		},
+		"with comments and trailing commas, beside the one udone writes": {
+			"tsconfig.json": "{\n  // the editor's options\n  \"extends\": \"./.udone/tsconfig.json\",\n  \"compilerOptions\": { /* aliases */ \"paths\": { \"@/*\": [\"./src/*\",], }, },\n}",
 		},
 		"relative to a baseUrl": {
-			"package.json": `{"udone":{"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]}}}}`,
+			"tsconfig.json": `{"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]}}}`,
+		},
+		"in a file it extends": {
+			"tsconfig.json":    `{"extends":"./config/base.json"}`,
+			"config/base.json": `{"compilerOptions":{"paths":{"@/*":["../src/*"]}}}`,
 		},
 	}
 	for name, files := range tests {
@@ -28,20 +31,19 @@ func TestTsconfig_Aliases(t *testing.T) {
 			files["src/util.ts"] = `export const x = 1;`
 			app := apptest.App(t, files)
 
-			got, err := compat.Imports{}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; import "greet"; console.log(x);`, false)
+			got, err := compat.Imports{}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; console.log(x);`, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, `"./util.ts"`)
-			assert.Contains(t, got, `"greet"`, "a tsconfig.json's own aliases are not followed")
 		})
 	}
 }
 
-// An alias only a tsconfig.json declares is not one.
-func TestTsconfig_Ignored(t *testing.T) {
+// Without a tsconfig.json, an app has no aliases.
+func TestTsconfig_None(t *testing.T) {
 	app := apptest.App(t, map[string]string{
-		"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
-		"src/util.ts":   `export const x = 1;`,
+		"package.json": `{"udone":{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}}`,
+		"src/util.ts":  `export const x = 1;`,
 	})
 
 	got, err := compat.Imports{}.Rewrite(app, "src/main.ts", `import { x } from "@/util"; console.log(x);`, false)
