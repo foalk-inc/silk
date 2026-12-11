@@ -208,7 +208,7 @@ func (m minifier) path(options api.TransformOptions, source []byte) string {
 		return ""
 	}
 	key := sha256.New()
-	fmt.Fprintf(key, "%s\x00%#v\x00", m.esbuild, options) // %#v prints a map sorted
+	key.Write(fmt.Appendf(nil, "%s\x00%#v\x00", m.esbuild, options)) // %#v prints a map sorted
 	key.Write(source)
 	return filepath.Join(m.dir, hex.EncodeToString(key.Sum(nil))+".js")
 }
