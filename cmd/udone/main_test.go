@@ -109,6 +109,10 @@ func TestParse(t *testing.T) {
 			args: []string{"new", "-template", "solid", "my-app"},
 			want: config{command: "new", app: "my-app", cache: "/cache", template: "solid", minAge: 24 * time.Hour},
 		},
+		"check": {
+			args: []string{"check", "my-app"},
+			want: config{command: "check", app: "my-app", cache: "/cache", minAge: 24 * time.Hour},
+		},
 		"new without a directory":  {args: []string{"new"}, wantErr: "usage: udone new"},
 		"flag after the directory": {args: []string{"build", "my-app", "-out", "x"}, wantErr: "flags before it"},
 		"flag of another command":  {args: []string{"build", "-addr", ":1"}, wantErr: "-addr"},

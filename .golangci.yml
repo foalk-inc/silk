@@ -1,0 +1,11 @@
+version: "2"
+
+# internal/tsgo is a generated copy of TypeScript's compiler; see its README.
+linters:
+  exclusions:
+    paths:
+      - internal/tsgo
+formatters:
+  exclusions:
+    paths:
+      - internal/tsgo

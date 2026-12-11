@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/build"
+	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
@@ -86,6 +87,7 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
+  udone check [flags] [DIR]  report the app's type errors
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -95,7 +97,7 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy"}
+var commands = []string{"new", "dev", "build", "check", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
@@ -138,12 +140,19 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
+	if errors.Is(err, errTypeErrors) {
+		return 1 // check has printed them
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
 		return 1
 	}
 	return 0
 }
+
+// errTypeErrors is what check returns once it has printed the app's type
+// errors: the exit status says it, as go vet's does.
+var errTypeErrors = errors.New("type errors")
 
 // upgradeSelf replaces this binary with the release of wanted, or the latest
 // when it is empty.
@@ -374,6 +383,25 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 
 	switch cfg.command {
+	case "check":
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return err
+		}
+		lines, err := check.Check(ctx, check.Config{
+			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
+		})
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			fmt.Println(line)
+		}
+		if len(lines) > 0 {
+			return errTypeErrors
+		}
+		return nil
 	case "build":
 		out := cfg.out
 		if out == "" {
