@@ -169,7 +169,7 @@ var moduleExts = append([]string{".js", ".mjs"}, compiledExts...)
 // returned as it is.
 func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error) {
 	dir := filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file)))
-	tsconfig, aliases := tsconfig(appDir)
+	tsconfig, aliases := tsconfigRaw(appDir)
 	// Without aliases and a package.json that names itself, a bare specifier
 	// such as "react" means a package, so esbuild need not look. To find that
 	// nothing of the app is there, it lists every directory from the module's

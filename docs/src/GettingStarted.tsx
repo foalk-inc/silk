@@ -13,11 +13,16 @@ const app = `my-app/
 ├── package.json        dependencies
 ├── js.lock             locked versions
 ├── js.importmap.json   where each import points, and a hash per file
+├── tsconfig.json       your TypeScript options, for the editor
 └── src/
     ├── main.tsx        entry point
     ├── Counter.tsx
     ├── Label.tsx
     └── style.css`;
+
+const extendsUdone = `{
+  "extends": "./.udone/tsconfig.json"
+}`;
 
 export default function GettingStarted() {
   return (
@@ -95,31 +100,32 @@ export default function GettingStarted() {
         Your app's imports may be written as TypeScript resolves them with{" "}
         <code>moduleResolution: "bundler"</code>: without the extension (<code>./App</code>), naming
         a folder for its index file (<code>./components</code>), or through an alias such as{" "}
-        <code>@/lib/utils</code>. Declare aliases in <code>package.json</code>, under{" "}
-        <code>"udone": {"{"} "compilerOptions": {"{"} "paths": ... {"}"} {"}"}</code>
-        ; udone reads no <code>tsconfig.json</code>. A browser loads exactly the file an import
+        <code>@/lib/utils</code>. Declare aliases where TypeScript reads them, in{" "}
+        <code>compilerOptions.paths</code> of your <code>tsconfig.json</code>, as Vite apps and
+        shadcn/ui do; udone reads nothing else of it. A browser loads exactly the file an import
         names, so <code>dev</code> and <code>build</code> rewrite each one to the file it means.
         Packages are served as published.
       </p>
 
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">
-        With <code>"udone": {"{"} "tsconfig": true {"}"}</code> in <code>package.json</code>, as
-        the templates have, udone writes the app's <code>tsconfig.json</code>, which maps each
-        import to its types in udone's cache. An editor that ships TypeScript, such as VS Code, then
-        finds them, with no <code>node_modules</code>. <code>tidy</code> writes it, and{" "}
-        <code>dev</code> keeps it up to date in the background as you add imports.
+        Your <code>tsconfig.json</code> is yours: commit it, with your aliases and options. Have it
+        extend the file udone writes, as the templates do:
+      </p>
+      <div data-since="0.4.0">
+        <CodeBlock code={extendsUdone} label="tsconfig.json" />
+      </div>
+      <p data-since="0.4.0">
+        <code>.udone/tsconfig.json</code> points TypeScript at the packages' types in udone's
+        cache, so an editor that ships TypeScript, such as VS Code, finds them with no{" "}
+        <code>node_modules</code>. <code>tidy</code> writes it, and <code>dev</code> keeps it up to
+        date in the background as you add imports. It holds paths of your machine, so keep{" "}
+        <code>.udone/</code> out of git. Your options, aliases among them, override its own.
       </p>
       <p data-since="0.4.0">
-        It holds paths of your machine, so keep it out of git. Don't edit it; put
-        TypeScript options in <code>package.json</code>, under{" "}
-        <code>udone.compilerOptions</code>.
-      </p>
-      <p data-since="0.4.0">
-        This works with TypeScript's own language servers: the one VS Code ships, TypeScript 7, and
-        the one Zed runs. Deno's does not read <code>tsconfig.json</code>'s <code>paths</code>
-        : if the Deno extension is on in VS Code, turn it off for the app with{" "}
-        <code>"deno.enable": false</code> in <code>.vscode/settings.json</code>.
+        This works with TypeScript's own language server, the one VS Code ships. If the Deno
+        extension is on in VS Code, turn it off for the app with <code>"deno.enable": false</code>{" "}
+        in <code>.vscode/settings.json</code>.
       </p>
     </>
   );
