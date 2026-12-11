@@ -106,7 +106,7 @@ export default function GettingStarted() {
         names, so <code>dev</code> and <code>build</code> rewrite each one to the file it means.
         Packages are served as published.
       </p>
-      <p data-since="0.4.0">
+      <p data-since="0.5.0">
         A module may also <code>import "./index.css"</code>, as bundlers allow: the import adds the
         style sheet to the page, once however many modules import it. <code>build</code> links
         such sheets from <code>index.html</code>, so the page is styled when it first shows. CSS modules and the style

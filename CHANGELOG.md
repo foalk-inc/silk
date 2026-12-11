@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Your `tsconfig.json` is yours again: commit it. udone takes your aliases from its `compilerOptions.paths`, as TypeScript, Vite apps and shadcn/ui write them, and writes what the editor needs into `.udone/tsconfig.json`, which yours extends with `"extends": "./.udone/tsconfig.json"`. It points TypeScript at the packages' types through `typeRoots` and a declaration per import, not `paths`, so your aliases no longer replace them. `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone; keep `.udone/` out of git. `tidy` says what to add to a `tsconfig.json` that does not extend it.
+- Your app's modules may `import "./index.css"` with no plugin: the import adds the style sheet to the page, once however many modules import it, and `build` links the sheets from `index.html`, by names that carry their content's hash, so no page shows unstyled first. The `css-import` plugin is gone; take it out of `package.json`.
 
 ### Fixed
 
@@ -23,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Types in your editor, without `node_modules`: with `"udone": {"tsconfig": true}` in `package.json`, udone writes the app's `tsconfig.json`, pointing every import at its types in the cache. `tidy` writes it, and `dev` keeps it up to date in the background. The templates turn it on. Put TypeScript options in `package.json`, under `udone.compilerOptions`. The `react` template declares `@types/react` and `@types/react-dom`.
 - `tailwind` plugin: `dev` and `build` compile Tailwind CSS 4 with Tailwind's standalone executable, without Node.js. A style sheet that imports Tailwind without the plugin is now an error.
 - Your app's imports may be written as TypeScript resolves them, with no plugin: they may leave out the extension, name a folder for its index file, or use an alias declared in `package.json`, such as `@/lib/utils`. udone reads no `tsconfig.json`.
-- Your app's modules may `import "./index.css"`, with no plugin: the import adds the style sheet to the page, once however many modules import it. `build` links the sheets from `index.html`, by names that carry their content's hash.
+- `css-import` plugin: your app's modules may `import "./index.css"`.
 - Your app's modules may import an image, a font, a video and the like for its URL, as `import logo from "./logo.svg"`, with no plugin: udone writes the import as `new URL("./logo.svg", import.meta.url).href`, which a browser takes as is. `tidy` used to stop on such an import.
 - `vite-env` plugin: your app's modules may read `import.meta.env` as Vite defines it, with the `VITE_` variables of `.env`, `.env.local`, `.env.[mode]`, `.env.[mode].local` and the environment, and `MODE`, `DEV`, `PROD`, `SSR` and `BASE_URL`. `build` warns of a name the app reads that has no value.
 - `tidy` names every plugin the app needs and does not have, with what needs each, and the `"udone"` field that turns them on. An unknown plugin's error lists the plugins with what each does.
