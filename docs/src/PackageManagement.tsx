@@ -1,6 +1,6 @@
 import { For } from "solid-js";
 import CodeBlock from "./components/CodeBlock.tsx";
-import StatusNote from "./components/StatusNote.tsx";
+import KnownLimits from "./components/KnownLimits.tsx";
 
 const files = [
   {
@@ -133,8 +133,7 @@ export default function PackageManagement() {
         a hash of its own, which the browser checks.
       </p>
 
-      <StatusNote>
-        <p>Known limits:</p>
+      <KnownLimits>
         <ul>
           <li>
             CommonJS packages need the <code>commonjs</code> plugin (see{" "}
@@ -147,7 +146,7 @@ export default function PackageManagement() {
             <code>dev</code>.
           </li>
         </ul>
-      </StatusNote>
+      </KnownLimits>
     </>
   );
 }

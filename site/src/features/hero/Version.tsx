@@ -5,7 +5,7 @@ const latest = "https://api.github.com/repos/foalk-inc/udone/releases/latest";
 // Version is the badge over the headline, with the version of the latest
 // release. It asks GitHub when the page opens, because udone is released
 // without publishing this site; until it answers, or if it does not, the badge
-// only says Preview.
+// only says Latest release.
 export default function Version() {
   const [version, setVersion] = createSignal("");
   fetch(latest)
@@ -15,7 +15,7 @@ export default function Version() {
 
   return (
     <a class="pill" href="https://github.com/foalk-inc/udone/releases/latest">
-      Preview <Show when={version()}>
+      Latest release <Show when={version()}>
         <span class="pill-version">{version()}</span>
       </Show>
     </a>

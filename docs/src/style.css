@@ -327,7 +327,7 @@ td:first-child {
 }
 
 /* ---------- Status note ---------- */
-.status-note {
+.known-limits {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -338,15 +338,15 @@ td:first-child {
   margin: var(--space-3) 0;
 }
 
-.status-note-label {
+.known-limits-label {
   color: var(--warning);
   font-size: 0.85rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
-.status-note p,
-.status-note ul {
+.known-limits p,
+.known-limits ul {
   margin: 0;
 }
 
