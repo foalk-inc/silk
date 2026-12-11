@@ -56,12 +56,11 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	if err := clearOut(appDir, outDir); err != nil {
 		return nil, err
 	}
-	imports := compat.Of(plugins)
 	env, err := viteenv.New(plugins, appDir, "production")
 	if err != nil {
 		return nil, err
 	}
-	scripts, err := bundle(ctx, c, imports, env, appDir, outDir, entries)
+	scripts, err := bundle(ctx, c, env, appDir, outDir, entries)
 	if err != nil {
 		return nil, err
 	}
@@ -78,7 +77,7 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 		return nil, err
 	}
 	head += preloads("./"+dir, scripts, packages, own)
-	if err := copyApp(ctx, styles, imports, env, appDir, outDir, head, scripts); err != nil {
+	if err := copyApp(ctx, styles, env, appDir, outDir, head, scripts); err != nil {
 		return nil, err
 	}
 	return env.Unset(), nil
@@ -170,7 +169,7 @@ func writeModules(outDir, dir string, made *importmap.Map) (ownModules, error) {
 // content's hash, as src/style.1a2b3c4d.css, which index.html links to, so
 // that a host can keep it for good; its own name still serves what imports
 // it by that.
-func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
+func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir, outDir, head string, scripts *bundled) error {
 	written := map[string]string{} // output file -> the app file it came from
 	for entry := range scripts.entries {
 		// bundle names the entry's file by its content, but the entry's
@@ -229,7 +228,7 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 			// files, and import.meta.env written in if a plugin gives it.
 			code, err := env.Module(filepath.ToSlash(rel), string(content))
 			if err == nil {
-				code, err = imports.Rewrite(appDir, filepath.ToSlash(rel), code, false)
+				code, err = compat.Rewrite(appDir, filepath.ToSlash(rel), code, false)
 			}
 			if err == nil {
 				content, err = relativeImports(code)
@@ -247,7 +246,7 @@ func copyApp(ctx context.Context, styles styleCompiler, imports compat.Imports, 
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
-		if imports.CSS && filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
+		if filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") {
 			// What an import of the style sheet loads.
 			if _, err := os.Stat(name + ".js"); err == nil {
 				return fmt.Errorf("%s.js is what an import of %[1]s builds to; rename it", filepath.ToSlash(rel))

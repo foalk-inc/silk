@@ -34,8 +34,6 @@ func testApp(t *testing.T) string {
 	return app
 }
 
-var all = Imports{CSS: true}
-
 func TestImports_Rewrite(t *testing.T) {
 	app := testApp(t)
 	tests := map[string]struct {
@@ -64,7 +62,7 @@ func TestImports_Rewrite(t *testing.T) {
 				tt.file = "src/main.tsx"
 			}
 
-			got, err := all.Rewrite(app, tt.file, tt.code, false)
+			got, err := Rewrite(app, tt.file, tt.code, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, tt.want)
@@ -84,7 +82,7 @@ func TestImports_Rewrite_Refused(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, err := all.Rewrite(app, "src/main.tsx", tt.code, false)
+			_, err := Rewrite(app, "src/main.tsx", tt.code, false)
 
 			assert.ErrorContains(t, err, tt.want)
 		})
@@ -99,7 +97,7 @@ import.meta.hot?.accept();
 export default function App() { return a; }
 `
 
-	got, err := all.Rewrite(testApp(t), "src/main.tsx", code, false)
+	got, err := Rewrite(testApp(t), "src/main.tsx", code, false)
 
 	require.NoError(t, err)
 	for _, want := range []string{`from "./lib/utils.ts"`, "unused = 1", "import.meta.hot?.accept()", "function App()", "as default"} {
@@ -108,15 +106,13 @@ export default function App() { return a; }
 }
 
 // A module whose imports all name their files is left as it is, but an
-// import that would leave the page blank is still an error, naming the plugin
-// that allows it if there is one.
+// import that would leave the page blank is still an error.
 func TestImports_Rewrite_AsIs(t *testing.T) {
 	app := testApp(t)
 	tests := map[string]struct {
 		code    string
 		wantErr string
 	}{
-		"a style sheet":             {code: `import "./index.css";`, wantErr: CSSPlugin},
 		"JSON":                      {code: `import d from "./data.json"; d;`, wantErr: "not a module"},
 		"a file as written":         {code: `import   "./App.tsx";`},
 		"a style sheet in a string": {code: `const example = 'import "./index.css";';`},
@@ -124,7 +120,7 @@ func TestImports_Rewrite_AsIs(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := Imports{}.Rewrite(app, "src/main.tsx", tt.code, true)
+			got, err := Rewrite(app, "src/main.tsx", tt.code, true)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -163,7 +159,7 @@ func TestImports_Rewrite_SelfReference(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := Imports{}.Rewrite(app, tt.file, tt.code, false)
+			got, err := Rewrite(app, tt.file, tt.code, false)
 
 			require.NoError(t, err)
 			assert.Contains(t, got, tt.want)
@@ -172,7 +168,7 @@ func TestImports_Rewrite_SelfReference(t *testing.T) {
 }
 
 func TestImports_Rewrite_OutsideSrc(t *testing.T) {
-	_, err := all.Rewrite(testApp(t), "src/main.tsx", `import "../tsconfig.json";`, false)
+	_, err := Rewrite(testApp(t), "src/main.tsx", `import "../tsconfig.json";`, false)
 
 	assert.ErrorContains(t, err, "outside src")
 }
@@ -186,7 +182,7 @@ func TestImports_Rewrite_Link(t *testing.T) {
 		t.Skip("cannot make a link here:", err)
 	}
 
-	_, err := all.Rewrite(app, "src/main.tsx", `import "./link.ts";`, false)
+	_, err := Rewrite(app, "src/main.tsx", `import "./link.ts";`, false)
 
 	assert.ErrorContains(t, err, "outside src")
 }
@@ -196,7 +192,7 @@ func TestImports_Rewrite_Link(t *testing.T) {
 func TestImports_Rewrite_Production(t *testing.T) {
 	code := `import{a}from"./lib/utils";export const dev=process.env.NODE_ENV!=="production",b=a;`
 
-	got, err := all.Rewrite(testApp(t), "src/main.tsx", code, true)
+	got, err := Rewrite(testApp(t), "src/main.tsx", code, true)
 
 	require.NoError(t, err)
 	assert.Contains(t, got, "process.env.NODE_ENV")
@@ -219,7 +215,7 @@ func TestImports_Rewrite_Asset(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := Imports{}.Rewrite(app, "src/main.tsx", tt.code, false)
+			got, err := Rewrite(app, "src/main.tsx", tt.code, false)
 
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)

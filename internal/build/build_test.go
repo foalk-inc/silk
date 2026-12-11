@@ -105,7 +105,7 @@ func TestBuild(t *testing.T) {
 	require.Len(t, dirs, 1, "the packages are in one directory")
 	packages := "@udone/npm/" + filepath.Base(dirs[0]) + "/"
 	greet, solid := packages+"greet@1.0.0/index.js", packages+"@solidjs/web@2.0.5/dist/web.js"
-	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", script, "src/style.css", hashedStyle, "vendor/vendor.css", greet, solid}, built,
+	assert.ElementsMatch(t, []string{"index.html", "favicon.svg", script, "src/style.css", "src/style.css.js", hashedStyle, "vendor/vendor.css", greet, solid}, built,
 		"the app's modules are bundled into the entry's file, and the packages are there too")
 	assert.Contains(t, main, `from"greet"`, "package imports stay bare for the import map, and the output is minified")
 	assert.NotContains(t, main, "Counter.js", "the app's own modules are in the file")

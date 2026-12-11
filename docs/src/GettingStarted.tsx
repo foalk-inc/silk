@@ -106,6 +106,12 @@ export default function GettingStarted() {
         names, so <code>dev</code> and <code>build</code> rewrite each one to the file it means.
         Packages are served as published.
       </p>
+      <p data-since="0.4.0">
+        A module may also <code>import "./index.css"</code>, as bundlers allow: the import adds the
+        style sheet to the page, once however many modules import it. CSS modules and the style
+        sheets of packages are not supported; link those from <code>index.html</code>, or{" "}
+        <code>@import</code> them from your CSS with the <code>tailwind</code> plugin.
+      </p>
 
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">

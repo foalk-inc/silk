@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -38,7 +37,7 @@ func TestMake_Compat(t *testing.T) {
 	app, pkgDir := bundlerApp(t)
 	c := jsx.Compiler{ImportSource: "react"}
 
-	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, tailwind.Plugin})
+	made, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{tailwind.Plugin})
 
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"greet": "greet@1.0.0/index.js"}, made.Imports, "an alias is not a package, and what a style sheet imports is not either")
@@ -54,10 +53,9 @@ func TestMake_NeedPlugins(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, `the app needs plugins it does not have on:
-  css-import     src/main.ts imports "./style.css", to import a style sheet from a module: import "./index.css"
   tailwind       src/style.css uses Tailwind, to compile Tailwind CSS 4
 Turn them on in package.json:
-  "udone": { "plugins": ["commonjs", "css-import", "tailwind"] }
+  "udone": { "plugins": ["commonjs", "tailwind"] }
 What each one does: https://docs.udone.dev/plugins`, err.Error())
 }
 
@@ -79,7 +77,7 @@ func TestMake_PackageStyleSheet(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(app, "src", "main.ts"), []byte(`import "greet/style.css";`), 0o644))
 	c := jsx.Compiler{ImportSource: "react"}
 
-	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{compat.CSSPlugin, tailwind.Plugin})
+	_, err := Make(t.Context(), c, c, app, pkgDir, []npm.Package{{Name: "greet", Version: "1.0.0"}}, []string{tailwind.Plugin})
 
 	assert.ErrorContains(t, err, "a .css file of a package")
 }

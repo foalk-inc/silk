@@ -72,8 +72,8 @@ const handled: readonly Handled[] = [
     since: "0.4.0",
   },
   {
-    name: "Imports of style sheets (css-import plugin)",
-    body: 'import "./index.css" adds the sheet to the page.',
+    name: "Imports of style sheets",
+    body: 'import "./index.css" adds the sheet to the page, once however many modules import it. No plugin needed.',
     since: "0.4.0",
   },
   {

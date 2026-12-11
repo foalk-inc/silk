@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
 	"github.com/stretchr/testify/assert"
@@ -28,7 +27,7 @@ func TestBuild_Compat(t *testing.T) {
 		"src/img/icon.ts":  `import logo from "../logo.svg"; console.log(logo);`,
 		"src/logo.svg":     `<svg/>`,
 	})
-	plugins := []string{compat.CSSPlugin}
+	var plugins []string
 	recordPath := filepath.Join(app, "js.importmap.json")
 	made, err := importmap.Read(recordPath)
 	require.NoError(t, err)

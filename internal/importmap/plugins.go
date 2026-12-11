@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/tailwind"
 	"github.com/foalk-inc/udone/internal/viteenv"
 )
@@ -17,7 +16,6 @@ type builtInPlugin struct{ name, does string }
 // builtIn are the plugins udone has.
 var builtIn = []builtInPlugin{
 	{CommonJSPlugin, "run CommonJS packages, React among them"},
-	{compat.CSSPlugin, `import a style sheet from a module: import "./index.css"`},
 	{PreactCompatPlugin, "load preact/compat where an import names React"},
 	{ReactRefreshPlugin, "keep React components' state across edits in dev"},
 	{tailwind.Plugin, "compile Tailwind CSS 4"},

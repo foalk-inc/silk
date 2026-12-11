@@ -73,7 +73,7 @@ type bundled struct {
 // file. Not so the packages: they are imports of the one file, so they all
 // load and run before the app's first module, even those only an import()
 // needs.
-func bundle(ctx context.Context, c compiler, imports compat.Imports, env viteenv.Env, appDir, outDir string, entries []string) (*bundled, error) {
+func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir string, entries []string) (*bundled, error) {
 	made := &bundled{entries: map[string]string{}}
 	relEntries := make([]string, len(entries))
 	for i, entry := range entries {
@@ -102,7 +102,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, env viteenv
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
 		TsconfigRaw:   compat.Tsconfig(appDir),
-		Plugins:       []api.Plugin{appModules(ctx, c, imports, env, appDir, relEntries)},
+		Plugins:       []api.Plugin{appModules(ctx, c, env, appDir, relEntries)},
 	})
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -134,7 +134,7 @@ func bundle(ctx context.Context, c compiler, imports compat.Imports, env viteenv
 
 // appModules resolves and loads the app's modules for esbuild, as the
 // browser would find them: by the exact file an import names.
-func appModules(ctx context.Context, c compiler, imports compat.Imports, env viteenv.Env, appDir string, entries []string) api.Plugin {
+func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string, entries []string) api.Plugin {
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		resolve := compat.Resolver(b, appDir)
 		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -167,7 +167,7 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 				// Packages, for the import map, and URLs.
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			}
-			// As dev serves the app's modules: see compat.Imports.Rewrite.
+			// As dev serves the app's modules: see compat.Rewrite.
 			rel, err := filepath.Rel(appDir, file)
 			if err != nil {
 				return api.OnResolveResult{}, err
@@ -175,9 +175,6 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 			rel, with := filepath.ToSlash(rel), len(args.With) > 0
 			if !strings.HasPrefix(rel, "src/") {
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is outside src: only what is under src is served", importer, args.Path)
-			}
-			if needs := imports.Needs(rel, with); len(needs) > 0 {
-				return api.OnResolveResult{}, compat.Missing(importer, args.Path, needs)
 			}
 			switch {
 			case with:
