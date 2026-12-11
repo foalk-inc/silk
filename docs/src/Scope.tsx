@@ -3,7 +3,7 @@ import { For, Show } from "solid-js";
 const repo = "https://github.com/foalk-inc/udone";
 
 const rules = [
-  "Package files stay as published. udone may change where an import points, or add a small module of its own beside them, but never edits them. From 0.4.0 build minifies them and writes CommonJS files as ES modules, but never changes what their code does.",
+  "Package code does what it was published to do. udone may change where an import points, or add a small module of its own beside the files. dev serves them as published; from 0.4.0 build writes them minified, and CommonJS files as ES modules.",
   "No fixes for one particular library. What udone handles follows from a web or npm convention that any package can use.",
   "A different way of running packages is a plugin, which you turn on by name.",
   "What udone decides about your packages is written in js.importmap.json, where you can read it.",

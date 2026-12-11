@@ -233,10 +233,7 @@ export { __udone_run as r };
 `)
 	head := b.String()
 	if strict(body) {
-		code, err := minifyPackage(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
-		if err == nil {
-			return code, nil
-		}
+		return minifyPackage(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
 	}
 	quoted, err := json.Marshal(string(body))
 	if err != nil {
