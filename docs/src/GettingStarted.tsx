@@ -102,7 +102,14 @@ export default function GettingStarted() {
       <p data-since="0.4.0">
         It holds paths of your machine, so keep it out of git. Don't edit it; put
         TypeScript options in <code>package.json</code>, under{" "}
-        <code>udone.compilerOptions</code>.
+        <code>udone.compilerOptions</code>. Each replaces udone's option of that name, except{" "}
+        <code>paths</code>, whose entries are added. udone does not overwrite a{" "}
+        <code>tsconfig.json</code> it did not write: move its options to <code>package.json</code>{" "}
+        and remove it.
+      </p>
+      <p data-since="0.4.0">
+        A package without types of its own needs its <code>@types</code> package in{" "}
+        <code>devDependencies</code>, as the React template has.
       </p>
       <p data-since="0.4.0">
         This works with TypeScript's own language servers: the one VS Code ships, TypeScript 7, and
