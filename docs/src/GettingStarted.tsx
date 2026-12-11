@@ -1,5 +1,4 @@
 import CodeBlock from "./components/CodeBlock.tsx";
-import StatusNote from "./components/StatusNote.tsx";
 
 const install = `curl -fsSL https://udone.dev/install.sh | sh`;
 
@@ -23,10 +22,10 @@ const app = `my-app/
 export default function GettingStarted() {
   return (
     <>
-      <StatusNote>
-        udone is a preview: commands, flags and file formats may still change between 0.x releases.
-        A change that breaks them raises the minor version.
-      </StatusNote>
+      <p>
+        udone follows semantic versioning: while it is 0.x, a change that breaks commands, flags or
+        file formats raises the minor version.
+      </p>
 
       <h2>Install</h2>
       <p>On macOS and Linux:</p>

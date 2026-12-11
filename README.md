@@ -4,7 +4,7 @@
 
 udone is a tool for frontend development without Node.js or `node_modules`, built around what browsers already provide: native ES modules and import maps. [Solid](https://www.solidjs.com/) 2.0 is the first target; [React](https://react.dev/) and [Preact](https://preactjs.com/) work too (see [Frameworks](#frameworks)).
 
-> **Status: preview.** Commands, flags and file formats may still change between 0.x releases; a change that breaks them raises the minor version.
+> **Versioning.** udone follows semantic versioning: while it is 0.x, a change that breaks commands, flags or file formats raises the minor version.
 
 ## Install
 
