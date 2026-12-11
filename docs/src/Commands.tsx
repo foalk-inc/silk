@@ -56,7 +56,7 @@ const flags = [
     name: "-cache",
     value: "dir",
     body:
-      "The cache directory, global and outside the app. Default: udone in your user cache directory, or UDONE_CACHE. It only makes things faster: when it holds the locked packages, dev serves them locally. From 0.4.0 build reads the packages from it, fetching them first if needed.",
+      "The cache directory, global and outside the app. Default: udone in your user cache directory, or UDONE_CACHE. It only makes things faster: when it holds the locked packages, dev serves them locally. From 0.4.0 build reads the packages from it, fetching them first if needed, and keeps them there minified, so that the next build of the same packages does not minify them again.",
   },
   {
     name: "-cdn",

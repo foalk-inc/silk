@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strings"
 
@@ -32,7 +33,7 @@ import (
 //
 // Minifying keeps what esbuild calls legal comments, such as React's
 // @license header. Files that are not JavaScript are copied as they are.
-func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hosted *importmap.Map, err error) {
+func hostPackages(outDir, pkgDir string, m minifier, made *importmap.Map) (dir string, hosted *importmap.Map, err error) {
 	files := slices.Sorted(maps.Keys(made.Integrity))
 	codes := make(map[string][]byte, len(files))
 	bodies := map[string][]byte{} // each CommonJS file's code, minified
@@ -46,14 +47,14 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 		}
 		_, commonJS := made.Requires[file]
 		if !commonJS || !isScript(file) {
-			if codes[file], err = minifyPackage(file, source, api.FormatESModule); err != nil {
+			if codes[file], err = m.minify(file, source, api.FormatESModule); err != nil {
 				return "", nil, err
 			}
 			continue
 		}
 		// Minified first on its own, where process.env.NODE_ENV is replaced:
 		// in the function commonJSModule puts it in, process is a parameter.
-		if bodies[file], err = minifyPackage(file, source, api.FormatCommonJS); err != nil {
+		if bodies[file], err = m.minify(file, source, api.FormatCommonJS); err != nil {
 			return "", nil, err
 		}
 	}
@@ -62,7 +63,7 @@ func hostPackages(outDir, pkgDir string, made *importmap.Map) (dir string, hoste
 		if _, ok := hosted.Requires[file]; !ok {
 			continue // a forwarder
 		}
-		if codes[file], err = commonJSModule(file, body, hosted); err != nil {
+		if codes[file], err = commonJSModule(m, file, body, hosted); err != nil {
 			return "", nil, err
 		}
 	}
@@ -159,25 +160,103 @@ func isScript(file string) bool {
 	return false
 }
 
-// minifyPackage minifies a package file, as an ES module or as the body of a
+// minifier minifies package files, as an ES module or as the body of a
 // CommonJS function. Both set process.env.NODE_ENV to "production", as the
 // page does.
-func minifyPackage(file string, source []byte, format api.Format) ([]byte, error) {
+//
+// What it minifies it keeps in dir, by a hash of esbuild's version, the
+// options and the source, which is all the result depends on, so that a
+// build of the same packages reads it there instead. It keeps nothing if
+// either is empty.
+type minifier struct {
+	dir     string
+	esbuild string // the version of esbuild, as esbuildVersion gives it
+}
+
+func (m minifier) minify(file string, source []byte, format api.Format) ([]byte, error) {
 	if !isScript(file) {
 		return source, nil
 	}
-	result := api.Transform(string(source), api.TransformOptions{
+	options := api.TransformOptions{
 		Loader: api.LoaderJS, Format: format, Sourcefile: file,
 		Charset:          api.CharsetUTF8,
 		MinifyWhitespace: true, MinifyIdentifiers: true, MinifySyntax: true,
 		LegalComments: api.LegalCommentsInline,
 		Define:        map[string]string{"process.env.NODE_ENV": `"production"`},
 		LogLevel:      api.LogLevelSilent,
-	})
+	}
+	kept := m.path(options, source)
+	if kept != "" {
+		if code, err := os.ReadFile(kept); err == nil {
+			return code, nil
+		}
+	}
+	result := api.Transform(string(source), options)
 	if len(result.Errors) > 0 {
 		return nil, fmt.Errorf("minifying %s: %s", file, result.Errors[0].Text)
 	}
+	if kept != "" {
+		keep(kept, result.Code)
+	}
 	return result.Code, nil
+}
+
+// path is where m keeps what minifying source with options gives, or "" if
+// it keeps nothing.
+func (m minifier) path(options api.TransformOptions, source []byte) string {
+	if m.dir == "" || m.esbuild == "" {
+		return ""
+	}
+	key := sha256.New()
+	fmt.Fprintf(key, "%s\x00%#v\x00", m.esbuild, options) // %#v prints a map sorted
+	key.Write(source)
+	return filepath.Join(m.dir, hex.EncodeToString(key.Sum(nil))+".js")
+}
+
+// esbuildVersion is the version of esbuild built into udone, or "" if the
+// binary does not say, as a test binary does not, or if it is a local
+// directory, which can change.
+func esbuildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, dep := range info.Deps {
+		if dep.Path != "github.com/evanw/esbuild" {
+			continue
+		}
+		if dep.Replace != nil {
+			dep = dep.Replace
+		}
+		if dep.Sum == "" {
+			return ""
+		}
+		return dep.Version + " " + dep.Sum
+	}
+	return ""
+}
+
+// keep writes code to name, for a later build, by a rename so that no build
+// reads it half written. Failing only makes that build slower, so it is not
+// reported.
+func keep(name string, code []byte) {
+	if os.MkdirAll(filepath.Dir(name), 0o755) != nil {
+		return
+	}
+	f, err := os.CreateTemp(filepath.Dir(name), "*.tmp")
+	if err != nil {
+		return
+	}
+	_, err = f.Write(code)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name()) // not actionable: a leftover only takes space
+	}
 }
 
 // commonJSModule converts the CommonJS file to an ES module that the browser
@@ -194,8 +273,8 @@ func minifyPackage(file string, source []byte, format api.Format) ([]byte, error
 // module is always strict. All r needs is hoisted, so that it works even when
 // a cycle of imports calls it before the module itself has run.
 //
-// body is the file's code, minified as CommonJS.
-func commonJSModule(file string, body []byte, made *importmap.Map) ([]byte, error) {
+// body is the file's code, minified as CommonJS, and m minifies the module.
+func commonJSModule(m minifier, file string, body []byte, made *importmap.Map) ([]byte, error) {
 	requires := made.Requires[file]
 	var b strings.Builder
 	var cases strings.Builder
@@ -233,13 +312,13 @@ export { __udone_run as r };
 `)
 	head := b.String()
 	if strict(body) {
-		return minifyPackage(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
+		return m.minify(file, []byte(head+"function __udone_code(module, exports, require, process) {\n"+string(body)+"\n}\n"), api.FormatESModule)
 	}
 	quoted, err := json.Marshal(string(body))
 	if err != nil {
 		return nil, err
 	}
-	return minifyPackage(file, []byte(head+`function __udone_code(module, exports, require, process) {
+	return m.minify(file, []byte(head+`function __udone_code(module, exports, require, process) {
 return new Function("module", "exports", "require", "process", `+string(quoted)+`).call(this, module, exports, require, process);
 }
 `), api.FormatESModule)
