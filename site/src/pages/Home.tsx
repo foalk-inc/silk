@@ -165,7 +165,7 @@ export default function Home() {
           <h2 id="demo-title" class="section-title">One app, three frameworks</h2>
           <p class="section-lead">
             The same task app, built by <strong class="name">udone</strong> with React, Solid and
-            Preact. Each one below is the real thing, loaded from this site and the CDN as you watch.
+            Preact. Each one here is the real thing, loaded from this site and the CDN as you watch.
             Add a task.
           </p>
         </DemoFrame>

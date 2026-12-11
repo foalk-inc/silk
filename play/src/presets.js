@@ -45,9 +45,15 @@ const preactPkg = `{
 }
 `;
 
-const reactLogo = `export function Logo() {
+function logoComponent(camel) {
+  const cls = camel ? "className" : "class";
+  const clip = camel ? "clipPath" : "clip-path";
+  const cap = camel ? "strokeLinecap" : "stroke-linecap";
+  const join = camel ? "strokeLinejoin" : "stroke-linejoin";
+  const width = camel ? "strokeWidth" : "stroke-width";
+  return `export function Logo() {
   return (
-    <svg className="logo" viewBox="100 225 496 425" role="img" aria-label="udone">
+    <svg ${cls}="logo" viewBox="100 225 496 425" role="img" aria-label="udone">
       <defs>
         <path
           id="udone-body"
@@ -60,22 +66,22 @@ const reactLogo = `export function Logo() {
       </defs>
       <g transform="translate(0 11)">
         <use href="#udone-body" fill="#fdf3dd" />
-        <g clipPath="url(#udone-clip)" fill="none" strokeLinecap="round">
+        <g ${clip}="url(#udone-clip)" fill="none" ${cap}="round">
           <path
             fill="#f8e0b4"
             d="M268 548C303 550 332 536 346 510C354 535 365 556 380 575C352 586 323 592 294 594C300 575 290 558 268 548Z"
           />
-          <g stroke="#f7e2ba" strokeWidth="9">
+          <g stroke="#f7e2ba" ${width}="9">
             <path d="M433 399C438 439 465 458 496 474C522 487 536 501 531 514" />
             <path d="M475 421C486 443 514 453 537 468C553 479 562 491 564 504" />
           </g>
-          <g stroke="#dfc293" strokeWidth="10">
+          <g stroke="#dfc293" ${width}="10">
             <path d="M236 340C297 318 348 355 385 417C422 479 441 529 491 540C521 547 550 537 580 515" />
             <path d="M174 369C232 332 299 357 339 420C379 483 391 543 438 570C471 589 511 588 548 568" />
             <path d="M346 510C332 538 305 550 274 550C217 550 170 504 170 454C170 420 196 397 231 397C285 397 322 447 346 510C362 552 387 585 428 606" />
           </g>
         </g>
-        <use href="#udone-body" fill="none" stroke="#2c2627" strokeWidth="15" strokeLinejoin="round" />
+        <use href="#udone-body" fill="none" stroke="#2c2627" ${width}="15" ${join}="round" />
         <g fill="#2c2627">
           <ellipse cx="208" cy="467" rx="12" ry="13" />
           <ellipse cx="296" cy="467" rx="12" ry="13" />
@@ -84,8 +90,8 @@ const reactLogo = `export function Logo() {
           d="M240 483C245 497 259 497 264 483"
           fill="none"
           stroke="#2c2627"
-          strokeWidth="10"
-          strokeLinecap="round"
+          ${width}="10"
+          ${cap}="round"
         />
         <g fill="#fb815c">
           <use href="#udone-spark" transform="translate(482 268) rotate(18)" />
@@ -96,58 +102,10 @@ const reactLogo = `export function Logo() {
   );
 }
 `;
+}
 
-const standardLogo = `export function Logo() {
-  return (
-    <svg class="logo" viewBox="100 225 496 425" role="img" aria-label="udone">
-      <defs>
-        <path
-          id="udone-body"
-          d="M180 357C208 320 249 296 296 296C351 296 396 330 421 378C502 389 573 430 573 500C573 567 523 621 461 621C424 621 393 603 373 574C340 586 304 594 266 594C186 594 123 536 123 461C123 417 146 380 180 357Z"
-        />
-        <clipPath id="udone-clip">
-          <use href="#udone-body" />
-        </clipPath>
-        <path id="udone-spark" d="M-15-29A15 15 0 0 1 15-29L11 29A11 11 0 0 1-11 29Z" />
-      </defs>
-      <g transform="translate(0 11)">
-        <use href="#udone-body" fill="#fdf3dd" />
-        <g clip-path="url(#udone-clip)" fill="none" stroke-linecap="round">
-          <path
-            fill="#f8e0b4"
-            d="M268 548C303 550 332 536 346 510C354 535 365 556 380 575C352 586 323 592 294 594C300 575 290 558 268 548Z"
-          />
-          <g stroke="#f7e2ba" stroke-width="9">
-            <path d="M433 399C438 439 465 458 496 474C522 487 536 501 531 514" />
-            <path d="M475 421C486 443 514 453 537 468C553 479 562 491 564 504" />
-          </g>
-          <g stroke="#dfc293" stroke-width="10">
-            <path d="M236 340C297 318 348 355 385 417C422 479 441 529 491 540C521 547 550 537 580 515" />
-            <path d="M174 369C232 332 299 357 339 420C379 483 391 543 438 570C471 589 511 588 548 568" />
-            <path d="M346 510C332 538 305 550 274 550C217 550 170 504 170 454C170 420 196 397 231 397C285 397 322 447 346 510C362 552 387 585 428 606" />
-          </g>
-        </g>
-        <use href="#udone-body" fill="none" stroke="#2c2627" stroke-width="15" stroke-linejoin="round" />
-        <g fill="#2c2627">
-          <ellipse cx="208" cy="467" rx="12" ry="13" />
-          <ellipse cx="296" cy="467" rx="12" ry="13" />
-        </g>
-        <path
-          d="M240 483C245 497 259 497 264 483"
-          fill="none"
-          stroke="#2c2627"
-          stroke-width="10"
-          stroke-linecap="round"
-        />
-        <g fill="#fb815c">
-          <use href="#udone-spark" transform="translate(482 268) rotate(18)" />
-          <use href="#udone-spark" transform="translate(541 303) rotate(44)" />
-        </g>
-      </g>
-    </svg>
-  );
-}
-`;
+const reactLogo = logoComponent(true);
+const standardLogo = logoComponent(false);
 
 const sharedStyleCSS = `:root {
   color-scheme: light dark;
@@ -360,7 +318,7 @@ export default function App() {
   );
 }
 `,
-    "src/components/Logo.tsx": standardLogo,
+    "src/components/Logo.tsx": reactLogo,
     "src/components/Counter.tsx": `import { useState } from "preact/hooks";
 
 export function Counter() {

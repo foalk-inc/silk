@@ -218,6 +218,15 @@ func run(ctx context.Context, cfg config) error {
 		}
 		fmt.Printf("\nwrote %s\n", cfg.jsonPath)
 	}
+	var failed []string
+	for _, e := range rep.Engines {
+		if e.Error != "" {
+			failed = append(failed, fmt.Sprintf("%s: %s", e.Name, e.Error))
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("benchmark failed: %s", strings.Join(failed, "; "))
+	}
 	return nil
 }
 
@@ -1000,7 +1009,7 @@ function drainOutput(proc) {
 window.addEventListener("unhandledrejection", (e) => {
   window.__benchError = "rejection: " + String(e.reason);
 });
-window.__benchTeardown = async () => {
+window.__benchTeardown = () => {
   try { devProc?.kill(); } catch {}
   try { wc?.teardown(); } catch {}
 };

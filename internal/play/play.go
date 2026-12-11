@@ -41,9 +41,7 @@ type Response struct {
 }
 
 var (
-	relativeImport = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)["'](\.\.?/[^"']*)["']`)
 	wrapperCJSPath = regexp.MustCompile(`from "(?:\.\./)+cjs\.js"`)
-	endScriptTag   = regexp.MustCompile(`(?i)</script`)
 	endStyleTag    = regexp.MustCompile(`(?i)</style`)
 	scriptTag      = regexp.MustCompile(`(?is)<script\b[^>]*>\s*</script>|<script\b[^>]*/>`)
 	moduleAttr     = regexp.MustCompile(`(?i)\btype\s*=\s*["']module["']`)
@@ -118,8 +116,19 @@ func Build(ctx context.Context, req Request) Response {
 		}
 	}
 
+	mappable := make(map[string]bool, len(jsFiles)+len(cssFiles)+len(jsonFiles))
 	for _, name := range jsFiles {
-		rewritten, err := rewriteRelativeImports(name, compiled[name], files)
+		mappable[name] = true
+	}
+	for _, name := range cssFiles {
+		mappable[name] = true
+	}
+	for _, name := range jsonFiles {
+		mappable[name] = true
+	}
+
+	for _, name := range jsFiles {
+		rewritten, err := rewriteRelativeImports(name, compiled[name], mappable)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -259,41 +268,180 @@ func normalizePath(p string) (string, error) {
 	return cleaned, nil
 }
 
-func rewriteRelativeImports(name, code string, files map[string]string) (string, error) {
-	dir := path.Dir(name)
-	var resolveErr error
-	rewritten := relativeImport.ReplaceAllStringFunc(code, func(match string) string {
-		if resolveErr != nil {
-			return match
-		}
-		m := relativeImport.FindStringSubmatch(match)
-		prefix, spec := m[1], m[2]
-		target := path.Clean(path.Join(dir, spec))
-		if target == ".." || strings.HasPrefix(target, "../") {
-			resolveErr = fmt.Errorf("%s: cannot import %q outside playground", name, spec)
-			return match
-		}
-		resolved, ok := resolveFile(target, files)
-		if !ok {
-			resolveErr = fmt.Errorf("%s: cannot find %q", name, spec)
-			return match
-		}
-		return prefix + `"@play/` + resolved + `"`
-	})
-	if resolveErr != nil {
-		return "", resolveErr
-	}
-	return rewritten, nil
+func isIdentStart(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' || b == '$'
 }
 
-func resolveFile(target string, files map[string]string) (string, bool) {
-	if _, ok := files[target]; ok {
+func isIdentPart(b byte) bool {
+	return isIdentStart(b) || (b >= '0' && b <= '9')
+}
+
+func skipSpace(s string, i int) int {
+	for i < len(s) {
+		switch s[i] {
+		case ' ', '\t', '\r', '\n':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+func readQuoted(s string, i int) (val string, end int, ok bool) {
+	if i >= len(s) || (s[i] != '\'' && s[i] != '"') {
+		return "", i, false
+	}
+	quote := s[i]
+	j := i + 1
+	for j < len(s) {
+		if s[j] == '\\' {
+			j += 2
+			continue
+		}
+		if s[j] == quote {
+			return s[i+1 : j], j + 1, true
+		}
+		if s[j] == '\n' || s[j] == '\r' {
+			return "", i, false
+		}
+		j++
+	}
+	return "", i, false
+}
+
+func rewriteRelativeImports(name, code string, mappable map[string]bool) (string, error) {
+	dir := path.Dir(name)
+	var out strings.Builder
+	last := 0
+	var templateBraceDepth []int
+	braceDepth := 0
+
+	for i := 0; i < len(code); {
+		ch := code[i]
+
+		// Line comment.
+		if ch == '/' && i+1 < len(code) && code[i+1] == '/' {
+			i += 2
+			for i < len(code) && code[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		// Block comment.
+		if ch == '/' && i+1 < len(code) && code[i+1] == '*' {
+			i += 2
+			for i+1 < len(code) && (code[i] != '*' || code[i+1] != '/') {
+				i++
+			}
+			if i+1 < len(code) {
+				i += 2
+			} else {
+				i = len(code)
+			}
+			continue
+		}
+		// String literal.
+		if ch == '\'' || ch == '"' {
+			if _, end, ok := readQuoted(code, i); ok {
+				i = end
+			} else {
+				i++
+			}
+			continue
+		}
+		// Template literal start or continuation after '}'.
+		if ch == '`' || (ch == '}' && len(templateBraceDepth) > 0 && braceDepth == templateBraceDepth[len(templateBraceDepth)-1]) {
+			if ch == '}' {
+				templateBraceDepth = templateBraceDepth[:len(templateBraceDepth)-1]
+			}
+			i++
+			for i < len(code) {
+				if code[i] == '\\' {
+					i += 2
+					continue
+				}
+				if code[i] == '`' {
+					i++
+					break
+				}
+				if code[i] == '$' && i+1 < len(code) && code[i+1] == '{' {
+					i += 2
+					braceDepth++
+					templateBraceDepth = append(templateBraceDepth, braceDepth)
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if ch == '{' {
+			braceDepth++
+			i++
+			continue
+		}
+		if ch == '}' {
+			if braceDepth > 0 {
+				braceDepth--
+			}
+			i++
+			continue
+		}
+
+		if isIdentStart(ch) {
+			prev := byte(0)
+			if i > 0 {
+				prev = code[i-1]
+			}
+			j := i + 1
+			for j < len(code) && isIdentPart(code[j]) {
+				j++
+			}
+			ident := code[i:j]
+			if prev != '.' && (ident == "from" || ident == "import") {
+				k := skipSpace(code, j)
+				if ident == "import" && k < len(code) && code[k] == '(' {
+					k = skipSpace(code, k+1)
+				}
+				if spec, end, ok := readQuoted(code, k); ok {
+					if strings.HasPrefix(spec, "./") || strings.HasPrefix(spec, "../") {
+						target := path.Clean(path.Join(dir, spec))
+						if target == ".." || strings.HasPrefix(target, "../") {
+							return "", fmt.Errorf("%s: cannot import %q outside playground", name, spec)
+						}
+						resolved, found := resolveFile(target, mappable)
+						if !found {
+							return "", fmt.Errorf("%s: cannot find %q", name, spec)
+						}
+						out.WriteString(code[last:k])
+						out.WriteString(`"@play/` + resolved + `"`)
+						last = end
+					}
+					i = end
+					continue
+				}
+			}
+			i = j
+			continue
+		}
+		i++
+	}
+
+	if last == 0 {
+		return code, nil
+	}
+	out.WriteString(code[last:])
+	return out.String(), nil
+}
+
+func resolveFile(target string, mappable map[string]bool) (string, bool) {
+	if mappable[target] {
 		return target, true
 	}
 	ext := path.Ext(target)
 	if ext == "" {
 		for _, tryExt := range []string{".tsx", ".ts", ".jsx", ".js"} {
-			if _, ok := files[target+tryExt]; ok {
+			if mappable[target+tryExt] {
 				return target + tryExt, true
 			}
 		}
@@ -301,7 +449,7 @@ func resolveFile(target string, files map[string]string) (string, bool) {
 	if ext == ".js" {
 		stem := strings.TrimSuffix(target, ext)
 		for _, tryExt := range []string{".tsx", ".ts", ".jsx"} {
-			if _, ok := files[stem+tryExt]; ok {
+			if mappable[stem+tryExt] {
 				return stem + tryExt, true
 			}
 		}
@@ -400,7 +548,7 @@ func buildHTML(m *importmap.Map, nodeEnv, entry string, files map[string]string,
 		headParts.WriteString(`<script>globalThis.process = { env: { NODE_ENV: "` + html.EscapeString(nodeEnv) + `" } };</script>` + "\n")
 	}
 	headParts.WriteString(`<script type="importmap">`)
-	headParts.WriteString(endScriptTag.ReplaceAllString(execMapJSON, `<\/script`))
+	headParts.WriteString(execMapJSON)
 	headParts.WriteString("</script>\n")
 	for _, file := range m.Preload {
 		headParts.WriteString(`<link rel="modulepreload" href="` + html.EscapeString(defaultCDN+file) + `"`)
@@ -413,7 +561,7 @@ func buildHTML(m *importmap.Map, nodeEnv, entry string, files map[string]string,
 
 	entryJSON, _ := json.Marshal("@play/" + entry)
 	entryScript := `<script type="module">` + "\n" +
-		`import(` + string(entryJSON) + `).then(() => parent.postMessage({ source: "udone-play", type: "ready" }, "*")).catch((err) => parent.postMessage({ source: "udone-play", type: "error", message: String((err && err.stack) || err) }, "*"));` +
+		`import(` + string(entryJSON) + `).catch((err) => parent.postMessage({ source: "udone-play", type: "error", message: String((err && err.stack) || err) }, "*"));` +
 		"\n</script>"
 
 	if page, ok := files["index.html"]; ok {
@@ -512,7 +660,7 @@ const bridgeScript = `<script>
   const format = (v) => {
     if (typeof v === "string") return v;
     if (v instanceof Error) return v.stack || v.message || String(v);
-    try { return JSON.stringify(v); } catch { return String(v); }
+    try { const s = JSON.stringify(v); return s === undefined ? String(v) : s; } catch { return String(v); }
   };
   for (const level of ["log", "info", "warn", "error"]) {
     const orig = console[level].bind(console);

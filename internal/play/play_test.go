@@ -131,17 +131,50 @@ func TestBuild_Errors(t *testing.T) {
 		})
 		assert.False(t, resp.OK)
 	})
+
+	t.Run("ignores relative import text in comments and strings", func(t *testing.T) {
+		resp := play.Build(t.Context(), play.Request{
+			Framework: "react",
+			Files: map[string]string{
+				"main.tsx": `// copied from "./missing.tsx"
+/* import "./also-missing.tsx" */
+export const msg = 'Load from "./missing.json"';
+export const tpl = ` + "`" + `import("./nope.js")` + "`" + `;`,
+			},
+		})
+		require.True(t, resp.OK, resp.Error)
+		assert.NotContains(t, resp.Compiled["main.tsx"], `"@play/`)
+		assert.Contains(t, resp.Compiled["main.tsx"], `./missing.json`)
+	})
+
+	t.Run("rejects importing non-mappable package.json or index.html", func(t *testing.T) {
+		for _, target := range []string{"./package.json", "./index.html"} {
+			resp := play.Build(t.Context(), play.Request{
+				Framework: "react",
+				Files: map[string]string{
+					"index.html":   `<!doctype html><html><body><div id="root"></div><script type="module" src="/main.tsx"></script></body></html>`,
+					"package.json": `{"private":true}`,
+					"main.tsx":     `import x from "` + target + `"; console.log(x);`,
+				},
+			})
+			assert.False(t, resp.OK)
+			assert.Contains(t, resp.Error, "cannot find")
+		}
+	})
 }
 
 func TestBuild_EscapesClosingTags(t *testing.T) {
 	resp := play.Build(t.Context(), play.Request{
 		Framework: "preact",
 		Files: map[string]string{
-			"main.tsx":  `export const s = "</script>";`,
-			"style.css": `/* </style> */ body { margin: 0; }`,
+			"main.tsx":        `export const s = "</script>";`,
+			"a</script>b.tsx": `export const x = 1;`,
+			"style.css":       `/* </style> */ body { margin: 0; }`,
 		},
 	})
 	require.True(t, resp.OK, resp.Error)
+	assert.Contains(t, resp.HTML, `\u003c/script\u003e`)
+	assert.NotContains(t, resp.HTML, `"@play/a</script>b.tsx"`)
 	assert.NotContains(t, resp.HTML, `/* </style> */`)
 	assert.Contains(t, resp.HTML, `<\/style>`)
 }

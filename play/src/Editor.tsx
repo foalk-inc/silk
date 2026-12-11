@@ -31,6 +31,7 @@ type EditorProps = {
   filename: string;
   value: string;
   projectKey: number;
+  fileKeys?: string;
   onChange?: (next: string) => void;
   onRun?: () => void;
 };
@@ -187,6 +188,17 @@ export default function Editor(props: EditorProps) {
         }),
       ],
     });
+
+  createEffect(
+    () => props.fileKeys,
+    (keys) => {
+      if (keys === undefined) return;
+      const valid = new Set(keys ? keys.split("\0") : []);
+      for (const k of states.keys()) {
+        if (!valid.has(k)) states.delete(k);
+      }
+    },
+  );
 
   createEffect(
     () => ({
