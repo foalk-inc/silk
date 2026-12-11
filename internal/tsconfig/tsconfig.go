@@ -176,3 +176,36 @@ func standard(content []byte) []byte {
 	}
 	return out
 }
+
+// CompilerOptions are the options udone type-checks an app with, the same
+// for udone check and for the editor, which add what each needs.
+// jsxImportSource is the package whose jsx-runtime the app's JSX compiles to,
+// such as "react", or "@solidjs/web" for Solid's compiler, or empty for none,
+// where JSX compiles to calls of React.createElement or of a /** @jsx */
+// pragma's function.
+func CompilerOptions(jsxImportSource string) map[string]any {
+	options := map[string]any{
+		"target":                     "esnext",
+		"module":                     "esnext",
+		"moduleResolution":           "bundler",
+		"lib":                        []string{"esnext", "dom"},
+		"types":                      []string{}, // only what the app imports
+		"strict":                     true,
+		"allowJs":                    true, // the app may be .js, or import some
+		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
+		"isolatedModules":            true, // files are compiled one at a time
+		"noEmit":                     true,
+		"skipLibCheck":               true,
+	}
+	switch jsxImportSource {
+	case "":
+		options["jsx"] = "react"
+	case "@solidjs/web":
+		options["jsx"] = "preserve" // Solid's own compiler turns JSX into code
+		options["jsxImportSource"] = jsxImportSource
+	default:
+		options["jsx"] = "react-jsx"
+		options["jsxImportSource"] = jsxImportSource
+	}
+	return options
+}

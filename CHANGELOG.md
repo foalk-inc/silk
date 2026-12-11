@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `udone check` reports the app's type errors, one a line as `path:line:col: message`, and exits with 1 when there are any, as `go vet` does. TypeScript 7's compiler is built into udone, so it needs no Node.js, no `tsconfig.json` and no `node_modules`, and writes nothing into the app.
+
 ### Changed
 
 - Your `tsconfig.json` is yours again: commit it. udone takes your aliases from its `compilerOptions.paths`, as TypeScript, Vite apps and shadcn/ui write them, and writes what the editor needs into `.udone/tsconfig.json`, which yours extends with `"extends": "./.udone/tsconfig.json"`. It points TypeScript at the packages' types through `typeRoots` and a declaration per import, not `paths`, so your aliases no longer replace them. `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone; keep `.udone/` out of git. `tidy` says what to add to a `tsconfig.json` that does not extend it.

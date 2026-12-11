@@ -84,6 +84,13 @@ jobs:
           done
           git status --porcelain -- examples
           test -z "$(git status --porcelain -- examples)"
+      - name: check finds no type errors in the examples and the site, and writes nothing
+        run: |
+          before=$(git status --porcelain --ignored -- examples site)
+          for app in examples/*/ site; do
+            "$RUNNER_TEMP/udone" check "$app"
+          done
+          test "$before" = "$(git status --porcelain --ignored -- examples site)"
       - name: build the examples, the demos, the site, the docs and the playground
         run: |
           for app in examples/*/; do

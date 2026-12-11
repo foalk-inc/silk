@@ -127,7 +127,7 @@ func TestWrite_JSX(t *testing.T) {
 	}{
 		"solid":  {source: "@solidjs/web", jsx: "preserve", want: "@solidjs/web"},
 		"preact": {source: "preact", jsx: "react-jsx", want: "preact"},
-		"none":   {},
+		"none":   {jsx: "react"}, // classic: React.createElement, or a /** @jsx */ pragma's function
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

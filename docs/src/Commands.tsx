@@ -4,6 +4,7 @@ import CodeBlock from "./components/CodeBlock.tsx";
 const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
+udone check [flags] [DIR]
 udone tidy [flags] [DIR]
 udone version`;
 
@@ -28,6 +29,12 @@ const commands: readonly Command[] = [
     name: "tidy",
     body:
       "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. With -u, every package is resolved again, to the newest version package.json allows: the only way versions you already have go up. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "check",
+    body:
+      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. TypeScript 7's compiler is built into udone. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does.",
+    since: "0.5.0",
   },
   {
     name: "upgrade",

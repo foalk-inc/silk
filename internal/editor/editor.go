@@ -62,26 +62,8 @@ func Write(appDir string, c Config) (changed bool, err error) {
 		}
 	}
 	roots := []string{"./types", filepath.ToSlash(c.PkgDir), filepath.ToSlash(filepath.Join(c.PkgDir, "@types"))}
-	options := map[string]any{
-		"target":                     "esnext",
-		"module":                     "esnext",
-		"moduleResolution":           "bundler",
-		"lib":                        []string{"esnext", "dom"},
-		"types":                      []string{}, // only what the app imports
-		"typeRoots":                  roots,
-		"strict":                     true,
-		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
-		"isolatedModules":            true, // files are compiled one at a time
-		"noEmit":                     true,
-		"skipLibCheck":               true,
-	}
-	if c.JSXImportSource != "" {
-		options["jsx"] = "react-jsx"
-		options["jsxImportSource"] = c.JSXImportSource
-	}
-	if c.JSXImportSource == "@solidjs/web" {
-		options["jsx"] = "preserve" // Solid's own compiler turns JSX into code
-	}
+	options := tsconfig.CompilerOptions(c.JSXImportSource)
+	options["typeRoots"] = roots
 	content, err := json.MarshalIndent(map[string]any{
 		"compilerOptions": options,
 		"include":         []string{"../src"},
