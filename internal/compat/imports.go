@@ -1,11 +1,12 @@
 // Package compat lets the app's own modules write imports that a browser does
-// not take, each kind turned on by a plugin of its own:
+// not take:
 //
-//   - ts-resolve: as TypeScript resolves them with moduleResolution
-//     "bundler", without the extension, naming a folder for its index file, or
-//     through the paths of tsconfig.json.
-//   - css-import: a style sheet, as bundlers allow, which adds it to the
-//     page.
+//   - as TypeScript resolves them with moduleResolution "bundler", without
+//     the extension, naming a folder for its index file, or through the
+//     aliases declared in package.json. udone compiles TypeScript, and
+//     resolves its imports as TypeScript does, with no plugin.
+//   - with the css-import plugin, a style sheet, as bundlers allow, which
+//     adds it to the page.
 //
 // Each import is rewritten to the file it means. Only the app's modules are
 // rewritten; packages are served as published.
@@ -31,42 +32,24 @@ import (
 	"github.com/evanw/esbuild/pkg/api"
 )
 
-// The names package.json enables the plugins by.
-const (
-	TSPlugin  = "ts-resolve"
-	CSSPlugin = "css-import"
-)
+// CSSPlugin is the name package.json enables imports of style sheets by.
+const CSSPlugin = "css-import"
 
 // Imports says which kinds of import an app's plugins allow.
 type Imports struct {
-	TS  bool
 	CSS bool
 }
 
 // Of returns what plugins allow.
 func Of(plugins []string) Imports {
-	return Imports{
-		TS:  slices.Contains(plugins, TSPlugin),
-		CSS: slices.Contains(plugins, CSSPlugin),
-	}
+	return Imports{CSS: slices.Contains(plugins, CSSPlugin)}
 }
 
-// Any reports whether modules need rewriting at all.
-func (i Imports) Any() bool { return i.TS || i.CSS }
-
-// Needs names the plugins that an import of the app needs and i lacks. as is
-// the specifier as written in importer, and target the file it resolves to,
-// both named as slash paths from the same directory. with says the import
-// has attributes, which make it the web's own kind of import.
-func (i Imports) Needs(importer, as, target string, with bool) []string {
+// Needs names the plugins that an import of the app needs and i lacks.
+// target is the file the import resolves to, as a slash path. with says the
+// import has attributes, which make it the web's own kind of import.
+func (i Imports) Needs(target string, with bool) []string {
 	var needs []string
-	written := path.Join(path.Dir(importer), as)
-	// TypeScript lets an import name the .js that a file is built to.
-	built := slices.Contains(compiledExts, path.Ext(target)) && written == strings.TrimSuffix(target, path.Ext(target))+".js"
-	exact := strings.HasPrefix(as, ".") && (written == target || built)
-	if !i.TS && !exact {
-		needs = append(needs, TSPlugin)
-	}
 	if !i.CSS && !with && path.Ext(target) == ".css" {
 		needs = append(needs, CSSPlugin)
 	}
@@ -178,12 +161,12 @@ var compiledExts = []string{".tsx", ".ts", ".jsx"}
 // not.
 var moduleExts = append([]string{".js", ".mjs"}, compiledExts...)
 
-// Rewrite checks the imports in code, the compiled module of the app file
-// named file: one that a browser could not load is an error, since the page
-// would be blank with nothing said. With a plugin, it also points the imports
-// at the files they mean, a style sheet's at the module StyleModule writes
-// beside it, and minify says to print the result minified. Without one, code
-// is returned as it is.
+// Rewrite points the imports in code, the compiled module of the app file
+// named file, at the files they mean, a style sheet's at the module
+// StyleModule writes beside it; minify says to print the result minified. An
+// import that a browser could not load is an error, since the page would be
+// blank with nothing said. A module whose imports all name their files is
+// returned as it is.
 func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error) {
 	dir := filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file)))
 	tsconfig, aliases := tsconfig(appDir)
@@ -192,7 +175,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 	// nothing of the app is there, it lists every directory from the module's
 	// up, and the dev server asks once for each module the page loads.
 	packages := !aliases && !selfReferencing(appDir, dir)
-	var assets atomic.Bool // whether code imports one, and so is rewritten
+	var changed atomic.Bool // whether an import is rewritten
 	result := api.Build(api.BuildOptions{
 		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: dir, Sourcefile: path.Base(file), Loader: api.LoaderJS},
 		AbsWorkingDir: appDir,
@@ -227,7 +210,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 				if !strings.HasPrefix(filepath.ToSlash(inApp), "src/") {
 					return asWritten, fmt.Errorf("imports %q, which is outside src: only what is under src is served", args.Path)
 				}
-				if needs := i.Needs(file, args.Path, filepath.ToSlash(inApp), len(args.With) > 0); len(needs) > 0 {
+				if needs := i.Needs(filepath.ToSlash(inApp), len(args.With) > 0); len(needs) > 0 {
 					return asWritten, Missing(file, args.Path, needs)
 				}
 				specifier := filepath.ToSlash(rel)
@@ -236,7 +219,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 				}
 				switch ext := path.Ext(specifier); {
 				case IsAsset(specifier) && len(args.With) == 0:
-					assets.Store(true)
+					changed.Store(true)
 					return api.OnResolveResult{Path: specifier, Namespace: assetNamespace}, nil
 				case strings.HasSuffix(specifier, ".module.css"):
 					return asWritten, fmt.Errorf("imports %q: CSS modules are not supported", args.Path)
@@ -244,6 +227,9 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 					specifier += ".js"
 				case !slices.Contains(moduleExts, ext) && len(args.With) == 0:
 					return asWritten, fmt.Errorf("imports %q, which is not a module a browser can run", args.Path)
+				}
+				if specifier != args.Path {
+					changed.Store(true)
 				}
 				return api.OnResolveResult{Path: specifier, External: true}, nil
 			})
@@ -258,7 +244,7 @@ func (i Imports) Rewrite(appDir, file, code string, minify bool) (string, error)
 			return "", errors.New(e.Text)
 		}
 	}
-	if !i.Any() && !assets.Load() {
+	if !changed.Load() {
 		return code, nil // what else is wrong with it is the browser's to say
 	}
 	if len(result.Errors) > 0 {

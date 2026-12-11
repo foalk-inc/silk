@@ -282,7 +282,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if path.Ext(name) == "" {
-		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included, or add "+quote(compat.TSPlugin)+" to udone.plugins", http.StatusNotFound)
+		http.Error(w, "import "+quote("/"+name)+" with its file name, extension included", http.StatusNotFound)
 		return
 	}
 	if sheet, ok := strings.CutSuffix(name, ".js"); ok && s.compat.CSS && path.Ext(sheet) == ".css" {

@@ -276,9 +276,9 @@ func TestBuild_Modules(t *testing.T) {
 			files: map[string]string{"main.tsx": `export { hello } from "greet";`},
 			want:  []string{`from"greet"`},
 		},
-		"without the extension": {
-			files:   map[string]string{"main.tsx": `import "./a";`, "a.ts": ``},
-			wantErr: `src/main.tsx imports "./a", which a browser cannot load; add "ts-resolve"`,
+		"without the extension, as TypeScript resolves it": {
+			files: map[string]string{"main.tsx": `import "./a";`, "a.ts": `console.log(7);`},
+			want:  []string{`console.log(7)`},
 		},
 		"missing file": {
 			files:   map[string]string{"main.tsx": `import "./gone.ts";`},

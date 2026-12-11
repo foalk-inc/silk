@@ -102,18 +102,6 @@ export default function Plugins() {
         file of your own app runs as Tailwind would run it. Tailwind 3 is not supported.
       </p>
 
-      <h2 data-since="0.4.0">ts-resolve</h2>
-      <p data-since="0.4.0">
-        A browser loads exactly the file an import names. With this plugin your app's own imports
-        may be written as TypeScript resolves them with{" "}
-        <code>moduleResolution: "bundler"</code>: without the extension (<code>./App</code>), naming
-        a folder for its index file (<code>./components</code>), or through an alias such as{" "}
-        <code>@/lib/utils</code>. Declare aliases in <code>package.json</code>, under{" "}
-        <code>"udone": {"{"} "compilerOptions": {"{"} "paths": ... {"}"} {"}"}</code>
-        ; udone reads no <code>tsconfig.json</code>. <code>dev</code> and <code>build</code>{" "}
-        rewrite each one to the file it means. Packages are served as published.
-      </p>
-
       <h2 data-since="0.4.0">css-import</h2>
       <p data-since="0.4.0">
         Lets a module <code>import "./index.css"</code>, as bundlers do: the import adds the style

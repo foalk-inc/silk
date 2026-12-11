@@ -18,6 +18,7 @@ func TestServer_Source_Compat(t *testing.T) {
 	for name, content := range map[string]string{
 		"src/main.js":   `import "./other"; import "./style.css";`,
 		"src/other.js":  ``,
+		"src/plain.js":  `import "./other";`,
 		"src/style.css": `p {}`,
 		"src/icon.js":   `import logo from "./logo.svg"; console.log(logo);`,
 		"src/logo.svg":  `<svg/>`,
@@ -26,7 +27,7 @@ func TestServer_Source_Compat(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
 		require.NoError(t, os.WriteFile(file, []byte(content), 0o644))
 	}
-	both := compat.Imports{TS: true, CSS: true}
+	both := compat.Imports{CSS: true}
 	tests := map[string]struct {
 		compat compat.Imports
 		path   string
@@ -40,7 +41,8 @@ func TestServer_Source_Compat(t *testing.T) {
 		"without plugins, as is":    {path: "/src/other.js", status: http.StatusOK},
 		"an asset, without plugins": {path: "/src/icon.js", status: http.StatusOK, body: []string{`new URL("./logo.svg", import.meta.url).href`}},
 		"the asset":                 {path: "/src/logo.svg", status: http.StatusOK, body: []string{"<svg/>"}},
-		"without plugins, refused":  {path: "/src/main.js", status: http.StatusInternalServerError, body: []string{compat.TSPlugin}},
+		"without plugins, resolved": {path: "/src/plain.js", status: http.StatusOK, body: []string{`"./other.js"`}},
+		"without plugins, refused":  {path: "/src/main.js", status: http.StatusInternalServerError, body: []string{compat.CSSPlugin}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

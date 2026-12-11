@@ -176,11 +176,13 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 			if !strings.HasPrefix(rel, "src/") {
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is outside src: only what is under src is served", importer, args.Path)
 			}
-			if needs := imports.Needs(importer, args.Path, rel, with); len(needs) > 0 {
+			if needs := imports.Needs(rel, with); len(needs) > 0 {
 				return api.OnResolveResult{}, compat.Missing(importer, args.Path, needs)
 			}
 			switch {
 			case with:
+				// The web's own kind of import, of a file copyApp copies.
+				return api.OnResolveResult{Path: pathMark + builtName(rel), External: true}, nil
 			case strings.HasSuffix(rel, ".module.css"):
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q: CSS modules are not supported", importer, args.Path)
 			case compat.IsAsset(rel):
@@ -191,10 +193,8 @@ func appModules(ctx context.Context, c compiler, imports compat.Imports, env vit
 				return api.OnResolveResult{Path: pathMark + rel + ".js", External: true}, nil
 			case module(file):
 				return api.OnResolveResult{Path: file}, nil
-			case imports.Any():
-				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
 			}
-			return api.OnResolveResult{Path: pathMark + builtName(rel), External: true}, nil
+			return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: assetNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			// Its URL is the file's own, as in dev.
