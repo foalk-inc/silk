@@ -1,0 +1,161 @@
+package baseline_test
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/foalk-inc/udone/internal/baseline"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// data is web-features' data.json, cut down to what the tests read.
+const data = `{
+  "browsers": {
+    "chrome": {"name": "Chrome"}, "chrome_android": {"name": "Chrome Android"}, "edge": {"name": "Edge"},
+    "firefox": {"name": "Firefox"}, "firefox_android": {"name": "Firefox for Android"},
+    "safari": {"name": "Safari"}, "safari_ios": {"name": "Safari on iOS"}
+  },
+  "features": {
+    "fetch": {"kind": "feature", "name": "Fetch", "status": {"by_compat_key": {
+      "api.fetch": {"baseline": "high", "baseline_low_date": "≤2017-03-27", "baseline_high_date": "≤2019-09-27",
+        "support": {"chrome": "42", "chrome_android": "42", "edge": "≤14", "firefox": "39", "firefox_android": "39", "safari": "10.1", "safari_ios": "10.3"}}}}},
+    "view-transitions": {"kind": "feature", "name": "View transitions", "status": {"by_compat_key": {
+      "api.Document.startViewTransition": {"baseline": "low", "baseline_low_date": "2025-10-14",
+        "support": {"chrome": "111", "chrome_android": "111", "edge": "111", "firefox": "144", "firefox_android": "144", "safari": "18", "safari_ios": "18"}}}}},
+    "navigation": {"kind": "feature", "name": "Navigation API", "status": {"by_compat_key": {
+      "api.Navigation.navigate": {"baseline": false,
+        "support": {"chrome": "102", "chrome_android": "102", "edge": "102", "firefox": "147", "firefox_android": "147"}}}}},
+    "old": {"kind": "moved", "redirect_target": "fetch"}
+  }
+}`
+
+func load(t *testing.T) *baseline.Data {
+	t.Helper()
+	d, err := baseline.Parse([]byte(data))
+	require.NoError(t, err)
+	return d
+}
+
+func use(t *testing.T, d *baseline.Data, key string, line int) baseline.Use {
+	t.Helper()
+	s, ok := d.Lookup(key)
+	require.True(t, ok, key)
+	return baseline.Use{File: "src/main.ts", Line: line, Col: 1, Status: s}
+}
+
+func TestParse(t *testing.T) {
+	d := load(t)
+
+	s, ok := d.Lookup("api.Document.startViewTransition")
+	require.True(t, ok)
+	assert.Equal(t, baseline.Status{
+		Key: "api.Document.startViewTransition", Feature: "View transitions", Level: baseline.Newly, LowDate: "2025-10-14",
+		Support: map[string]string{"chrome": "111", "chrome_android": "111", "edge": "111", "firefox": "144", "firefox_android": "144", "safari": "18", "safari_ios": "18"},
+	}, s)
+	assert.Equal(t, "Chrome", d.Browsers[0].Name)
+	assert.Len(t, d.Browsers, 7)
+}
+
+func TestParseTarget(t *testing.T) {
+	tests := map[string]struct {
+		raw     string
+		want    baseline.Target
+		wantErr bool
+	}{
+		"widely":   {raw: `"widely"`, want: baseline.Target{Level: baseline.Widely}},
+		"newly":    {raw: `"newly"`, want: baseline.Target{Level: baseline.Newly}},
+		"a year":   {raw: `2024`, want: baseline.Target{Level: baseline.Newly, Year: 2024}},
+		"a word":   {raw: `"often"`, wantErr: true},
+		"too soon": {raw: `1999`, wantErr: true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := baseline.ParseTarget(json.RawMessage(tt.raw))
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestTarget_Allows(t *testing.T) {
+	d := load(t)
+	fetch, _ := d.Lookup("api.fetch")
+	transition, _ := d.Lookup("api.Document.startViewTransition")
+	navigate, _ := d.Lookup("api.Navigation.navigate")
+	tests := map[string]struct {
+		target baseline.Target
+		want   []bool // fetch, transition, navigate
+	}{
+		"widely":     {target: baseline.Target{Level: baseline.Widely}, want: []bool{true, false, false}},
+		"newly":      {target: baseline.Target{Level: baseline.Newly}, want: []bool{true, true, false}},
+		"2025":       {target: baseline.Target{Level: baseline.Newly, Year: 2025}, want: []bool{true, true, false}},
+		"2024":       {target: baseline.Target{Level: baseline.Newly, Year: 2024}, want: []bool{true, false, false}},
+		"2017, ≤ in": {target: baseline.Target{Level: baseline.Newly, Year: 2017}, want: []bool{true, false, false}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got := []bool{tt.target.Allows(fetch), tt.target.Allows(transition), tt.target.Allows(navigate)}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestViolations(t *testing.T) {
+	d := load(t)
+	uses := []baseline.Use{use(t, d, "api.fetch", 1), use(t, d, "api.Document.startViewTransition", 2), use(t, d, "api.Navigation.navigate", 3)}
+
+	got := d.Violations(baseline.Target{Level: baseline.Widely}, uses)
+
+	assert.Equal(t, []string{
+		`src/main.ts:2:1: Document.startViewTransition (View transitions) is Baseline 2025 (newly available), beyond the baseline of "widely": Chrome 111, Chrome Android 111, Edge 111, Firefox 144, Firefox for Android 144, Safari 18, Safari on iOS 18`,
+		`src/main.ts:3:1: Navigation.navigate (Navigation API) is not Baseline (limited availability), beyond the baseline of "widely": Chrome 102, Chrome Android 102, Edge 102, Firefox 147, Firefox for Android 147, Safari no, Safari on iOS no`,
+	}, got)
+}
+
+func TestRequirements(t *testing.T) {
+	d := load(t)
+	fetch, transition, navigate := use(t, d, "api.fetch", 1), use(t, d, "api.Document.startViewTransition", 2), use(t, d, "api.Navigation.navigate", 3)
+
+	got := d.Requirements([]baseline.Use{fetch, transition, navigate})
+
+	versions := map[string]string{}
+	by := map[string]string{}
+	for _, r := range got {
+		versions[r.ID] = r.Version
+		by[r.ID] = r.By.Key
+	}
+	assert.Equal(t, map[string]string{
+		"chrome": "111", "chrome_android": "111", "edge": "111", "firefox": "147", "firefox_android": "147", "safari": "", "safari_ios": "",
+	}, versions, "the newest version any use needs; none where one is not supported")
+	assert.Equal(t, "api.Navigation.navigate", by["safari"])
+	assert.Equal(t, "api.Document.startViewTransition", by["chrome"])
+
+	edge := d.Requirements([]baseline.Use{fetch})[2]
+	assert.Equal(t, "14", edge.Version, "≤ is dropped")
+	assert.Nil(t, d.Requirements(nil)[0].By, "nothing used, nothing needed")
+}
+
+func TestRequirements_VersionsAsNumbers(t *testing.T) {
+	d := load(t)
+	a, b := use(t, d, "api.fetch", 1), use(t, d, "api.fetch", 2)
+	a.Support = map[string]string{"safari": "9.1"}
+	b.Support = map[string]string{"safari": "10"}
+
+	got := d.Requirements([]baseline.Use{a, b})[5]
+
+	assert.Equal(t, "10", got.Version)
+}
+
+func TestName(t *testing.T) {
+	assert.Equal(t, "Document.startViewTransition", baseline.Name("api.Document.startViewTransition"))
+	assert.Equal(t, "Array.at", baseline.Name("javascript.builtins.Array.at"))
+	assert.Equal(t, "ResizeObserver()", baseline.Name("api.ResizeObserver.ResizeObserver"))
+	assert.Equal(t, "structuredClone", baseline.Name("api.structuredClone"))
+}

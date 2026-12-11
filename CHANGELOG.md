@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `udone check` reports the app's type errors, one a line as `path:line:col: message`, and exits with 1 when there are any, as `go vet` does. TypeScript 7's compiler is built into udone, so it needs no Node.js, no `tsconfig.json` and no `node_modules`, and writes nothing into the app.
+- `udone check` knows which browsers support the web features your app uses, from web-features, the data behind Baseline on caniuse.com and MDN. With `"udone": {"baseline": "widely"}` in `package.json` (or `"newly"`, or a year such as `2024`), it reports each use beyond it, such as `document.startViewTransition` under `"widely"`, with the first version of each browser that supports it. `udone check -browsers` prints the earliest version of each browser that runs the app, and the use that needs it.
 
 ### Changed
 

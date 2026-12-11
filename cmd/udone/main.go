@@ -52,8 +52,10 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
@@ -87,7 +89,8 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
-  udone check [flags] [DIR]  report the app's type errors
+  udone check [flags] [DIR]  report the app's type errors, and web features
+                             beyond its baseline (-browsers: the browsers it needs)
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -102,7 +105,7 @@ var commands = []string{"new", "dev", "build", "check", "tidy"}
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose                                     bool
+	update, verbose, browsers                           bool
 }
 
 func main() {
@@ -233,6 +236,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 		set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
+	case "check":
+		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -393,15 +398,38 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
-		lines, err := check.Check(ctx, check.Config{
+		var target *baseline.Target
+		if len(declared.Udone.Baseline) > 0 {
+			t, err := baseline.ParseTarget(declared.Udone.Baseline)
+			if err != nil {
+				return err
+			}
+			target = &t
+		}
+		var data *baseline.Data
+		if target != nil || cfg.browsers {
+			if data, err = webFeatures(ctx, client, cacheDir); err != nil {
+				return err
+			}
+		}
+		result, err := check.Check(ctx, check.Config{
 			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: data,
 		})
 		if err != nil {
 			return err
 		}
+		lines := result.Errors
+		if target != nil {
+			lines = append(lines, data.Violations(*target, result.Uses)...)
+		}
 		for _, line := range lines {
 			fmt.Println(line)
+		}
+		if cfg.browsers {
+			if err := printRequirements(os.Stdout, data.Requirements(result.Uses)); err != nil {
+				return err
+			}
 		}
 		if len(lines) > 0 {
 			return errTypeErrors
@@ -633,6 +661,36 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 
 // treeDir holds the unpacked packages of one lock content, so that a version
 // change never collides.
+// webFeatures reads the data of web-features, fetched into the cache once.
+func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*baseline.Data, error) {
+	dir := filepath.Join(cacheDir, "web-features", baseline.Package.Version)
+	if err := client.Fetch(ctx, cacheDir, dir, []npm.Package{baseline.Package}); err != nil {
+		return nil, err
+	}
+	return baseline.Load(filepath.Join(dir, "web-features", "data.json"))
+}
+
+// printRequirements writes a table of the earliest version of each browser
+// that the app needs, with the feature that needs it.
+func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, r := range reqs {
+		version, by := r.Version, ""
+		switch {
+		case r.By == nil:
+			version = "any"
+		case version == "":
+			version = "none"
+		}
+		if r.By != nil {
+			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.Feature, r.By.Pos())
+		}
+		// tabwriter returns the error of w at Flush.
+		_, _ = fmt.Fprintf(tw, "%s\t%s%s\n", r.Name, version, by)
+	}
+	return tw.Flush()
+}
+
 func treeDir(cacheDir, lockID string) string {
 	return filepath.Join(cacheDir, "trees", lockID)
 }

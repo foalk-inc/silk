@@ -1,0 +1,150 @@
+package check
+
+import (
+	"context"
+	"strings"
+
+	"github.com/foalk-inc/udone/internal/baseline"
+
+	"github.com/foalk-inc/udone/internal/tsgo/ast"
+	"github.com/foalk-inc/udone/internal/tsgo/checker"
+	"github.com/foalk-inc/udone/internal/tsgo/compiler"
+	"github.com/foalk-inc/udone/internal/tsgo/scanner"
+)
+
+// features finds where the app's own source uses a feature of the web
+// platform that d knows, such as a method of the DOM or of a JavaScript
+// built-in. Only what TypeScript's own declarations (lib.dom.d.ts and the
+// like) declare is a feature: what a package declares is not.
+func features(ctx context.Context, program *compiler.Program, app string, d *baseline.Data) []baseline.Use {
+	c, done := program.GetTypeChecker(ctx)
+	defer done()
+	f := finder{program: program, checker: c, data: d}
+	var uses []baseline.Use
+	for _, file := range program.GetSourceFiles() {
+		if program.IsSourceFileDefaultLibrary(file.Path()) || program.IsSourceFileFromExternalLibrary(file) ||
+			strings.Contains(file.FileName(), "/node_modules/") {
+			continue
+		}
+		name := strings.TrimPrefix(file.FileName(), app+"/")
+		var visit ast.Visitor
+		visit = func(n *ast.Node) bool {
+			if ast.IsIdentifier(n) {
+				if s, ok := f.status(n); ok {
+					line, character := scanner.GetECMALineAndUTF16CharacterOfPosition(file, scanner.GetTokenPosOfNode(n, file, false))
+					uses = append(uses, baseline.Use{File: name, Line: line + 1, Col: int(character) + 1, Status: s})
+				}
+			}
+			n.ForEachChild(visit)
+			return false
+		}
+		file.AsNode().ForEachChild(visit)
+	}
+	baseline.Sort(uses)
+	return uses
+}
+
+type finder struct {
+	program *compiler.Program
+	checker *checker.Checker
+	data    *baseline.Data
+}
+
+// status is that of the feature identifier id uses, if any.
+func (f finder) status(id *ast.Node) (baseline.Status, bool) {
+	if ast.IsPartOfTypeNode(id) || ast.IsPartOfTypeQuery(id) || ast.IsDeclarationName(id) {
+		return baseline.Status{}, false
+	}
+	symbol := f.checker.GetSymbolAtLocation(id)
+	if symbol == nil || symbol.Flags&ast.SymbolFlagsAlias != 0 || !f.inLib(symbol) {
+		return baseline.Status{}, false
+	}
+	for _, key := range f.keys(id, symbol) {
+		if s, ok := f.data.Lookup(key); ok {
+			return s, true
+		}
+	}
+	return baseline.Status{}, false
+}
+
+// keys are those that may name what id refers to, most specific first.
+//
+// The keys of browser-compat-data name a member by the interface the web
+// platform puts it on, which is not always where lib.dom.d.ts declares it:
+// Element.append is declared by the mixin ParentNode, and console.log by an
+// interface Console. So a member is looked up by its object, then by each
+// type the object's type extends, then by where it is declared.
+func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
+	name := id.Text()
+	parent := id.Parent
+	var keys []string
+	add := func(owner string) {
+		owner = strings.TrimSuffix(owner, "Constructor") // ArrayConstructor holds Array's statics
+		keys = append(keys, "api."+owner+"."+name, "javascript.builtins."+owner+"."+name)
+		if typedArrays[owner] {
+			keys = append(keys, "javascript.builtins.TypedArray."+name)
+		}
+	}
+	switch {
+	case ast.IsPropertyAccessExpression(parent) && parent.Name() == id:
+		object := parent.Expression()
+		if ast.IsIdentifier(object) {
+			if s := f.checker.GetSymbolAtLocation(object); s != nil && s.Parent == nil && f.inLib(s) {
+				add(object.Text()) // a global, such as console or CSS
+			}
+		}
+		for _, owner := range f.typeNames(f.checker.GetTypeAtLocation(object)) {
+			add(owner)
+		}
+		if symbol.Parent != nil {
+			add(symbol.Parent.Name)
+		}
+	case symbol.Parent == nil: // a global, such as fetch or ResizeObserver
+		if ast.IsNewExpression(parent) && parent.Expression() == id {
+			add(name) // its constructor
+		}
+		keys = append(keys, "api."+name, "javascript.builtins."+name)
+	}
+	return keys
+}
+
+// typeNames are the names of t's interfaces and of those they extend, nearest
+// first.
+func (f finder) typeNames(t *checker.Type) []string {
+	t = f.checker.GetApparentType(t)
+	queue := []*checker.Type{t}
+	if t.IsUnion() {
+		queue = t.Types()
+	}
+	var names []string
+	seen := map[*ast.Symbol]bool{}
+	for len(queue) > 0 && len(names) < 16 {
+		t, queue = queue[0], queue[1:]
+		s := t.Symbol()
+		if s == nil || seen[s] || s.Flags&(ast.SymbolFlagsInterface|ast.SymbolFlagsClass) == 0 || !f.inLib(s) {
+			continue
+		}
+		seen[s] = true
+		names = append(names, s.Name)
+		queue = append(queue, f.checker.GetBaseTypes(f.checker.GetDeclaredTypeOfSymbol(s))...)
+	}
+	return names
+}
+
+// inLib reports whether one of TypeScript's own declarations declares s.
+func (f finder) inLib(s *ast.Symbol) bool {
+	for _, d := range s.Declarations {
+		if file := ast.GetSourceFileOfNode(d); file != nil && f.program.IsSourceFileDefaultLibrary(file.Path()) {
+			return true
+		}
+	}
+	return false
+}
+
+// typedArrays share their methods, which browser-compat-data puts on
+// TypedArray.
+var typedArrays = map[string]bool{
+	"Int8Array": true, "Uint8Array": true, "Uint8ClampedArray": true, "Int16Array": true, "Uint16Array": true,
+	"Int32Array": true, "Uint32Array": true, "Float16Array": true, "Float32Array": true, "Float64Array": true,
+	"BigInt64Array": true, "BigUint64Array": true,
+}

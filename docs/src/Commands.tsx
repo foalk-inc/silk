@@ -33,7 +33,7 @@ const commands: readonly Command[] = [
   {
     name: "check",
     body:
-      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. TypeScript 7's compiler is built into udone. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does.",
+      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. TypeScript 7's compiler is built into udone. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does. With \"udone\": {\"baseline\": \"widely\"} in package.json (or \"newly\", or a year such as 2024), check also reports each use of a web feature beyond that Baseline, such as document.startViewTransition, with the first version of each browser that supports it; with -browsers it prints the earliest version of each browser that supports every feature the app uses, and the use that needs it. Only what TypeScript's own declarations declare counts: the DOM, the other web APIs and JavaScript's built-ins, not packages or CSS. The data is web-features (what caniuse.com and MDN show as Baseline), fetched into the cache once, at a version udone pins.",
     since: "0.5.0",
   },
   {
@@ -77,6 +77,11 @@ const flags = [
     body: "dev only: where it listens. Default: 127.0.0.1:5199.",
   },
   { name: "-out", value: "dir", body: "build only: where it writes. Default: DIR/dist." },
+  {
+    name: "-browsers",
+    value: "",
+    body: "check only: also print the earliest version of each browser that supports every web feature the app uses.",
+  },
   {
     name: "-template",
     value: "name",
