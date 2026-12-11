@@ -87,7 +87,8 @@ func quote(s string) string {
 	return string(b)
 }
 
-// watch reports what changes under src/ to the pages until ctx is done.
+// watch reports what changes under src/, and index.html, to the pages until
+// ctx is done.
 func (s *server) watch(ctx context.Context) {
 	src := newSources(s.dir, s.app, s.log)
 	defer func() {

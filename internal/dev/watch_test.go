@@ -50,6 +50,12 @@ func TestSources_Run(t *testing.T) {
 			},
 			want: "src/deep/d.js",
 		},
+		"edited page": {
+			edit: func(tb testing.TB, src string) {
+				write(tb, filepath.Join(filepath.Dir(src), "index.html"), `<p class="flex">`)
+			},
+			want: "index.html",
+		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -73,6 +79,9 @@ func TestSources_Run_IgnoredFiles(t *testing.T) {
 		write(t, filepath.Join(src, ".a.css.swp"), "swap")
 		write(t, filepath.Join(src, "notes.txt"), "notes")
 		write(t, filepath.Join(src, "4913"), "") // vim's write test
+		// Files beside the page are not sources, whatever their extension.
+		write(t, filepath.Join(dir, "js.importmap.json"), "{}")
+		write(t, filepath.Join(dir, "config.js"), "export default {}")
 		// Then one source, so that something is reported.
 		write(t, filepath.Join(src, "z.css"), "p {}")
 	})
@@ -160,7 +169,7 @@ func testApp(tb testing.TB) string {
 	tb.Helper()
 	dir := tb.TempDir()
 	old := time.Now().Add(-time.Hour)
-	for _, name := range []string{"src/a.css", "src/A.tsx", "src/deep/d.js"} {
+	for _, name := range []string{"index.html", "src/a.css", "src/A.tsx", "src/deep/d.js"} {
 		file := filepath.Join(dir, filepath.FromSlash(name))
 		require.NoError(tb, os.MkdirAll(filepath.Dir(file), 0o755))
 		write(tb, file, "old")

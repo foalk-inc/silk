@@ -25,8 +25,12 @@ const (
 	pollSlow = time.Second
 )
 
-// sources follows the source files under src/ of an app: the modification
-// time and size of each, and the directories it has asked the system to watch.
+// page is the app's index.html, which dev serves and Tailwind reads for classes.
+const page = "index.html"
+
+// sources follows the source files under src/ of an app and its index.html:
+// the modification time and size of each, and the directories it has asked
+// the system to watch.
 type sources struct {
 	dir  string // the app on disk, for the watches
 	fsys fs.FS  // the same app, for reading
@@ -127,8 +131,25 @@ func (s *sources) event(e fsnotify.Event) bool {
 		}
 		return false
 	}
+	name := s.name(e.Name)
 	// Create may be a new directory, whose files only a scan finds.
-	return source(e.Name) || e.Has(fsnotify.Create)
+	return tracked(name) || e.Has(fsnotify.Create) && (name == "src" || strings.HasPrefix(name, "src/"))
+}
+
+// name is the slash name in the app of file, a path on disk.
+func (s *sources) name(file string) string {
+	rel, err := filepath.Rel(s.dir, file)
+	if err != nil {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+// tracked tells whether the file named name is the page or a source under
+// src. The app's directory is watched for the page, so it reports the other
+// files there too, such as js.importmap.json, which dev writes itself.
+func tracked(name string) bool {
+	return name == page || strings.HasPrefix(name, "src/") && source(name)
 }
 
 // source tells whether a file is one the app is built from. Editors save
@@ -142,12 +163,8 @@ func source(name string) bool {
 // that changed, rather than after settle. An empty one is left to the scan:
 // it may be half saved, truncated and not yet written.
 func (s *sources) look(file string, changed func(name string)) {
-	rel, err := filepath.Rel(s.dir, file)
-	if err != nil {
-		return
-	}
-	name := filepath.ToSlash(rel)
-	if !source(name) {
+	name := s.name(file)
+	if !tracked(name) {
 		return
 	}
 	info, err := fs.Stat(s.fsys, name)
@@ -179,9 +196,13 @@ func (s *sources) record(name string, info fs.FileInfo, changed func(name string
 }
 
 // scan walks src/, watches any directory not yet watched, and calls changed,
-// if not nil, for each source whose stamp differs from the last.
+// if not nil, for the page and each source whose stamp differs from the last.
 func (s *sources) scan(changed func(name string)) {
 	s.failed = false
+	s.watch(".")
+	if info, err := fs.Stat(s.fsys, page); err == nil && !info.IsDir() {
+		s.record(page, info, changed)
+	}
 	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
