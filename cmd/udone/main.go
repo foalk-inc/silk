@@ -1,12 +1,15 @@
-// Command udone builds React, Preact and Solid apps without Node.js: it
+// Command udone builds React, Preact, Solid and Hono apps without Node.js: it
 // resolves and fetches npm packages without node_modules, then serves every
 // module unbundled with an import map.
 //
-//	udone new [flags] DIR   write the app of -template into DIR, then tidy it
-//	udone dev [flags] [DIR] serve the app; use js.lock exactly, never write it
+//	udone new [flags] DIR      write the app of -template into DIR, then tidy it
+//	udone dev [flags] [DIR]    serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone version           print the version
+//	udone check [flags] [DIR]  check types and web features with udonels
+//	udone env [flags] [DIR]    print the app as JSON for udonels
+//	udone upgrade              replace udone with the latest release
+//	udone version              print the version
 //
 // DIR is the app, the current directory by default. Flags come before it.
 //
@@ -14,24 +17,21 @@
 // otherwise, only makes things faster: dev serves the locked packages it holds
 // locally, and the browser loads the rest from -cdn. build writes the
 // packages into its output, minified, from the cache, where it keeps them
-// minified for the next build. tidy and update also
-// record js.importmap.json, so that dev needs no package files. When the app
-// imports something the record does not cover, dev remakes the record.
+// minified for the next build. tidy also records js.importmap.json, so that dev
+// needs no package files. When the app imports something the record does not
+// cover, dev remakes the record.
 //
-// The framework is the one package.json declares: Solid (solid-js) is
-// compiled by the Solid compiler, built into this binary as WASM, React
-// (react) and Preact (preact) by esbuild's automatic JSX transform. CommonJS
-// packages, such as React, need the commonjs plugin in package.json
-// ("udone": {"plugins": ["commonjs"]}): in dev a loader then runs their files
-// in the browser as published, and build makes them ES modules. With the preact-compat plugin, code written for React
-// runs on Preact instead: react and react-dom resolve to preact/compat, and no
-// CommonJS is involved. With the react-refresh plugin, an edit of a React
-// component keeps the page's state, as React Fast Refresh does.
+// The runtime plugin in package.json ("udone": {"plugins": ["react"|"preact"|"solid"|"hono"]})
+// chooses how JSX compiles: Solid is compiled by the Solid compiler built into
+// this binary as WASM, React, Preact and Hono by esbuild's automatic JSX
+// transform. CommonJS packages need the commonjs plugin: in dev a loader runs
+// their files as published, and build makes them ES modules. With preact-compat,
+// code written for React runs on Preact instead. With react-refresh, an edit of
+// a React component keeps the page's state.
 //
-// Limits for now: one version per package name, polling file watcher, default
-// registry only; a change to package.json needs tidy and a dev restart.
-// Solid has HMR, and React with the react-refresh plugin; otherwise, and for
-// Preact, an edit reloads the page.
+// Limits for now: one version per package name, default registry only; a change
+// to package.json needs tidy and a dev restart. Solid has HMR, and React with
+// the react-refresh plugin; otherwise, and for Preact, an edit reloads the page.
 package main
 
 import (
@@ -88,8 +88,8 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
-  udone check [flags] [DIR]  report the app's type errors, and web features
-                             beyond its baseline (-browsers: the browsers it needs)
+  udone check [flags] [DIR]  report the app's type errors (-baseline widely: and
+                             web features beyond it; -browsers: the browsers it needs)
   udone env [flags] [DIR]    print the app as udonels takes it, as JSON
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
@@ -104,6 +104,7 @@ var commands = []string{"new", "dev", "build", "check", "env", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
+	baseline                                            string
 	minAge                                              time.Duration
 	update, verbose, check, browsers, webFeatures       bool
 }
@@ -154,7 +155,7 @@ func cli(args []string) int {
 }
 
 // errReported is what check returns once it has printed what it found, type
-// errors or uses of web features beyond the app's baseline: the exit status
+// errors or uses of web features beyond -baseline: the exit status
 // says it, as go vet's does.
 var errReported = errors.New("check found problems")
 
@@ -193,7 +194,10 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 		case errors.Is(err, upgrade.ErrNoAsset):
 			fmt.Printf("this release has no udonels; %s is left as it was\n", ls)
 		case err != nil:
-			return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+			if replaced {
+				return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+			}
+			return fmt.Errorf("udonels: %w", err)
 		case lsReplaced:
 			fmt.Printf("upgraded %s\n", ls)
 		}
@@ -257,6 +261,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
 		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+		set.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "env":
 		set.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
@@ -356,13 +361,16 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	jsxSource := importmap.JSXImportSource(runtime) // for the types
-	development, err := compilerFor(declared, h, false)
-	if err != nil {
-		return err
-	}
-	production, err := compilerFor(declared, h, true)
-	if err != nil {
-		return err
+	var development, production compiler
+	if cfg.command != "env" && cfg.command != "check" {
+		development, err = compilerFor(declared, h, false)
+		if err != nil {
+			return err
+		}
+		production, err = compilerFor(declared, h, true)
+		if err != nil {
+			return err
+		}
 	}
 	var added, removed []string // what tidy changed in package.json
 	if cfg.command == "tidy" {
@@ -411,8 +419,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// appEnv fetches the app's packages, and web-features if asked, and says
-	// what udonels needs to know of the app.
+	// appEnv fetches the app's packages, and web-features when withWebFeatures,
+	// and says what udonels needs to know of the app.
 	appEnv := func(ctx context.Context, withWebFeatures bool) (appenv.Env, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
@@ -424,9 +432,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		env := appenv.Env{
 			App: filepath.ToSlash(appDir), Packages: filepath.ToSlash(pkgDir), JSXImportSource: jsxSource,
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Baseline: declared.Udone.Baseline,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
 		}
-		if withWebFeatures || len(declared.Udone.Baseline) > 0 {
+		if withWebFeatures {
 			data, err := webFeatures(ctx, client, cacheDir)
 			if err != nil {
 				return appenv.Env{}, err
@@ -443,13 +451,20 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		return appenv.Write(os.Stdout, env)
 	case "check":
-		env, err := appEnv(ctx, cfg.browsers)
+		// Read before anything is fetched, so a typo fails at once.
+		if _, err := baseline.ParseTarget(cfg.baseline); err != nil {
+			return err
+		}
+		env, err := appEnv(ctx, cfg.browsers || cfg.baseline != "")
 		if err != nil {
 			return err
 		}
 		var args []string
 		if cfg.browsers {
 			args = append(args, "-browsers")
+		}
+		if cfg.baseline != "" {
+			args = append(args, "-baseline", cfg.baseline)
 		}
 		ls, err := udonels(ctx, cacheDir)
 		if err != nil {
@@ -508,12 +523,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err != nil {
 					return nil, err
 				}
+				// dev prints type errors only: a baseline is check's, -baseline.
 				env, err := appEnv(ctx, false)
 				if err != nil {
 					return nil, err
 				}
-				// dev prints type errors only: the baseline is check's.
-				env.Baseline, env.WebFeatures = nil, ""
 				return checkLines(ctx, ls, env)
 			}
 		}
@@ -535,17 +549,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	made.Lock, made.Tailwind = lockID, pin
 	// Written only after every package passed its integrity check.
-	if cfg.command == "tidy" {
-		if err := replace(manifestPath, content); err != nil {
-			return err
-		}
-		// Only now: a failure before leaves package.json as it was.
-		for _, name := range added {
-			fmt.Printf("added %s\n", name)
-		}
-		for _, name := range removed {
-			fmt.Printf("removed %s\n", name)
-		}
+	if err := replace(manifestPath, content); err != nil {
+		return err
+	}
+	// Only now: a failure before leaves package.json as it was.
+	for _, name := range added {
+		fmt.Printf("added %s\n", name)
+	}
+	for _, name := range removed {
+		fmt.Printf("removed %s\n", name)
 	}
 	if err := replace(lockPath, newLock); err != nil {
 		return err

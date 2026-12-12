@@ -58,6 +58,12 @@ const handled: readonly Handled[] = [
     since: "0.4.0",
   },
   {
+    name: "CommonJS entries in a build that no file requires",
+    body:
+      "The import points straight at the file's module, which runs its code when the page imports it and exports what the wrapper would, so the page makes one request less for each. A file that another file requires keeps its wrapper, so that its code still runs when it is first required.",
+    since: "0.5.0",
+  },
+  {
     name: "React code on Preact (preact-compat plugin)",
     body: "react and react-dom resolve to preact/compat.",
   },

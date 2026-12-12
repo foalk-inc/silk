@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/foalk-inc/udone/internal/compat"
@@ -206,15 +207,22 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 		if entry.IsDir() || !entry.Type().IsRegular() {
 			return nil
 		}
+		target := filepath.Join(outDir, rel)
+		if prior, ok := written[target]; ok {
+			if prior == filepath.ToSlash(rel) {
+				return nil // an entry, which bundle wrote
+			}
+			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
+		}
 		content, err := os.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		target := filepath.Join(outDir, rel)
-		sheet := filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/")
+		slashRel := filepath.ToSlash(rel)
+		sheet := filepath.Ext(rel) == ".css" && strings.HasPrefix(slashRel, "src/")
 		usesTailwind := false
 		if sheet {
-			if usesTailwind, err = tailwind.UsesFile(app, filepath.ToSlash(rel)); err != nil {
+			if usesTailwind, err = tailwind.UsesFile(app, slashRel); err != nil {
 				return err
 			}
 		}
@@ -224,45 +232,37 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 			return nil
 		case usesTailwind:
 			if styles == nil {
-				return tailwind.NotEnabled(filepath.ToSlash(rel))
+				return tailwind.NotEnabled(slashRel)
 			}
-			if content, err = styles.Compile(ctx, filepath.ToSlash(rel), true); err != nil {
+			if content, err = styles.Compile(ctx, slashRel, true); err != nil {
 				return err
 			}
 		case sheet:
 			minified := api.Transform(string(content), api.TransformOptions{
-				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
+				Loader: api.LoaderCSS, Sourcefile: slashRel,
 				MinifyWhitespace: true, MinifySyntax: true,
 			})
 			if len(minified.Errors) > 0 {
-				return fmt.Errorf("%s: %s", filepath.ToSlash(rel), minified.Errors[0].Text)
+				return fmt.Errorf("%s: %s", slashRel, minified.Errors[0].Text)
 			}
 			content = minified.Code
-		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+		case importmap.Compiled(filepath.Ext(rel)) && strings.HasPrefix(slashRel, "src/"):
 			return nil // bundled
-		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+		case (filepath.Ext(rel) == ".js" || filepath.Ext(rel) == ".mjs") && strings.HasPrefix(slashRel, "src/"):
 			// A plain module is copied, its imports pointed at the built
 			// files, and import.meta.env written in if a plugin gives it.
-			code, err := env.Module(filepath.ToSlash(rel), string(content))
+			code, err := env.Module(slashRel, string(content))
 			if err == nil {
-				code, err = compat.Rewrite(appDir, filepath.ToSlash(rel), code, false)
+				code, err = compat.Rewrite(appDir, slashRel, code, false)
 			}
 			if err == nil {
-				content, err = relativeImports(code)
-			}
-			for _, m := range styleModule.FindAllStringSubmatch(string(content), -1) {
-				styleModules[path.Join(path.Dir(filepath.ToSlash(rel)), m[1])] = true
+				content, err = relativeImports(appDir, slashRel, code, styleModules)
 			}
 			if err != nil {
-				return fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+				return fmt.Errorf("%s: %w", slashRel, err)
 			}
 		}
-		if prior, ok := written[target]; prior == filepath.ToSlash(rel) {
-			return nil // an entry, which bundle wrote
-		} else if ok {
-			return fmt.Errorf("%s and %s both build to %s", prior, filepath.ToSlash(rel), filepath.ToSlash(filepath.Join(filepath.Dir(rel), filepath.Base(target))))
-		}
-		written[target] = filepath.ToSlash(rel)
+		written[target] = slashRel
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
 		}
@@ -289,8 +289,9 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 	if page == nil {
 		return nil
 	}
+	linked := linkedSheets(string(page))
 	for _, sheet := range scripts.styles {
-		if !strings.Contains(string(page), `"/`+sheet+`"`) { // unless the page links it already
+		if !linked[sheet] { // unless the page links it already
 			built, ok := hashed[sheet]
 			if !ok {
 				built = sheet
@@ -298,7 +299,11 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 			head += `<link rel="stylesheet" href="./` + html.EscapeString(built) + `">`
 		}
 	}
-	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(builtPage(string(page), head, hashed)), 0o644)
+	builtHTML, err := builtPage(string(page), head, hashed)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(outDir, "index.html"), []byte(builtHTML), 0o644)
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
@@ -340,11 +345,7 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 
 // skipped reports whether rel, relative to the app, stays out of the output.
 func skipped(rel string) bool {
-	switch filepath.ToSlash(rel) {
-	case "package.json", "js.lock", "js.importmap.json", "tsconfig.json", "dist":
-		return true
-	}
-	return strings.HasPrefix(filepath.Base(rel), ".")
+	return compat.HiddenAppPath(filepath.ToSlash(rel))
 }
 
 // clearOut empties outDir when it is inside the app. One outside the app may
@@ -372,7 +373,10 @@ var rootURL = regexp.MustCompile(`\b(src|href)="/([^"/][^"]*)"`)
 // builtPage inserts head and makes the page's own URLs relative, pointing
 // those of hashed, the entries and style sheets, at the files named by their
 // content.
-func builtPage(page, head string, hashed map[string]string) string {
+func builtPage(page, head string, hashed map[string]string) (string, error) {
+	if !strings.Contains(page, "<!-- importmap -->") {
+		return "", errors.New(`index.html has no <!-- importmap --> marker; add <!-- importmap --> inside <head>, before any <script type="module">`)
+	}
 	page = rootURL.ReplaceAllStringFunc(page, func(attr string) string {
 		m := rootURL.FindStringSubmatch(attr)
 		built, ok := hashed[m[2]]
@@ -381,35 +385,80 @@ func builtPage(page, head string, hashed map[string]string) string {
 		}
 		return m[1] + `="./` + built + `"`
 	})
-	return strings.Replace(page, "<!-- importmap -->", head, 1)
+	return strings.Replace(page, "<!-- importmap -->", head, 1), nil
 }
 
-// styleModule finds, in a copied module, an import of a style sheet, which
-// compat.Rewrite points at the module beside it.
-var styleModule = regexp.MustCompile(`(?:\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*\.css)\.js"`)
+var (
+	htmlComments = regexp.MustCompile(`(?s)<!--.*?-->`)
+	linkTag      = regexp.MustCompile(`(?i)<link\b[^>]*>`)
+	styleRelAttr = regexp.MustCompile(`(?i)\brel\s*=\s*["']stylesheet["']`)
+	hrefAttr     = regexp.MustCompile(`(?i)\bhref\s*=\s*["']([^"']+)["']`)
+)
 
-// Relative specifiers in the static, side-effect and dynamic imports that the
-// compiler prints, always in double quotes.
-var relativeSpecifier = regexp.MustCompile(`(\bfrom\s*|\bimport\s*\(?\s*)"(\.\.?/[^"]*)"`)
-
-// relativeImports points relative imports at the built files: an import of
-// Counter.tsx must load Counter.js. An import still without an extension
-// names no file of the app, and is an error.
-func relativeImports(code string) ([]byte, error) {
-	var missing string
-	built := relativeSpecifier.ReplaceAllStringFunc(code, func(found string) string {
-		m := relativeSpecifier.FindStringSubmatch(found)
-		specifier := m[2]
-		switch ext := path.Ext(specifier); {
-		case ext == "":
-			missing = specifier
-		case importmap.Compiled(ext):
-			specifier = strings.TrimSuffix(specifier, ext) + ".js"
+func linkedSheets(page string) map[string]bool {
+	stripped := htmlComments.ReplaceAllString(page, "")
+	linked := map[string]bool{}
+	for _, tag := range linkTag.FindAllString(stripped, -1) {
+		if !styleRelAttr.MatchString(tag) {
+			continue
 		}
-		return m[1] + `"` + specifier + `"`
-	})
-	if missing != "" {
-		return nil, fmt.Errorf("imports %q, which is not a file of the app", missing)
+		m := hrefAttr.FindStringSubmatch(tag)
+		if m == nil {
+			continue
+		}
+		href := strings.TrimPrefix(strings.TrimPrefix(m[1], "/"), "./")
+		linked[path.Clean(href)] = true
 	}
-	return []byte(built), nil
+	return linked
+}
+
+// relativeImports points relative imports in a copied .js/.mjs module at the
+// built files: an import of Counter.tsx must load Counter.js, and a synthetic
+// style.css.js import records the style sheet to emit beside it.
+func relativeImports(appDir, file, code string, styleModules map[string]bool) ([]byte, error) {
+	dir := path.Dir(file)
+	var mu sync.Mutex
+	changed := false
+	result := api.Build(api.BuildOptions{
+		Stdin:         &api.StdinOptions{Contents: code, ResolveDir: filepath.Dir(filepath.Join(appDir, filepath.FromSlash(file))), Sourcefile: path.Base(file), Loader: api.LoaderJS},
+		AbsWorkingDir: appDir,
+		Bundle:        true, Write: false, TreeShaking: api.TreeShakingFalse,
+		Platform: api.PlatformNeutral, Format: api.FormatESModule, Charset: api.CharsetUTF8,
+		LogLevel: api.LogLevelSilent,
+		Plugins: []api.Plugin{{Name: "relative-imports", Setup: func(b api.PluginBuild) {
+			b.OnResolve(api.OnResolveOptions{Filter: `.*`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+				if args.Kind == api.ResolveEntryPoint {
+					return api.OnResolveResult{}, nil
+				}
+				specifier := args.Path
+				if strings.HasPrefix(specifier, "./") || strings.HasPrefix(specifier, "../") {
+					ext := path.Ext(specifier)
+					switch {
+					case ext == "":
+						return api.OnResolveResult{}, fmt.Errorf("imports %q, which is not a file of the app", specifier)
+					case importmap.Compiled(ext):
+						specifier = strings.TrimSuffix(specifier, ext) + ".js"
+						mu.Lock()
+						changed = true
+						mu.Unlock()
+					case strings.HasSuffix(specifier, ".css.js"):
+						rel := path.Join(dir, specifier)
+						if _, err := os.Stat(filepath.Join(appDir, filepath.FromSlash(rel))); errors.Is(err, fs.ErrNotExist) {
+							mu.Lock()
+							styleModules[strings.TrimSuffix(rel, ".js")] = true
+							mu.Unlock()
+						}
+					}
+				}
+				return api.OnResolveResult{Path: specifier, External: true}, nil
+			})
+		}}},
+	})
+	if len(result.Errors) > 0 {
+		return nil, errors.New(result.Errors[0].Text)
+	}
+	if !changed {
+		return []byte(code), nil
+	}
+	return result.OutputFiles[0].Contents, nil
 }

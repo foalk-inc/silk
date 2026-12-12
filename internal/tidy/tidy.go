@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -52,9 +53,12 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 	if err != nil {
 		return Result{}, err
 	}
-	walked, err := importmap.WalkApp(ctx, c, appDir, files)
-	if err != nil {
-		return Result{}, err
+	walked := &importmap.App{}
+	if len(files) > 0 {
+		walked, err = importmap.WalkApp(ctx, c, appDir, files)
+		if err != nil {
+			return Result{}, err
+		}
 	}
 	used := map[string]bool{}
 	for specifier := range walked.Imports {
@@ -90,7 +94,9 @@ func Tidy(ctx context.Context, c compiler, r resolver, appDir string, content, l
 
 	if len(added) > 0 {
 		// The resolver prefers a version the lock already holds, so "*" keeps it.
-		reqs := m.Reqs()
+		updated := m
+		updated.Dependencies = deps
+		reqs := updated.Reqs()
 		for _, name := range added {
 			reqs = append(reqs, name+"@*")
 		}
@@ -129,10 +135,17 @@ func versionsByName(packages []npm.Package) map[string]string {
 // sources lists every module and style sheet below src, with their text. Unlike
 // dev, tidy looks at all of them, not only what main.tsx reaches.
 func sources(appDir string) (files []string, text string, err error) {
+	srcDir := filepath.Join(appDir, "src")
+	if _, err := os.Stat(srcDir); errors.Is(err, fs.ErrNotExist) {
+		return nil, "", nil
+	}
 	var all strings.Builder
-	err = filepath.WalkDir(filepath.Join(appDir, "src"), func(name string, entry fs.DirEntry, err error) error {
+	err = filepath.WalkDir(srcDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
+		}
+		if strings.HasSuffix(name, ".d.ts") {
+			return nil
 		}
 		switch filepath.Ext(name) {
 		case ".ts", ".tsx", ".js", ".jsx", ".mjs", ".css":

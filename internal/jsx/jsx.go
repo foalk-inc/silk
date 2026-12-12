@@ -37,7 +37,7 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
 	}
-	if c.Refresh {
+	if c.Refresh && !c.Production {
 		return withRefresh(string(result.Code)), nil
 	}
 	return string(result.Code), nil
@@ -62,7 +62,7 @@ func (c Compiler) options(name string) api.TransformOptions {
 // for a .tsx file, since the name says the language. It is empty with
 // Refresh, whose output also depends on udone's own code.
 func (c Compiler) CacheKey() string {
-	if c.Refresh {
+	if c.Refresh && !c.Production {
 		return ""
 	}
 	return fmt.Sprintf("jsx %#v", c.options("x.tsx"))

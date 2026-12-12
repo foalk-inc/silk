@@ -4,6 +4,7 @@ package files
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 )
 
 // Replace writes content to name atomically and reports whether it changed
@@ -12,8 +13,24 @@ func Replace(name string, content []byte) (bool, error) {
 	if old, err := os.ReadFile(name); err == nil && bytes.Equal(old, content) {
 		return false, nil
 	}
-	if err := os.WriteFile(name+".tmp", content, 0o644); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(name), ".udone-*")
+	if err != nil {
 		return false, err
 	}
-	return true, os.Rename(name+".tmp", name)
+	tmp := f.Name()
+	_, werr := f.Write(content)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmp, 0o644)
+	}
+	if werr == nil {
+		werr = os.Rename(tmp, name)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+		return false, werr
+	}
+	return true, nil
 }

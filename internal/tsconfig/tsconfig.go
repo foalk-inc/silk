@@ -3,6 +3,7 @@
 package tsconfig
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -84,6 +85,7 @@ func aliases(name string, seen map[string]bool) (paths map[string][]string, base
 		return nil, false, ""
 	}
 	seen[name] = true
+	defer delete(seen, name)
 	f, err := Read(name)
 	if err != nil {
 		return nil, false, ""
@@ -91,16 +93,20 @@ func aliases(name string, seen map[string]bool) (paths map[string][]string, base
 	dir := filepath.Dir(name)
 	for _, parent := range f.Extends {
 		// A package's config holds no aliases of the app.
-		if !strings.HasPrefix(parent, ".") && !filepath.IsAbs(filepath.FromSlash(parent)) {
+		p := filepath.FromSlash(parent)
+		if !strings.HasPrefix(parent, ".") && !filepath.IsAbs(p) {
 			continue
 		}
-		file := filepath.Join(dir, filepath.FromSlash(parent))
+		file := p
+		if !filepath.IsAbs(p) {
+			file = filepath.Join(dir, p)
+		}
 		if filepath.Ext(file) != ".json" {
 			file += ".json"
 		}
-		p, set, b := aliases(file, seen)
-		if p != nil {
-			paths = p
+		p2, set, b := aliases(file, seen)
+		if p2 != nil {
+			paths = p2
 			if !baseSet {
 				base = b
 			}
@@ -110,7 +116,11 @@ func aliases(name string, seen map[string]bool) (paths map[string][]string, base
 		}
 	}
 	if f.CompilerOptions.BaseURL != nil {
-		baseSet, base = true, filepath.Join(dir, filepath.FromSlash(*f.CompilerOptions.BaseURL))
+		b := filepath.FromSlash(*f.CompilerOptions.BaseURL)
+		if !filepath.IsAbs(b) {
+			b = filepath.Join(dir, b)
+		}
+		baseSet, base = true, b
 	}
 	if f.CompilerOptions.Paths != nil {
 		paths = f.CompilerOptions.Paths
@@ -124,6 +134,7 @@ func aliases(name string, seen map[string]bool) (paths map[string][]string, base
 // standard turns the JSON with comments and trailing commas that
 // tsconfig.json may hold into standard JSON.
 func standard(content []byte) []byte {
+	content = bytes.TrimPrefix(content, []byte("\uFEFF"))
 	out := make([]byte, 0, len(content))
 	for i := 0; i < len(content); i++ {
 		switch c := content[i]; {
@@ -145,7 +156,7 @@ func standard(content []byte) []byte {
 		case c == '/' && i+1 < len(content) && content[i+1] == '*':
 			end := strings.Index(string(content[i+2:]), "*/")
 			if end < 0 {
-				return out
+				return append(out, content[i:]...) // leave unterminated comment so JSON fails
 			}
 			i += end + 3
 			out = append(out, ' ')

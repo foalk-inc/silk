@@ -23,11 +23,11 @@ func features(ctx context.Context, program *compiler.Program, app string, d *bas
 	f := finder{program: program, checker: c, data: d}
 	var uses []baseline.Use
 	for _, file := range program.GetSourceFiles() {
-		name := strings.TrimPrefix(file.FileName(), app+"/")
+		name := relAppPath(app, file.FileName())
 		// A package's own .ts is not an external library: its path says
 		// it is a package's, as format finds.
 		if program.IsSourceFileDefaultLibrary(file.Path()) || program.IsSourceFileFromExternalLibrary(file) ||
-			name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
+			name == envTypesName || name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
 			continue
 		}
 		text := []byte(file.Text())
@@ -73,7 +73,35 @@ type finder struct {
 
 // status is that of the feature identifier id uses, if any.
 func (f finder) status(id *ast.Node) (baseline.Status, bool) {
-	if ast.IsPartOfTypeNode(id) || ast.IsPartOfTypeQuery(id) || ast.IsDeclarationName(id) {
+	if ast.IsPartOfTypeNode(id) || ast.IsPartOfTypeQuery(id) {
+		return baseline.Status{}, false
+	}
+	parent := id.Parent
+	shorthand := ast.IsShorthandPropertyAssignment(parent)
+	binding := ast.IsBindingElement(parent) && parent.PropertyName() == nil && ast.IsObjectBindingPattern(parent.Parent)
+	if ast.IsDeclarationName(id) && !shorthand && !binding {
+		return baseline.Status{}, false
+	}
+	if shorthand {
+		// In `{ fetch }`, the shorthand value reference is the global/outer symbol.
+		if vs := f.checker.GetShorthandAssignmentValueSymbol(parent); vs != nil && vs.Flags&ast.SymbolFlagsAlias == 0 && f.inLib(vs) {
+			for _, key := range f.keys(id, vs) {
+				if s, ok := f.data.Lookup(key); ok {
+					return s, true
+				}
+			}
+		}
+		return baseline.Status{}, false
+	}
+	if binding {
+		for _, owner := range f.typeNames(f.checker.GetTypeAtLocation(parent.Parent)) {
+			owner = strings.TrimSuffix(owner, "Constructor")
+			for _, k := range []string{"api." + owner + "." + id.Text(), "javascript.builtins." + owner + "." + id.Text()} {
+				if s, ok := f.data.Lookup(k); ok {
+					return s, true
+				}
+			}
+		}
 		return baseline.Status{}, false
 	}
 	symbol := f.checker.GetSymbolAtLocation(id)
@@ -114,11 +142,18 @@ func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
 			if s := f.checker.GetSymbolAtLocation(object); s != nil && s.Parent == nil && f.inLib(s) {
 				add(object.Text()) // a global, such as console or CSS
 			}
+		} else if ast.IsPropertyAccessExpression(object) && ast.IsIdentifier(object.Expression()) {
+			if s := f.checker.GetSymbolAtLocation(object.Expression()); s != nil && s.Parent == nil && f.inLib(s) {
+				add(object.Expression().Text() + "." + object.Name().Text())
+			}
 		}
 		for _, owner := range f.typeNames(f.checker.GetTypeAtLocation(object)) {
 			add(owner)
 		}
 		if symbol.Parent != nil {
+			if symbol.Parent.Parent != nil && symbol.Parent.Parent.Name != "" {
+				add(symbol.Parent.Parent.Name + "." + symbol.Parent.Name)
+			}
 			add(symbol.Parent.Name)
 		}
 		// Declared by the global object itself, or by a mixin of it, such as
@@ -142,9 +177,10 @@ func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
 func (f finder) typeNames(t *checker.Type) []string {
 	var names []string
 	seen := map[*ast.Symbol]bool{}
-	queue := []*checker.Type{f.checker.GetApparentType(t)}
+	queue := []*checker.Type{t}
 	for len(queue) > 0 {
 		t, queue = queue[0], queue[1:]
+		t = f.checker.GetApparentType(t)
 		if t.Flags()&checker.TypeFlagsUnionOrIntersection != 0 {
 			queue = append(queue, t.Types()...)
 			continue

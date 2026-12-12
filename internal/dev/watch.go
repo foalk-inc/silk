@@ -25,12 +25,9 @@ const (
 	pollSlow = time.Second
 )
 
-// page is the app's index.html, which dev serves and Tailwind reads for classes.
-const page = "index.html"
-
-// sources follows the source files under src/ of an app and its index.html:
-// the modification time and size of each, and the directories it has asked
-// the system to watch.
+// sources follows the source files under src/ of an app, and its index.html,
+// which Tailwind reads for classes too. It keeps the modification time and
+// size of each, and the directories it has asked the system to watch.
 type sources struct {
 	dir  string // the app on disk, for the watches
 	fsys fs.FS  // the same app, for reading
@@ -117,21 +114,19 @@ func (s *sources) interval() time.Duration {
 
 // event tells whether e may have changed a source.
 func (s *sources) event(e fsnotify.Event) bool {
+	name := s.name(e.Name)
 	if e.Has(fsnotify.Remove) || e.Has(fsnotify.Rename) {
 		// A directory that goes loses its watch; one that comes back needs a
-		// new one. Its files were seen to change before, if they did. A
-		// directory moved away reports only itself, not those under it.
-		if rel, err := filepath.Rel(s.dir, e.Name); err == nil {
-			gone := filepath.ToSlash(rel)
-			for name := range s.watched {
-				if name == gone || strings.HasPrefix(name, gone+"/") {
-					delete(s.watched, name)
-				}
+		// new one. A directory moved away reports only itself, not those under it.
+		for w := range s.watched {
+			if w == name || strings.HasPrefix(w, name+"/") {
+				delete(s.watched, w)
 			}
 		}
-		return false
+		if tracked(name) || name == "src" || strings.HasPrefix(name, "src/") {
+			return true
+		}
 	}
-	name := s.name(e.Name)
 	// Create may be a new directory, whose files only a scan finds.
 	return tracked(name) || e.Has(fsnotify.Create) && (name == "src" || strings.HasPrefix(name, "src/"))
 }
@@ -145,18 +140,18 @@ func (s *sources) name(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-// tracked tells whether the file named name is the page or a source under
-// src. The app's directory is watched for the page, so it reports the other
+// tracked tells whether the file named name is index.html or a source under
+// src. The app's directory is watched for index.html, so it reports the other
 // files there too, such as js.importmap.json, which dev writes itself.
 func tracked(name string) bool {
-	return name == page || strings.HasPrefix(name, "src/") && source(name)
+	return name == "index.html" || strings.HasPrefix(name, "src/") && source(name)
 }
 
 // source tells whether a file is one the app is built from. Editors save
 // through temporary files, which are not.
 func source(name string) bool {
 	ext := path.Ext(filepath.ToSlash(name))
-	return ext == ".css" || ext == ".js" || importmap.Compiled(ext)
+	return ext == ".css" || ext == ".js" || ext == ".mjs" || importmap.Compiled(ext)
 }
 
 // look calls changed at once if the file a notification names is a source
@@ -196,16 +191,24 @@ func (s *sources) record(name string, info fs.FileInfo, changed func(name string
 }
 
 // scan walks src/, watches any directory not yet watched, and calls changed,
-// if not nil, for the page and each source whose stamp differs from the last.
+// if not nil, for index.html and each source whose stamp differs from the last.
 func (s *sources) scan(changed func(name string)) {
 	s.failed = false
 	s.watch(".")
-	if info, err := fs.Stat(s.fsys, page); err == nil && !info.IsDir() {
-		s.record(page, info, changed)
+	if info, err := fs.Stat(s.fsys, "index.html"); err == nil && !info.IsDir() {
+		s.record("index.html", info, changed)
 	}
+	seen := map[string]bool{}
 	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			s.log.Debug("watch", "err", err)
+			return nil
+		}
+		if name != "src" && strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if entry.IsDir() {
 			s.watch(name)
@@ -216,13 +219,23 @@ func (s *sources) scan(changed func(name string)) {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			return err
+			s.log.Debug("watch", "err", err)
+			return nil
 		}
+		seen[name] = true
 		s.record(name, info, changed)
 		return nil
 	})
 	if err != nil {
 		s.log.Debug("watch", "err", err) // editors briefly rename files
+	}
+	for name := range s.modified {
+		if strings.HasPrefix(name, "src/") && !seen[name] {
+			delete(s.modified, name)
+			if changed != nil {
+				changed(name)
+			}
+		}
 	}
 }
 

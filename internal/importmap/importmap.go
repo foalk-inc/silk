@@ -246,9 +246,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 					return api.OnResolveResult{}, nil
 				}
 				// An alias of tsconfig.json names a file of the app, not a package.
-				if rel, err := filepath.Rel(appDir, args.Importer); err == nil && filepath.IsLocal(rel) && args.Namespace == "file" {
-					if target, ok := resolveApp(args); ok {
-						return api.OnResolveResult{Path: target}, nil
+				if relPkg, err := filepath.Rel(pkgDir, args.Importer); err != nil || !filepath.IsLocal(relPkg) {
+					if rel, err := filepath.Rel(appDir, args.Importer); err == nil && filepath.IsLocal(rel) && args.Namespace == "file" {
+						if target, ok := resolveApp(args); ok {
+							return api.OnResolveResult{Path: target}, nil
+						}
 					}
 				}
 				// A wrapper imports package files by path, whether or not the
@@ -359,11 +361,14 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	isBarrel := func(file string) bool { return strings.HasPrefix(file, barrelNamespace+":") }
 	// appName is the name of a file of the app, relative to it.
 	appName := func(file string) (string, bool) {
-		if isBarrel(file) {
+		if isBarrel(file) || filepath.IsLocal(file) {
 			return "", false
 		}
 		if !filepath.IsAbs(file) {
 			file = filepath.Join(pkgDir, filepath.FromSlash(file))
+		}
+		if rel, err := filepath.Rel(pkgDir, file); err == nil && filepath.IsLocal(rel) {
+			return "", false
 		}
 		rel, err := filepath.Rel(appDir, file)
 		return filepath.ToSlash(rel), err == nil && filepath.IsLocal(rel)
@@ -392,12 +397,25 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 		}
 	}
 	entries := map[string]bool{} // the CommonJS files that specifiers load
+	var seenRuntime string
 	for file, input := range meta.Inputs {
 		if isBarrel(file) {
 			for _, imp := range input.Imports {
-				if made.Imports[imp.Original], err = versioned(imp.Path); err != nil {
+				target, err := versioned(imp.Path)
+				if err != nil {
 					return nil, err
 				}
+				if isCommonJS(imp.Path) {
+					if !commonJS {
+						need(CommonJSPlugin, fmt.Sprintf("%s imports %q", file, imp.Original))
+						continue
+					}
+					if !slices.Contains(made.CommonJS, imp.Original) {
+						made.CommonJS = append(made.CommonJS, imp.Original)
+					}
+					entries[target] = true
+				}
+				made.Imports[imp.Original] = target
 			}
 			continue
 		}
@@ -480,8 +498,12 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				}
 				continue
 			}
-			if ext := path.Ext(imp.Path); ofApp && (ext == ".css" || ext == ".json") && len(imp.With) == 0 {
-				return nil, fmt.Errorf("%s imports %q, a %s file of a package, which a browser cannot load as a module", importer, imp.Original, ext)
+			if ext := path.Ext(imp.Path); (ext == ".css" || ext == ".json") && len(imp.With) == 0 {
+				src := file
+				if ofApp {
+					src = importer
+				}
+				return nil, fmt.Errorf("%s imports %q, a %s file of a package, which a browser cannot load as a module", src, imp.Original, ext)
 			}
 			if strings.HasPrefix(imp.Original, ".") {
 				// A browser loads the file as written, without trying
@@ -509,6 +531,10 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				if runtime != "" {
 					return nil, fmt.Errorf("%s imports %q, which is for %s, but the app's runtime plugin is %s: its JSX compiles for one framework", importer, imp.Original, r, runtime)
 				}
+				if seenRuntime != "" && seenRuntime != r {
+					return nil, fmt.Errorf("%s imports %q (for %s), but another module imports %s: an app can use only one runtime framework", importer, imp.Original, r, seenRuntime)
+				}
+				seenRuntime = r
 				need(r, fmt.Sprintf("%s imports %q", importer, imp.Original))
 			}
 			if isBarrel(imp.Path) {
@@ -557,7 +583,7 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 			}
 			if isCommonJS(file) {
 				stack = append(stack, name)
-			} else {
+			} else if path.Ext(file) != ".json" {
 				made.Preload = append(made.Preload, name)
 			}
 		}
@@ -646,9 +672,6 @@ type App struct {
 	Names map[string][]string
 	// Whole names, by specifier, a module that uses it as a whole.
 	Whole map[string]string
-	// Static lists, sorted, the modules, relative to the app, that the entries
-	// reach through static imports, the entries not included.
-	Static []string
 	// Files are the files of the app the walk read, relative to it: the
 	// entries and all they reach.
 	Files map[string]bool
@@ -698,21 +721,12 @@ func WalkApp(ctx context.Context, c compiler, appDir string, entries []string) (
 	if err := json.Unmarshal([]byte(result.Metafile), &meta); err != nil {
 		return nil, err
 	}
-	roots := make([]string, len(entries))
-	for i, entry := range entries {
-		roots[i] = metaName(appDir, entry)
-	}
-	app := &App{Imports: found, Files: map[string]bool{}}
-	app.Names, app.Whole = importedNames(result.OutputFiles, found)
+	inputs := make(map[string]bool, len(meta.Inputs))
 	for file := range meta.Inputs {
-		app.Files[file] = true
+		inputs[file] = true
 	}
-	for file := range meta.static(roots) {
-		if !slices.Contains(roots, file) {
-			app.Static = append(app.Static, file)
-		}
-	}
-	slices.Sort(app.Static)
+	app := &App{Imports: found, Files: inputs}
+	app.Names, app.Whole = importedNames(result.OutputFiles, inputs, found)
 	return app, nil
 }
 

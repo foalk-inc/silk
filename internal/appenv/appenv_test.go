@@ -13,7 +13,7 @@ func TestWrite_Read(t *testing.T) {
 	want := Env{
 		App: "/app", Packages: "/cache/trees/abc", JSXImportSource: "react",
 		Aliases: map[string][]string{"@/*": {"/app/src/*"}}, Plugins: []string{"react"},
-		Baseline: []byte(`"widely"`), WebFeatures: "/cache/web-features/data.json",
+		WebFeatures: "/cache/web-features/data.json",
 	}
 	var b bytes.Buffer
 	require.NoError(t, Write(&b, want))

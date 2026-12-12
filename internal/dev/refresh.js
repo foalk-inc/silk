@@ -18,6 +18,8 @@
     };
   }
   let runtime;
+  const registered = new WeakSet();
+  const signatures = new Map(); // id -> latest signature
   // A module can be updated in place only if all it exports are components.
   const boundary = (exports) => {
     const values = Object.values(exports);
@@ -30,30 +32,34 @@
       runtime.injectIntoGlobalHook(window);
     }
     const id = url.replace(/\?.*/, "");
+    signatures.set(id, signature);
     const register = (type, name) => {
+      registered.add(type);
       runtime.register(type, `${id} ${name}`);
-      runtime.setSignature(type, signature);
+      runtime.setSignature(type, signatures.get(id));
     };
     // Exports the module's own names miss, such as an anonymous default.
     const registerExports = (exports) => {
       for (const [name, value] of Object.entries(exports)) {
-        if (runtime.isLikelyComponentType(value)) register(value, `exports ${name}`);
+        if (!registered.has(value) && runtime.isLikelyComponentType(value)) register(value, `exports ${name}`);
       }
     };
     return {
       register,
       accept(hot) {
-        import(url).then((exports) => {
-          if (!boundary(exports)) return; // not accepted: an edit reloads
-          registerExports(exports);
-          hot.accept((next) => {
-            if (!boundary(next)) return location.reload();
-            registerExports(next);
-            // At once: each module comes in its own message, so a delay
-            // would have nothing to gather and only slow the edit down.
-            runtime.performReactRefresh();
-          });
-        });
+        import(url)
+          .then((exports) => {
+            if (!boundary(exports)) return; // not accepted: an edit reloads
+            registerExports(exports);
+            hot.accept((next) => {
+              if (!boundary(next)) return location.reload();
+              registerExports(next);
+              // At once: each module comes in its own message, so a delay
+              // would have nothing to gather and only slow the edit down.
+              runtime.performReactRefresh();
+            });
+          })
+          .catch(() => {});
       },
     };
   };

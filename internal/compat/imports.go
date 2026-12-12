@@ -53,6 +53,10 @@ func Probing(args api.OnResolveArgs) bool {
 // link: in an app of many modules, every one of which imports react, that
 // grew with the square of the app's size.
 func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string, bool) {
+	realApp, err := filepath.EvalSymlinks(appDir)
+	if err != nil {
+		realApp = appDir
+	}
 	type key struct {
 		path, dir, namespace string
 		kind                 api.ResolveKind
@@ -89,7 +93,7 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 		if args.Namespace == "file" && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")) {
 			target := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
 			if exact(filepath.Dir(target), filepath.Base(target)) {
-				return inApp(appDir, target)
+				return inApp(appDir, realApp, target)
 			}
 		}
 		k := key{args.Path, args.ResolveDir, args.Namespace, args.Kind}
@@ -99,7 +103,7 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 		if ok {
 			return f.path, f.ok
 		}
-		f.path, f.ok = appFile(b, appDir, args)
+		f.path, f.ok = appFile(b, appDir, realApp, args)
 		mu.Lock()
 		defer mu.Unlock()
 		done[k] = f
@@ -107,23 +111,47 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 	}
 }
 
-func appFile(b api.PluginBuild, appDir string, args api.OnResolveArgs) (string, bool) {
+func appFile(b api.PluginBuild, appDir, realApp string, args api.OnResolveArgs) (string, bool) {
 	found := b.Resolve(args.Path, api.ResolveOptions{
 		Kind: args.Kind, Importer: args.Importer, Namespace: args.Namespace, ResolveDir: args.ResolveDir, PluginData: probe{},
 	})
 	if len(found.Errors) > 0 || found.External {
 		return "", false
 	}
-	return inApp(appDir, found.Path)
+	return inApp(appDir, realApp, found.Path)
 }
 
-// inApp reports whether file is the app's own, not a package's.
-func inApp(appDir, file string) (string, bool) {
+// inApp reports whether file is the app's own, not a package's, and does not
+// escape appDir through a symlink.
+func inApp(appDir, realApp, file string) (string, bool) {
 	rel, err := filepath.Rel(appDir, file)
 	if err != nil || !filepath.IsLocal(rel) || slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "node_modules") {
 		return "", false
 	}
+	realFile, err := filepath.EvalSymlinks(file)
+	if err != nil {
+		return "", false
+	}
+	realRel, err := filepath.Rel(realApp, realFile)
+	if err != nil || !filepath.IsLocal(realRel) || slices.Contains(strings.Split(filepath.ToSlash(realRel), "/"), "node_modules") {
+		return "", false
+	}
 	return file, true
+}
+
+// HiddenAppPath reports whether a slash-separated path relative to the app
+// directory stays out of built output and the dev server's static files.
+func HiddenAppPath(slashRel string) bool {
+	switch slashRel {
+	case "package.json", "js.lock", "js.importmap.json", "tsconfig.json", "dist", "node_modules":
+		return true
+	}
+	for _, part := range strings.Split(slashRel, "/") {
+		if strings.HasPrefix(part, ".") && part != "." {
+			return true
+		}
+	}
+	return false
 }
 
 // compiledExts are the extensions of the files that are built as .js.
@@ -169,6 +197,11 @@ func Rewrite(appDir, file, code string, minify bool) (string, error) {
 				}
 				target, ok := resolve(args)
 				if !ok {
+					if args.Namespace == "file" && (args.Path == "." || args.Path == ".." || strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")) {
+						if _, err := os.Stat(filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))); err == nil {
+							return asWritten, fmt.Errorf("imports %q, which is outside src: only what is under src is served", args.Path)
+						}
+					}
 					return asWritten, nil
 				}
 				rel, err := filepath.Rel(dir, target)
@@ -190,7 +223,7 @@ func Rewrite(appDir, file, code string, minify bool) (string, error) {
 				case IsAsset(specifier) && len(args.With) == 0:
 					changed.Store(true)
 					return api.OnResolveResult{Path: specifier, Namespace: assetNamespace}, nil
-				case strings.HasSuffix(specifier, ".module.css"):
+				case strings.HasSuffix(specifier, ".module.css") && len(args.With) == 0:
 					return asWritten, fmt.Errorf("imports %q: CSS modules are not supported", args.Path)
 				case ext == ".css" && len(args.With) == 0:
 					specifier += ".js"

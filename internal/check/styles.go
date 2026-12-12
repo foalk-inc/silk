@@ -4,8 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path"
-	"strings"
 
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/tailwind"
@@ -14,7 +12,8 @@ import (
 // styleFeatures finds where the app uses a feature of CSS that d knows: in
 // index.html's <style> elements and style attributes, and in its style
 // sheets under src. Like build, it leaves out names that start with a dot.
-// A sheet Tailwind compiles is read as Tailwind's: its @apply is not CSS's.
+// A sheet Tailwind compiles (or a local partial it @imports) is read as
+// Tailwind's: its @apply is not CSS's.
 func styleFeatures(appDir string, d *baseline.Data) ([]baseline.Use, error) {
 	app := os.DirFS(appDir)
 	var uses []baseline.Use
@@ -24,27 +23,16 @@ func styleFeatures(appDir string, d *baseline.Data) ([]baseline.Use, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
-	if _, err := fs.Stat(app, "src"); errors.Is(err, fs.ErrNotExist) {
-		return uses, nil
+	tracked, err := tailwind.TrackedSheets(app)
+	if err != nil {
+		return nil, err
 	}
-	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case strings.HasPrefix(entry.Name(), ".") && entry.IsDir():
-			return fs.SkipDir
-		case strings.HasPrefix(entry.Name(), ".") || entry.IsDir() || path.Ext(name) != ".css":
-			return nil
-		}
+	err = tailwind.WalkSheets(app, func(name string) error {
 		content, err := fs.ReadFile(app, name)
 		if err != nil {
 			return err
 		}
-		usesTailwind, err := tailwind.UsesFile(app, name)
-		if err != nil {
-			return err
-		}
-		uses = append(uses, d.CSSUses(name, content, usesTailwind)...)
+		uses = append(uses, d.CSSUses(name, content, tracked[name])...)
 		return nil
 	})
 	return uses, err

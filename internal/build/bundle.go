@@ -36,13 +36,14 @@ const joinNamespace = "udone-join"
 // assetNamespace is where an import of an asset becomes the asset's URL.
 const assetNamespace = "udone-asset"
 
-// styleMark starts the import that an import of a style sheet becomes while
-// bundling: bundle takes it out of the script, and index.html links the sheet.
+// styleNamespace holds empty modules for imported style sheets.
+const styleNamespace = "udone-style"
+
+// styleMark starts the external path for dynamic CSS imports, which bundle
+// replaces with Promise.resolve({}).
 const styleMark = "udone-style:"
 
-// styleImport is an import of a style sheet as esbuild prints it, statically
-// or dynamically, minified.
-var styleImport = regexp.MustCompile(`import"` + regexp.QuoteMeta(styleMark) + `([^"]*)";?|import\("` + regexp.QuoteMeta(styleMark) + `([^"]*)"\)`)
+var dynamicStyleImport = regexp.MustCompile(`import\("` + regexp.QuoteMeta(styleMark) + `([^"]*)"\)`)
 
 // marked is a string bundle writes for pathMark, which esbuild prints in
 // double quotes because it holds none.
@@ -105,7 +106,7 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 		EntryPointsAdvanced: points,
 		AbsWorkingDir:       appDir,
 		Outdir:              outDir,
-		Bundle:              true, Write: false,
+		Bundle:              true, Write: false, Metafile: true,
 		Platform: api.PlatformBrowser, Format: api.FormatESModule,
 		// Unescaped, so that relativePaths reads app files' names as they are;
 		// a module script is always UTF-8.
@@ -124,16 +125,12 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 	if len(result.OutputFiles) != 1 {
 		return nil, fmt.Errorf("bundling the app made %d files, not one", len(result.OutputFiles))
 	}
-	code := styleImport.ReplaceAllStringFunc(string(result.OutputFiles[0].Contents), func(found string) string {
-		m := styleImport.FindStringSubmatch(found)
-		if sheet := m[1] + m[2]; !slices.Contains(made.styles, sheet) {
-			made.styles = append(made.styles, sheet)
-		}
-		if m[2] != "" {
-			return "Promise.resolve({})" // linked from the start, so already applied
-		}
-		return ""
-	})
+	styles, err := bundleStyles(result.Metafile, appDir, entries)
+	if err != nil {
+		return nil, err
+	}
+	made.styles = styles
+	code := dynamicStyleImport.ReplaceAllString(string(result.OutputFiles[0].Contents), "Promise.resolve({})")
 	code = relativePaths(code, path.Dir(script))
 	made.script = contentName(script, code)
 	if err := writeFile(outDir, made.script, code); err != nil {
@@ -145,7 +142,8 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 	}
 	for _, entry := range relEntries {
 		out := made.entries[entry]
-		code := `import "` + relativeURL(path.Dir(out), made.script) + `";`
+		quotedURL, _ := json.Marshal(relativeURL(path.Dir(out), made.script))
+		code := `import ` + string(quotedURL) + `;`
 		made.entries[entry] = contentName(out, code)
 		if err := writeFile(outDir, made.entries[entry], code); err != nil {
 			return nil, err
@@ -168,7 +166,8 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: joinNamespace}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
 			var code strings.Builder
 			for _, entry := range entries {
-				code.WriteString(`import("./` + entry + `").catch(reportError);` + "\n")
+				quoted, _ := json.Marshal("./" + entry)
+				code.WriteString(`import(` + string(quoted) + `).catch(reportError);` + "\n")
 			}
 			joined := code.String()
 			return api.OnLoadResult{Contents: &joined, ResolveDir: appDir, Loader: api.LoaderJS}, nil
@@ -183,7 +182,7 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 			}
 			file, ok := resolve(args)
 			switch {
-			case !ok && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")):
+			case !ok && (args.Path == "." || args.Path == ".." || strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")):
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a file of the app", importer, args.Path)
 			case !ok:
 				// Packages, for the import map, and URLs.
@@ -208,17 +207,24 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 				// Bundled in as the asset's URL, which copyApp copies.
 				return api.OnResolveResult{Path: rel, Namespace: assetNamespace}, nil
 			case path.Ext(rel) == ".css":
-				// Linked from index.html instead: see styleMark.
-				return api.OnResolveResult{Path: styleMark + rel, External: true}, nil
+				// Linked from index.html instead.
+				if args.Kind == api.ResolveJSDynamicImport {
+					return api.OnResolveResult{Path: styleMark + rel, External: true}, nil
+				}
+				return api.OnResolveResult{Path: rel, Namespace: styleNamespace, SideEffects: api.SideEffectsFalse}, nil
 			case module(file):
 				return api.OnResolveResult{Path: file}, nil
 			}
 			return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a module a browser can run", importer, args.Path)
 		})
+		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: styleNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			empty := "export default {};\n"
+			return api.OnLoadResult{Contents: &empty, Loader: api.LoaderJS}, nil
+		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: assetNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			// Its URL is the file's own, as in dev.
-			code, err := ownURL(compat.AssetURL("./"+path.Base(args.Path)), args.Path)
-			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, err
+			code := compat.AssetURL(pathMark + args.Path)
+			return api.OnLoadResult{Contents: &code, Loader: api.LoaderJS}, nil
 		})
 		b.OnLoad(api.OnLoadOptions{Filter: `.*`, Namespace: "file"}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
 			source, err := os.ReadFile(args.Path)
@@ -269,9 +275,57 @@ func ownURL(code, built string) (string, error) {
 		return "", errors.New(result.Errors[0].Text)
 	}
 	// A bare specifier is the import map's to resolve.
-	return `const ` + url + `=new URL("` + pathMark + built + `",import.meta.url).href;` +
+	quotedMark, _ := json.Marshal(pathMark + built)
+	return `const ` + url + `=/* @__PURE__ */new URL(` + string(quotedMark) + `,import.meta.url).href;` +
 		`const ` + resolve + `=s=>/^\.{0,2}\//.test(s)?new URL(s,` + url + `).href:import.meta.resolve(s);` +
 		string(result.Code), nil
+}
+
+// bundleStyles walks the esbuild metafile inputs in source import order and
+// returns the unique style sheets imported by the bundle.
+func bundleStyles(rawMeta, appDir string, entries []string) ([]string, error) {
+	var meta struct {
+		Inputs map[string]struct {
+			Imports []struct {
+				Path string `json:"path"`
+			} `json:"imports"`
+		} `json:"inputs"`
+	}
+	if err := json.Unmarshal([]byte(rawMeta), &meta); err != nil {
+		return nil, err
+	}
+	var styles []string
+	seen := map[string]bool{}
+	var visit func(key string)
+	visit = func(key string) {
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		if sheet, ok := strings.CutPrefix(key, styleNamespace+":"); ok {
+			if !slices.Contains(styles, sheet) {
+				styles = append(styles, sheet)
+			}
+			return
+		}
+		if sheet, ok := strings.CutPrefix(key, styleMark); ok {
+			if !slices.Contains(styles, sheet) {
+				styles = append(styles, sheet)
+			}
+			return
+		}
+		for _, imp := range meta.Inputs[key].Imports {
+			visit(imp.Path)
+		}
+	}
+	if len(entries) == 1 {
+		if rel, err := filepath.Rel(appDir, entries[0]); err == nil {
+			visit(filepath.ToSlash(rel))
+		}
+	} else {
+		visit(joinNamespace + ":app")
+	}
+	return styles, nil
 }
 
 // module reports whether the app file is a module that is bundled.

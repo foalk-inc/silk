@@ -113,7 +113,15 @@ func TestServe(t *testing.T) {
 	c := &client{t: t, in: toServer, out: bufio.NewReader(fromServer)}
 	file := uri(filepath.Join(app, "src", "main.ts"))
 
-	id := c.request("initialize", map[string]any{"processId": nil, "rootUri": uri(app), "capabilities": map[string]any{}})
+	id := c.request("initialize", map[string]any{
+		"processId": nil,
+		"rootUri":   uri(app),
+		"capabilities": map[string]any{
+			"textDocument": map[string]any{
+				"hover": map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
+			},
+		},
+	})
 	c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
 	c.send(map[string]any{"method": "initialized", "params": map[string]any{}})
 	c.send(map[string]any{"method": "textDocument/didOpen", "params": map[string]any{

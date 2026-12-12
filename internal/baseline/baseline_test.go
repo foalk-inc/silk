@@ -1,7 +1,6 @@
 package baseline_test
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -91,24 +90,23 @@ func TestParse_VersionNotNumbers(t *testing.T) {
 
 func TestParseTarget(t *testing.T) {
 	tests := map[string]struct {
-		raw     string
+		s       string
 		want    *baseline.Target
-		wantErr bool
+		wantErr string
 	}{
-		"widely":   {raw: `"widely"`, want: &baseline.Target{Level: baseline.Widely}},
-		"newly":    {raw: `"newly"`, want: &baseline.Target{Level: baseline.Newly}},
-		"a year":   {raw: `2024`, want: &baseline.Target{Level: baseline.Newly, Year: 2024}},
-		"none":     {raw: ``},
-		"null":     {raw: `null`},
-		"a word":   {raw: `"often"`, wantErr: true},
-		"too soon": {raw: `1999`, wantErr: true},
+		"widely":   {s: "widely", want: &baseline.Target{Level: baseline.Widely}},
+		"newly":    {s: "newly", want: &baseline.Target{Level: baseline.Newly}},
+		"a year":   {s: "2024", want: &baseline.Target{Level: baseline.Newly, Year: 2024}},
+		"none":     {},
+		"a word":   {s: "often", wantErr: `-baseline is widely, newly or a year, such as 2024, not "often"`},
+		"too soon": {s: "1999", wantErr: `not "1999"`},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := baseline.ParseTarget(json.RawMessage(tt.raw))
+			got, err := baseline.ParseTarget(tt.s)
 
-			if tt.wantErr {
-				assert.Error(t, err)
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
 				return
 			}
 			require.NoError(t, err)

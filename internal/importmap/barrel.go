@@ -171,9 +171,10 @@ func quote(s string) string {
 }
 
 var (
-	// esbuild writes each import of a package on a line of its own, and an
-	// export of one's names as an import and a local export.
-	importFrom = regexp.MustCompile(`(?m)^import (.+) from ("[^"]+");$`)
+	// esbuild writes each import of a package on a line of its own, or across
+	// multiple lines for long named import lists, and an export of one's names
+	// as an import and a local export.
+	importFrom = regexp.MustCompile(`(?m)^import ([A-Za-z_$][\w$]*\s*,\s*\{[^}]*\}|\{[^}]*\}|[^\n;]+) from ("[^"]+");$`)
 	importOnly = regexp.MustCompile(`(?m)^import ("[^"]+");$`)
 	// esbuild heads the code of each file with a comment naming it.
 	fileComment = regexp.MustCompile(`(?m)^// (.+)$`)
@@ -183,10 +184,15 @@ var (
 // from each specifier, and a file that uses it as a whole if one does. A
 // specifier written anywhere else in the output, as in import() or export *
 // from, counts as used whole.
-func importedNames(outputs []api.OutputFile, specifiers map[string]bool) (names map[string][]string, whole map[string]string) {
+func importedNames(outputs []api.OutputFile, inputs map[string]bool, specifiers map[string]bool) (names map[string][]string, whole map[string]string) {
 	names, whole = map[string][]string{}, map[string]string{}
 	for _, output := range outputs {
-		headers := fileComment.FindAllSubmatchIndex(output.Contents, -1)
+		var headers [][]int
+		for _, h := range fileComment.FindAllSubmatchIndex(output.Contents, -1) {
+			if inputs[string(output.Contents[h[2]:h[3]])] {
+				headers = append(headers, h)
+			}
+		}
 		for i, header := range headers {
 			end := len(output.Contents)
 			if i+1 < len(headers) {
