@@ -350,21 +350,21 @@ func TestBuild_CommonJS(t *testing.T) {
 		Lock:    importmap.LockID([]byte(testLock)),
 		Plugins: []string{importmap.CommonJSPlugin},
 		Production: importmap.Map{
-			Imports:   map[string]string{"old": "old@1.0.0/index.js"},
+			Imports:   map[string]string{"old": "old@1.0.0/index.js", "old/helper": "old@1.0.0/helper.js"},
 			Integrity: map[string]string{"old@1.0.0/index.js": "", "old@1.0.0/lib.js": "", "old@1.0.0/helper.js": ""},
-			CommonJS:  []string{"old"},
+			CommonJS:  []string{"old", "old/helper"},
 			Requires: map[string]map[string]string{
 				"old@1.0.0/index.js":  {"./lib.js": "old@1.0.0/lib.js"},
 				"old@1.0.0/lib.js":    {"./helper.js": "old@1.0.0/helper.js"},
 				"old@1.0.0/helper.js": {},
 			},
-			Exports: map[string][]string{"old@1.0.0/index.js": {"hello"}},
+			Exports: map[string][]string{"old@1.0.0/index.js": {"hello"}, "old@1.0.0/helper.js": {"greeting"}},
 			Fetch:   []string{"old@1.0.0/helper.js", "old@1.0.0/index.js", "old@1.0.0/lib.js"},
 		},
 	}
 	app := apptest.App(t, map[string]string{
 		"index.html":   testPage,
-		"src/main.tsx": `import { hello } from "old"; console.log(hello);`,
+		"src/main.tsx": `import { hello } from "old"; import { greeting } from "old/helper"; console.log(hello, greeting);`,
 	})
 	_, err := importmap.Write(filepath.Join(app, "js.importmap.json"), made)
 	require.NoError(t, err)
@@ -394,17 +394,22 @@ exports.hello = helper.greeting;`,
 	require.NoError(t, err)
 	assert.Contains(t, string(lib), "@license old", "license comments are kept")
 	assert.Regexp(t, `import\{r as \w+\}from"\./helper\.js"`, string(lib), "it imports what it requires")
-	assert.Regexp(t, `export\{\w+ as r\}`, string(lib))
 	assert.NotContains(t, string(lib), "new Function", "a strict file is a function of the module")
+	assert.Regexp(t, `export\{\w+ as default,\w+ as hello\}`, string(lib), "what no file requires exports what its wrapper would")
+	matches, err := filepath.Glob(filepath.Join(out, "@udone", "cjs", "old.*.js"))
+	require.NoError(t, err)
+	assert.Empty(t, matches, "a specifier whose file no file requires needs no wrapper")
 	helper, err := os.ReadFile(filepath.Join(out, filepath.FromSlash(packages), "old@1.0.0", "helper.js"))
 	require.NoError(t, err)
 	assert.Contains(t, string(helper), "new Function(", "a file that is not strict runs as the loader would run it, since a module is strict")
-	wrapperName, wrapper := readHashed(t, out, "@udone/cjs/old.js")
-	assert.Contains(t, wrapper, `import { r } from "../npm/`+filepath.Base(dirs[0])+`/old@1.0.0/lib.js";`, "the wrapper imports the file the entry forwards to")
-	assert.Contains(t, wrapper, `export { _0 as hello };`)
+	assert.Regexp(t, `export\{\w+ as r\};$`, strings.TrimSpace(string(helper)), "what a file requires runs when required, not when its module runs")
+	wrapperName, wrapper := readHashed(t, out, "@udone/cjs/old/helper.js")
+	assert.Contains(t, wrapper, `import { r } from "../../npm/`+filepath.Base(dirs[0])+`/old@1.0.0/helper.js";`)
+	assert.Contains(t, wrapper, `export { _0 as greeting };`)
 	page, err := os.ReadFile(filepath.Join(out, "index.html"))
 	require.NoError(t, err)
-	assert.Contains(t, string(page), `"old":"./`+wrapperName+`"`)
+	assert.Contains(t, string(page), `"old":"./`+packages+`old@1.0.0/lib.js"`, "the specifier loads the file its entry forwards to")
+	assert.Contains(t, string(page), `"old/helper":"./`+wrapperName+`"`)
 	assert.Contains(t, string(page), `<link rel="modulepreload" href="./`+wrapperName+`">`+
 		`<link rel="modulepreload" href="./`+packages+`old@1.0.0/helper.js" integrity="`+integrity(helper)+`">`+
 		`<link rel="modulepreload" href="./`+packages+`old@1.0.0/lib.js" integrity="`+integrity(lib)+`">`,
