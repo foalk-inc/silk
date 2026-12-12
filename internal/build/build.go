@@ -181,6 +181,7 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 	hashed := maps.Clone(scripts.entries) // app file -> the file index.html links to
 	var page []byte                       // index.html, written once every style sheet's name is known
 	styleModules := map[string]bool{}     // style sheets a copied module imports
+	app := os.DirFS(appDir)
 	err := filepath.WalkDir(appDir, func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -203,18 +204,25 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 			return err
 		}
 		target := filepath.Join(outDir, rel)
+		sheet := filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/")
+		usesTailwind := false
+		if sheet {
+			if usesTailwind, err = tailwind.UsesFile(app, filepath.ToSlash(rel)); err != nil {
+				return err
+			}
+		}
 		switch {
 		case rel == "index.html":
 			page = content
 			return nil
-		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/") && tailwind.Uses(content):
+		case usesTailwind:
 			if styles == nil {
 				return tailwind.NotEnabled(filepath.ToSlash(rel))
 			}
 			if content, err = styles.Compile(ctx, filepath.ToSlash(rel), true); err != nil {
 				return err
 			}
-		case filepath.Ext(rel) == ".css" && strings.HasPrefix(filepath.ToSlash(rel), "src/"):
+		case sheet:
 			minified := api.Transform(string(content), api.TransformOptions{
 				Loader: api.LoaderCSS, Sourcefile: filepath.ToSlash(rel),
 				MinifyWhitespace: true, MinifySyntax: true,

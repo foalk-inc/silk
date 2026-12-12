@@ -328,7 +328,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if path.Ext(name) == ".css" {
-		if content, err := fs.ReadFile(s.app, name); err == nil && tailwind.Uses(content) {
+		if uses, err := tailwind.UsesFile(s.app, name); err == nil && uses {
 			s.stylesheet(w, r, name)
 			return
 		}

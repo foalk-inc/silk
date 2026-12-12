@@ -21,6 +21,7 @@ func (fakeStyles) Compile(_ context.Context, file string, _ bool) ([]byte, error
 func TestServer_Source_Tailwind(t *testing.T) {
 	app := fstest.MapFS{
 		"src/app.css":   {Data: []byte(`@import "tailwindcss";`)},
+		"src/index.css": {Data: []byte(`@import "./app.css";`)},
 		"src/plain.css": {Data: []byte(`p { color: red }`)},
 	}
 	tests := map[string]struct {
@@ -30,6 +31,7 @@ func TestServer_Source_Tailwind(t *testing.T) {
 		body   string
 	}{
 		"compiled":           {styles: fakeStyles{}, path: "/src/app.css", status: http.StatusOK, body: "/* tailwind of src/app.css */"},
+		"through an @import": {styles: fakeStyles{}, path: "/src/index.css", status: http.StatusOK, body: "/* tailwind of src/index.css */"},
 		"plain CSS as it is": {styles: fakeStyles{}, path: "/src/plain.css", status: http.StatusOK, body: "p { color: red }"},
 		"without the plugin": {path: "/src/app.css", status: http.StatusInternalServerError, body: `add "tailwind" to udone.plugins`},
 	}
@@ -51,7 +53,8 @@ func TestServer_TailwindSheets(t *testing.T) {
 		"src/app.css":        {Data: []byte(`@import "tailwindcss";`)},
 		"src/parts/more.css": {Data: []byte(`@import "tailwindcss/utilities";`)},
 		"src/plain.css":      {Data: []byte(`p {}`)},
+		"src/theme.css":      {Data: []byte(`@import "./parts/more.css";`)},
 	}, log: slog.New(slog.DiscardHandler)}
 
-	assert.Equal(t, []string{"/src/app.css", "/src/parts/more.css"}, s.tailwindSheets())
+	assert.Equal(t, []string{"/src/app.css", "/src/parts/more.css", "/src/theme.css"}, s.tailwindSheets())
 }

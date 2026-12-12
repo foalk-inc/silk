@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `tidy` prints what it added to and removed from `package.json` only once it has written it. When it failed, it used to print them too, though `package.json` was left as it was.
+- The `tailwind` plugin compiles a style sheet that reaches Tailwind only through a sheet of your own, such as `@import "./theme.css"` where `theme.css` imports `tailwindcss`. Before, `dev` and `build` served it as written, so the page got Tailwind's directives and none of its classes.
 - `udone check`, and the type check of `udone dev`, fetch the packages of types, such as `@types/react`, themselves. Before, they reported React's types as missing on a fresh cache.
 - `dev` reloads the page when index.html changes, so a class added there gets its Tailwind style, and an edit to the page shows without reloading it yourself.
 
