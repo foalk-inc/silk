@@ -244,7 +244,7 @@ export default function Home() {
           <h2 id="oss-title" class="section-title">Open source, built in the open</h2>
           <p class="section-lead">
             <strong class="name">udone</strong> is MIT licensed. Every design decision is written
-            down as an ADR in GitHub Discussions, with what we measured and what is still open.
+            down as an ADR in GitHub Discussions, with what we measured and what is still undecided.
             Come and argue with them.
           </p>
         </div>
