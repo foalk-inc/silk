@@ -25,12 +25,9 @@ const (
 	pollSlow = time.Second
 )
 
-// page is the app's index.html, which dev serves and Tailwind reads for classes.
-const page = "index.html"
-
-// sources follows the source files under src/ of an app and its index.html:
-// the modification time and size of each, and the directories it has asked
-// the system to watch.
+// sources follows the source files under src/ of an app, and its index.html,
+// which Tailwind reads for classes too. It keeps the modification time and
+// size of each, and the directories it has asked the system to watch.
 type sources struct {
 	dir  string // the app on disk, for the watches
 	fsys fs.FS  // the same app, for reading
@@ -143,11 +140,11 @@ func (s *sources) name(file string) string {
 	return filepath.ToSlash(rel)
 }
 
-// tracked tells whether the file named name is the page or a source under
-// src. The app's directory is watched for the page, so it reports the other
+// tracked tells whether the file named name is index.html or a source under
+// src. The app's directory is watched for index.html, so it reports the other
 // files there too, such as js.importmap.json, which dev writes itself.
 func tracked(name string) bool {
-	return name == page || strings.HasPrefix(name, "src/") && source(name)
+	return name == "index.html" || strings.HasPrefix(name, "src/") && source(name)
 }
 
 // source tells whether a file is one the app is built from. Editors save
@@ -194,12 +191,12 @@ func (s *sources) record(name string, info fs.FileInfo, changed func(name string
 }
 
 // scan walks src/, watches any directory not yet watched, and calls changed,
-// if not nil, for the page and each source whose stamp differs from the last.
+// if not nil, for index.html and each source whose stamp differs from the last.
 func (s *sources) scan(changed func(name string)) {
 	s.failed = false
 	s.watch(".")
-	if info, err := fs.Stat(s.fsys, page); err == nil && !info.IsDir() {
-		s.record(page, info, changed)
+	if info, err := fs.Stat(s.fsys, "index.html"); err == nil && !info.IsDir() {
+		s.record("index.html", info, changed)
 	}
 	seen := map[string]bool{}
 	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
