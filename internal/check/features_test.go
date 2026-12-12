@@ -42,7 +42,11 @@ const data = `{
     "css.at-rules.layer": {"kind": "feature", "name": "css.at-rules.layer", "status": {"by_compat_key": {"css.at-rules.layer": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "css.at-rules.property": {"kind": "feature", "name": "css.at-rules.property", "status": {"by_compat_key": {"css.at-rules.property": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "css.types.color.color-mix": {"kind": "feature", "name": "css.types.color.color-mix", "status": {"by_compat_key": {"css.types.color.color-mix": {"baseline": "high", "support": {"chrome": "1"}}}}},
-    "css.types.color.oklch": {"kind": "feature", "name": "css.types.color.oklch", "status": {"by_compat_key": {"css.types.color.oklch": {"baseline": "high", "support": {"chrome": "1"}}}}}
+    "css.types.color.oklch": {"kind": "feature", "name": "css.types.color.oklch", "status": {"by_compat_key": {"css.types.color.oklch": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.properties.container-type": {"kind": "feature", "name": "css.properties.container-type", "status": {"by_compat_key": {"css.properties.container-type": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.properties.container-type.inline-size": {"kind": "feature", "name": "css.properties.container-type.inline-size", "status": {"by_compat_key": {"css.properties.container-type.inline-size": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.types.color.light-dark": {"kind": "feature", "name": "css.types.color.light-dark", "status": {"by_compat_key": {"css.types.color.light-dark": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.properties.color": {"kind": "feature", "name": "css.properties.color", "status": {"by_compat_key": {"css.properties.color": {"baseline": "high", "support": {"chrome": "1"}}}}}
   }
 }`
 
@@ -192,6 +196,71 @@ func TestCheck_Styles(t *testing.T) {
 			var uses []string
 			for _, u := range got.Uses {
 				uses = append(uses, fmt.Sprintf("%s:%d:%d %s", u.File, u.Line, u.Col, u.Key))
+			}
+			assert.Equal(t, tt.want, uses)
+		})
+	}
+}
+
+func TestCheck_StylesOfThePage(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"index.html":  "<!doctype html>\n<style>.a:has(img) { display: grid }</style>\n<div style=\"container-type: inline-size\"></div>",
+		"src/app.css": ".b { display: grid }",
+	})
+
+	got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir(), Features: features(t)})
+
+	require.NoError(t, err)
+	var uses []string
+	for _, u := range got.Uses {
+		uses = append(uses, u.Pos()+" "+u.Key)
+	}
+	assert.Equal(t, []string{
+		"index.html:2:10 css.selectors.has", "index.html:2:22 css.properties.display", "index.html:2:31 css.properties.display.grid",
+		"index.html:3:13 css.properties.container-type", "index.html:3:29 css.properties.container-type.inline-size",
+		"src/app.css:1:6 css.properties.display", "src/app.css:1:15 css.properties.display.grid",
+	}, uses)
+}
+
+func TestCheck_StylesInJSX(t *testing.T) {
+	tree := apptest.App(t, map[string]string{
+		"ui/package.json": `{"name":"ui","exports":{"./jsx-runtime":{"types":"./jsx-runtime.d.ts"},"./jsx-dev-runtime":{"types":"./jsx-runtime.d.ts"}}}`,
+		"ui/jsx-runtime.d.ts": `export namespace JSX { interface IntrinsicElements { div: { style?: string | Record<string, string | number>; title?: string } } type Element = unknown }
+export declare function jsx(type: unknown, props: unknown): JSX.Element;
+export declare function jsxs(type: unknown, props: unknown): JSX.Element;`,
+	})
+	tests := map[string]struct {
+		main string
+		want []string
+	}{
+		"a style object, as React names its properties": {
+			main: `export const a = <div style={{ containerType: "inline-size", display: "grid", opacity: 1 }} />;`,
+			want: []string{"src/main.tsx:1:32 css.properties.container-type", "src/main.tsx:1:48 css.properties.container-type.inline-size", "src/main.tsx:1:62 css.properties.display", "src/main.tsx:1:72 css.properties.display.grid"},
+		},
+		"a style object, as Solid names its properties": {
+			main: "export const a = <div style={{ \"container-type\": `inline-size`, color: \"light-dark(#000, #fff)\" }} />;",
+			want: []string{"src/main.tsx:1:32 css.properties.container-type", "src/main.tsx:1:51 css.properties.container-type.inline-size", "src/main.tsx:1:65 css.properties.color", "src/main.tsx:1:73 css.types.color.light-dark"},
+		},
+		"a style string, as declarations": {
+			main: `export const a = <div style="display: grid" />;`,
+			want: []string{"src/main.tsx:1:30 css.properties.display", "src/main.tsx:1:39 css.properties.display.grid"},
+		},
+		"custom properties, computed names and other attributes are no use": {
+			main: `const k = "display"; export const a = <div style={{ "--x": "grid", [k]: "grid" }} title="display: grid" />;`,
+			want: nil,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.tsx": tt.main})
+
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree, JSXImportSource: "ui", Features: features(t)})
+
+			require.NoError(t, err)
+			assert.Empty(t, got.Errors)
+			var uses []string
+			for _, u := range got.Uses {
+				uses = append(uses, u.Pos()+" "+u.Key)
 			}
 			assert.Equal(t, tt.want, uses)
 		})
