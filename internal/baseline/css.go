@@ -1,6 +1,7 @@
 package baseline
 
 import (
+	"bytes"
 	"sort"
 	"strings"
 
@@ -25,9 +26,40 @@ import (
 // compiles: its at-rules, such as @apply and @theme, are Tailwind's, not
 // CSS's, and are no use either, though what their blocks declare is.
 func (d *Data) CSSUses(file string, sheet []byte, tailwind bool) []Use {
-	p := cssParser{data: d, file: file, src: sheet, toks: tokenize(sheet), tailwind: tailwind}
-	p.lines = lineStarts(sheet)
-	p.block(true, "")
+	return d.cssUses(file, sheet, lineStarts(sheet), 0, len(sheet), false, tailwind)
+}
+
+// DeclarationUses finds the uses of CSS in the declarations doc[start:end],
+// as a style attribute holds them, at their positions in doc, such as JSX's
+// style="display: grid" in a module.
+func (d *Data) DeclarationUses(file string, doc []byte, start, end int) []Use {
+	return d.cssUses(file, doc, lineStarts(doc), start, end, true, false)
+}
+
+// ValueUses finds the uses of CSS in doc[start:end], the value of property
+// alone, at their positions in doc, such as "grid" in JSX's
+// style={{display: "grid"}}: the keywords of the value, and its functions.
+func (d *Data) ValueUses(file string, doc []byte, start, end int, property string) []Use {
+	toks := tokenize(bytes.Clone(doc[start:end]))
+	for i := range toks {
+		toks[i].pos += start
+	}
+	p := cssParser{data: d, file: file, src: doc, lines: lineStarts(doc), toks: toks}
+	p.value(property, "")
+	return p.uses
+}
+
+// cssUses finds the uses of CSS in doc[start:end], at their positions in doc,
+// which starts a line at each of lines: a style sheet, or with declarations,
+// what a style attribute holds.
+func (d *Data) cssUses(file string, doc []byte, lines []int, start, end int, declarations, tailwind bool) []Use {
+	// A copy: tdewolff/parse's lexers may write into what they read.
+	toks := tokenize(bytes.Clone(doc[start:end]))
+	for i := range toks {
+		toks[i].pos += start
+	}
+	p := cssParser{data: d, file: file, src: doc, lines: lines, toks: toks, tailwind: tailwind}
+	p.block(!declarations, "")
 	return p.uses
 }
 
@@ -294,6 +326,12 @@ func (p *cssParser) declaration(at string) {
 		p.use(t, "css.properties."+property)
 	}
 	p.i++
+	p.value(property, at)
+}
+
+// value reads the value of property, up to the end of its declaration: each
+// keyword of it is a use, but in a descriptor of the at-rule at.
+func (p *cssParser) value(property, at string) {
 	for p.i < len(p.toks) {
 		v := p.toks[p.i]
 		switch v.kind {
