@@ -118,9 +118,8 @@ func (s *server) watch(ctx context.Context) {
 			}
 		}
 		s.clients.send(ctx, m)
-		if path.Ext(name) != ".css" {
-			ask(s.checks)
-		}
+		// A style sheet counts too: its features against the baseline.
+		ask(s.checks)
 		// Tailwind's CSS holds the classes the sources use, so any change
 		// to them can change it. A reload fetches it anyway.
 		if s.styles != nil && (m.Type == "update" || m.Type == "css") {

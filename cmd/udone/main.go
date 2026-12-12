@@ -512,7 +512,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err != nil {
 					return nil, err
 				}
-				return checkLines(ctx, ls, env)
+				bad := devBaseline(&env)
+				lines, err := checkLines(ctx, ls, env)
+				if err != nil || bad == "" {
+					return lines, err
+				}
+				return append([]string{bad}, lines...), nil
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
@@ -616,6 +621,17 @@ func missingRuntime(runtime string, declared npm.Manifest) string {
 		if r := importmap.RuntimeOf(name); r != "" {
 			return fmt.Sprintf(`note: package.json declares %s, but no runtime plugin: JSX compiles for a framework only with its plugin, "udone": { "plugins": [%q] }`, name, r)
 		}
+	}
+	return ""
+}
+
+// devBaseline keeps dev checking types when package.json's baseline does not
+// parse, which fails udone check: it takes the baseline out of env and
+// returns the line dev prints in its place, or "" when it parses.
+func devBaseline(env *appenv.Env) string {
+	if _, err := baseline.ParseTarget(env.Baseline); err != nil {
+		env.Baseline, env.WebFeatures = nil, ""
+		return err.Error()
 	}
 	return ""
 }

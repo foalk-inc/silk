@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/appenv"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
@@ -155,6 +157,39 @@ func TestMissingRuntime(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tt.want, missingRuntime(tt.runtime, npm.Manifest{Dependencies: tt.dependencies}))
+		})
+	}
+}
+
+func TestDevBaseline(t *testing.T) {
+	tests := map[string]struct {
+		baseline string
+		want     string
+		kept     bool
+	}{
+		"none":            {kept: true},
+		"one that parses": {baseline: `"widely"`, kept: true},
+		"one that does not, which dev prints in place of checking it": {
+			baseline: `"wide"`,
+			want:     `package.json: udone.baseline is "widely", "newly" or a year, such as 2024, not "wide"`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := appenv.Env{WebFeatures: "data.json"}
+			if tt.baseline != "" {
+				env.Baseline = json.RawMessage(tt.baseline)
+			}
+
+			got := devBaseline(&env)
+
+			assert.Equal(t, tt.want, got)
+			if tt.kept {
+				assert.Equal(t, "data.json", env.WebFeatures)
+			} else {
+				assert.Nil(t, env.Baseline, "the types are checked without it")
+				assert.Empty(t, env.WebFeatures)
+			}
 		})
 	}
 }
