@@ -105,7 +105,7 @@ var commands = []string{"new", "dev", "build", "check", "tidy"}
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose, browsers                           bool
+	update, verbose, check, browsers                    bool
 }
 
 func main() {
@@ -237,6 +237,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 		set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
+		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
 		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 	case "build":
@@ -388,17 +389,25 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	switch cfg.command {
-	case "check":
+	// checkApp is udone check's, for check and for dev. With features, it
+	// also finds the web features the app uses.
+	checkApp := func(ctx context.Context, features *baseline.Data) (check.Result, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-			return err
+			return check.Result{}, err
 		}
 		// The types of React and the like are packages of their own, which
 		// only the editor's types fetch otherwise.
 		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-			return err
+			return check.Result{}, err
 		}
+		return check.Check(ctx, check.Config{
+			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: features,
+		})
+	}
+	switch cfg.command {
+	case "check":
 		target, err := baseline.ParseTarget(declared.Udone.Baseline)
 		if err != nil {
 			return err
@@ -409,10 +418,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				return err
 			}
 		}
-		result, err := check.Check(ctx, check.Config{
-			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: data,
-		})
+		result, err := checkApp(ctx, data)
 		if err != nil {
 			return err
 		}
@@ -478,9 +484,17 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
 			}
 		}
+		var checkTypes func(context.Context) ([]string, error)
+		if cfg.check {
+			checkTypes = func(ctx context.Context) ([]string, error) {
+				result, err := checkApp(ctx, nil)
+				return result.Errors, err
+			}
+		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log, Types: types,
+			Check: checkTypes, Out: os.Stdout,
 		})
 	}
 

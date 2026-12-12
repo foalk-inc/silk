@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `udone check` reports the app's type errors, one a line as `path:line:col: message`, and exits with 1 when there are any, as `go vet` does. TypeScript 7's compiler is built into udone, so it needs no Node.js, no `tsconfig.json` and no `node_modules`, and writes nothing into the app.
 - `udone check` knows which browsers support the web features your app uses, from web-features, the data behind Baseline on caniuse.com and MDN. With `"udone": {"baseline": "widely"}` in `package.json` (or `"newly"`, or a year such as `2024`), it reports each use beyond it, such as `document.startViewTransition` under `"widely"`, with the first version of each browser that supports it, and exits with 1 as for a type error. `udone check -browsers` prints the earliest version of each browser that runs the app, and the use that needs it.
+- `udone dev` checks the types too, in the background, and prints the type errors whenever they change, as a block headed `type errors now:`, so the block printed last is where the app stands. The page never waits for it; `-check=false` turns it off.
 
 ### Changed
 
@@ -20,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `tidy` prints what it added to and removed from `package.json` only once it has written it. When it failed, it used to print them too, though `package.json` was left as it was.
-- `udone check` fetches the packages of types, such as `@types/react`, itself. Before, it reported React's types as missing until `dev` or `tidy` had fetched them.
+- `udone check`, and the type check of `udone dev`, fetch the packages of types, such as `@types/react`, themselves. Before, they reported React's types as missing on a fresh cache, until the editor's types had fetched them.
 - `dev` reloads the page when index.html changes, so a class added there gets its Tailwind style, and an edit to the page shows without reloading it yourself.
 
 ## [v0.4.0] - 2026-12-11

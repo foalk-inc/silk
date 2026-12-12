@@ -76,6 +76,13 @@ const flags = [
     value: "host:port",
     body: "dev only: where it listens. Default: 127.0.0.1:5199.",
   },
+  {
+    name: "-check",
+    value: "=false",
+    body:
+      "dev only: check no types. Otherwise dev checks them as udone check does, when it starts and after each change, without making the page wait, and prints the type errors now whenever they change: up to 10, then how many more. The block printed last is the app's errors now.",
+    since: "0.5.0",
+  },
   { name: "-out", value: "dir", body: "build only: where it writes. Default: DIR/dist." },
   {
     name: "-browsers",
@@ -133,12 +140,12 @@ export default function Commands() {
         <For each={flags}>
           {(flag) => (
             <>
-              <dt>
+              <dt data-since={"since" in flag ? flag.since : undefined}>
                 <code>
                   {flag.name} {flag.value}
                 </code>
               </dt>
-              <dd>{flag.body}</dd>
+              <dd data-since={"since" in flag ? flag.since : undefined}>{flag.body}</dd>
             </>
           )}
         </For>
