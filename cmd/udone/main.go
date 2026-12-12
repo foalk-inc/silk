@@ -324,28 +324,16 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if cfg.update {
 		locked = nil
 	}
-	var added, removed []string // what tidy changed in package.json
-	if cfg.command == "tidy" {
-		m, err := npm.ParseManifest(content)
-		if err != nil {
-			return err
-		}
-		c, err := compilerFor(m, h, false)
-		if err != nil {
-			return err
-		}
-		result, err := tidy.Tidy(ctx, c, client, appDir, content, locked)
-		if err != nil {
-			return err
-		}
-		content, locked = result.Manifest, result.Lock
-		added, removed = result.Added, result.Removed
-	}
 	declared, err := npm.ParseManifest(content)
 	if err != nil {
 		return err
 	}
-	// After tidy, which may have added the framework that picks them.
+	// From the plugins, which tidy leaves as they are.
+	runtime, err := importmap.Runtime(declared.Udone.Plugins)
+	if err != nil {
+		return err
+	}
+	jsxSource := importmap.JSXImportSource(runtime) // for the types
 	development, err := compilerFor(declared, h, false)
 	if err != nil {
 		return err
@@ -353,6 +341,18 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	production, err := compilerFor(declared, h, true)
 	if err != nil {
 		return err
+	}
+	var added, removed []string // what tidy changed in package.json
+	if cfg.command == "tidy" {
+		result, err := tidy.Tidy(ctx, development, client, appDir, content, locked)
+		if err != nil {
+			return err
+		}
+		content, locked = result.Manifest, result.Lock
+		added, removed = result.Added, result.Removed
+		if declared, err = npm.ParseManifest(content); err != nil {
+			return err
+		}
 	}
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
@@ -402,7 +402,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return check.Result{}, err
 		}
 		return check.Check(ctx, check.Config{
-			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxSource,
 			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: features,
 		})
 	}
@@ -439,6 +439,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			}
 		}
 		if len(lines) > 0 {
+			if note := missingRuntime(runtime, declared); note != "" {
+				fmt.Fprintln(os.Stderr, note)
+			}
 			return errReported
 		}
 		return nil
@@ -481,7 +484,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 					return err
 				}
-				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+				return writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir)
 			}
 		}
 		var checkTypes func(context.Context) ([]string, error)
@@ -534,7 +537,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	// The app runs without its editor's types, so a failure is no reason to fail.
 	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
 	case extended:
-		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+		if err := writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
 		}
 	case has:
@@ -544,9 +547,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 }
 
 // writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
-// extends, so that its editor finds the types of the packages in pkgDir. c
-// compiles the app.
-func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+// extends, so that its editor finds the types of the packages in pkgDir.
+// jsxSource gives the app's JSX its types.
+func writeEditor(ctx context.Context, client *npm.Client, jsxSource string, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
 	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
@@ -556,7 +559,7 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 	changed, err := editor.Write(appDir, editor.Config{
 		PkgDir:          pkgDir,
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
-		JSXImportSource: jsxImportSource(c),
+		JSXImportSource: jsxSource,
 		Plugins:         declared.Udone.Plugins,
 	})
 	if err != nil {
@@ -588,15 +591,6 @@ func gitIgnored(appDir, name string) bool {
 	return false
 }
 
-// jsxImportSource is the package whose JSX types an editor needs for an app
-// that c compiles, or empty for none.
-func jsxImportSource(c compiler) string {
-	if j, ok := c.(jsx.Compiler); ok {
-		return j.ImportSource
-	}
-	return "@solidjs/web" // the Solid compiler
-}
-
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
 // nil without the plugin. The one js.importmap.json records is kept as long as
 // js.lock has its version.
@@ -622,56 +616,41 @@ type compiler interface {
 	Compile(ctx context.Context, name string, source []byte) (string, error)
 }
 
-// compilerFor picks the TSX compiler for the framework that m declares, for
-// production or development. With none, TSX is only stripped of its types.
-// With the preact-compat plugin the framework is Preact, even if m declares
-// react too for packages that ask for it. With the react-refresh plugin it is
-// React, even before tidy has declared react, and the development compiler
-// registers components for Fast Refresh.
+// compilerFor picks the TSX compiler for the runtime plugin of m, for
+// production or development. With none, TSX only loses its types. With the
+// react-refresh plugin the development compiler registers components for Fast
+// Refresh.
 func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, error) {
-	if slices.Contains(m.Udone.Plugins, importmap.PreactCompatPlugin) {
-		if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
-			return nil, fmt.Errorf("the %s plugin is for React, not Preact with %s", importmap.ReactRefreshPlugin, importmap.PreactCompatPlugin)
-		}
-		if !m.Declares("preact") {
-			return nil, fmt.Errorf("the %s plugin needs preact in package.json", importmap.PreactCompatPlugin)
-		}
-		if m.Declares("solid-js") {
-			return nil, fmt.Errorf("the %s plugin runs React code on Preact; package.json declares solid-js too", importmap.PreactCompatPlugin)
-		}
-		return jsx.Compiler{ImportSource: "preact", Production: production}, nil
+	runtime, err := importmap.Runtime(m.Udone.Plugins)
+	if err != nil {
+		return nil, err
 	}
-	if slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin) {
-		for _, other := range []string{"preact", "solid-js"} {
-			if m.Declares(other) {
-				return nil, fmt.Errorf("the %s plugin is for React; package.json declares %s", importmap.ReactRefreshPlugin, other)
-			}
+	if runtime == importmap.SolidPlugin {
+		if production {
+			return h.Production(), nil
 		}
-		return jsx.Compiler{ImportSource: "react", Production: production, Refresh: !production}, nil
+		return h, nil
 	}
-	var solid compiler = h
-	if production {
-		solid = h.Production()
+	return jsx.Compiler{
+		ImportSource: importmap.JSXImportSource(runtime),
+		Production:   production,
+		Refresh:      !production && slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin),
+	}, nil
+}
+
+// missingRuntime is a note, for an app with no runtime plugin that declares a
+// framework, that its JSX compiles for none until the plugin is on, or empty:
+// check compiles nothing, so it is not told as tidy, dev and build are.
+func missingRuntime(runtime string, declared npm.Manifest) string {
+	if runtime != "" {
+		return ""
 	}
-	compilers := map[string]compiler{
-		"solid-js": solid,
-		"react":    jsx.Compiler{ImportSource: "react", Production: production},
-		"preact":   jsx.Compiler{ImportSource: "preact", Production: production},
-	}
-	var found []string
-	for name := range compilers {
-		if m.Declares(name) {
-			found = append(found, name)
+	for _, name := range slices.Sorted(maps.Keys(declared.Dependencies)) {
+		if r := importmap.RuntimeOf(name); r != "" {
+			return fmt.Sprintf(`note: package.json declares %s, but no runtime plugin: JSX compiles for a framework only with its plugin, "udone": { "plugins": [%q] }`, name, r)
 		}
 	}
-	switch len(found) {
-	case 0:
-		return jsx.Compiler{Production: production}, nil
-	case 1:
-		return compilers[found[0]], nil
-	}
-	slices.Sort(found)
-	return nil, fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
+	return ""
 }
 
 // webFeatures reads the data of web-features, fetched into the cache once.

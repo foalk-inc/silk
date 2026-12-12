@@ -21,6 +21,11 @@ const handled: readonly Handled[] = [
     name: "TypeScript and JSX in your app",
     body: "Compiled for Solid, React or Preact: on request in dev, ahead of time by build.",
   },
+  {
+    name: "Hono's JSX (hono plugin)",
+    body: "Compiled for hono/jsx/dom, like React's and Preact's. The framework is the runtime plugin the app turns on: react, preact, solid or hono.",
+    since: "0.5.0",
+  },
   { name: "CSS under src", body: "Minified by build." },
   {
     name: "Imports of packages",

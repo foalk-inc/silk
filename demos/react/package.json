@@ -2,7 +2,8 @@
   "private": true,
   "udone": {
     "plugins": [
-      "commonjs"
+      "commonjs",
+      "react"
     ]
   },
   "dependencies": {

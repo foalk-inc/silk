@@ -16,8 +16,12 @@ type builtInPlugin struct{ name, does string }
 // builtIn are the plugins udone has.
 var builtIn = []builtInPlugin{
 	{CommonJSPlugin, "run CommonJS packages, React among them"},
+	{HonoPlugin, "compile JSX for Hono's hono/jsx/dom (a runtime)"},
+	{PreactPlugin, "compile JSX for Preact (a runtime)"},
 	{PreactCompatPlugin, "load preact/compat where an import names React"},
+	{ReactPlugin, "compile JSX for React (a runtime)"},
 	{ReactRefreshPlugin, "keep React components' state across edits in dev"},
+	{SolidPlugin, "compile JSX with Solid's compiler (a runtime)"},
 	{tailwind.Plugin, "compile Tailwind CSS 4"},
 	{viteenv.Plugin, "read import.meta.env as Vite defines it: the VITE_ variables of .env files, MODE, DEV and PROD"},
 }

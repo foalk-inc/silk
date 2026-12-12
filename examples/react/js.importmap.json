@@ -2,6 +2,7 @@
   "lock": "ddd75114580f6b25",
   "plugins": [
     "commonjs",
+    "react",
     "react-refresh"
   ],
   "imports": {

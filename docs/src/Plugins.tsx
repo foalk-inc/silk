@@ -1,8 +1,12 @@
 import CodeBlock from "./components/CodeBlock.tsx";
 
 const config = `{
-  "dependencies": { "react": "^19.3.1", "react-dom": "^19.3.1" },
+  "dependencies": { "lodash": "^4.17.21" },
   "udone": { "plugins": ["commonjs"] }
+}`;
+
+const runtimeConfig = `{
+  "udone": { "plugins": ["commonjs", "react", "react-refresh"] }
 }`;
 
 const tailwindConfig = `{
@@ -26,6 +30,39 @@ export default function Plugins() {
         <code>tidy</code>{" "}
         names every plugin your app needs and does not have, with the import or file that needs it,
         and prints the <code>"udone"</code> field that turns them all on.
+      </p>
+
+      <h2 data-since="0.5.0">Runtimes: react, preact, solid, hono</h2>
+      <p data-since="0.5.0">
+        A runtime plugin says which framework your JSX is written for, and so how TSX compiles. An
+        app has one at most; two are an error. <code>package.json</code>'s dependencies do not
+        choose it: <code>tidy</code> writes them from the compiled app.
+      </p>
+      <div data-since="0.5.0">
+        <CodeBlock code={runtimeConfig} label="package.json" />
+      </div>
+      <ul data-since="0.5.0">
+        <li>
+          <code>react</code> and <code>preact</code>: esbuild's automatic JSX transform, importing
+          {" "}
+          <code>react/jsx-runtime</code> or <code>preact/jsx-runtime</code>.
+        </li>
+        <li>
+          <code>solid</code>: the Solid compiler built into udone.
+        </li>
+        <li>
+          <code>hono</code>: esbuild's automatic JSX transform for Hono's{" "}
+          <code>hono/jsx/dom</code>. An app that uses <code>hono/client</code>{" "}
+          alone needs no runtime, or the one its JSX is written for.
+        </li>
+      </ul>
+      <p data-since="0.5.0">
+        With none, TSX only loses its types, and JSX becomes <code>React.createElement</code>{" "}
+        calls. An app that imports <code>react</code>, <code>react-dom</code>,{" "}
+        <code>preact</code>, <code>solid-js</code> or <code>hono/jsx</code>{" "}
+        without a runtime is an error that names the plugin. Before 0.5.0 the framework was the one
+        {" "}
+        <code>package.json</code> declares.
       </p>
 
       <h2>commonjs</h2>
@@ -61,7 +98,11 @@ export default function Plugins() {
         Resolves <code>react</code> and <code>react-dom</code> to{" "}
         <code>preact/compat</code>, so code and libraries written for React run on Preact, with no
         CommonJS at all. <code>preact</code>{" "}
-        must be declared, and TSX compiles for Preact. Features preact/compat lacks, such as{" "}
+        must be declared, and TSX compiles for Preact.{" "}
+        <span data-since="0.5.0">
+          It works on the <code>preact</code> runtime, which must be on too.
+        </span>{" "}
+        Features preact/compat lacks, such as{" "}
         <code>useOptimistic</code>, are missing; use React with the <code>commonjs</code>{" "}
         plugin when you need them. A library that also uses a CommonJS package needs{" "}
         <code>commonjs</code> beside it.
@@ -75,7 +116,10 @@ export default function Plugins() {
         <code>package.json</code>{" "}
         and the page loads through the import map like any other package. Nothing runs on your
         machine, and <code>build</code> leaves it out. <code>react</code>{" "}
-        must be declared, and the runtime is CommonJS, so <code>commonjs</code> is needed too.
+        must be declared, and the runtime is CommonJS, so <code>commonjs</code> is needed too.{" "}
+        <span data-since="0.5.0">
+          It works on the <code>react</code> runtime, which must be on too.
+        </span>
       </p>
       <p data-since="0.4.0">
         udone finds components without Babel, so it knows less than Babel would. A component is a

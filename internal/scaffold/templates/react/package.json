@@ -1,7 +1,7 @@
 {
   "private": true,
   "udone": {
-    "plugins": ["commonjs", "react-refresh"]
+    "plugins": ["commonjs", "react", "react-refresh"]
   },
   "devDependencies": {
     "@types/react": "^19",
