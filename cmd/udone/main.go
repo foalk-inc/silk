@@ -446,7 +446,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 					return err
 				}
-				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+				_, err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+				return err
 			}
 		}
 		var checkTypes func(context.Context) ([]string, error)
@@ -496,8 +497,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	// The app runs without its editor's types, so a failure is no reason to fail.
 	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
 	case extended:
-		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+		changed, err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+		switch {
+		case err != nil:
 			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
+		case !changed:
+			fmt.Printf("%s unchanged\n", tsconfig.Generated)
 		}
 	case has:
 		fmt.Fprintf(os.Stderr, "note: for your editor to find the packages' types, add \"extends\": %q to tsconfig.json\n", "./"+tsconfig.Generated)
@@ -506,33 +511,32 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 }
 
 // writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
-// extends, so that its editor finds the types of the packages in pkgDir. c
-// compiles the app.
-func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+// extends, so that its editor finds the types of the packages in pkgDir, and
+// says so when it writes it: tidy says when it does not, dev does not, as it
+// writes it after every change. c compiles the app.
+func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) (changed bool, err error) {
 	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-		return err
+		return false, err
 	}
 	name := filepath.Join(appDir, filepath.FromSlash(tsconfig.Generated))
-	_, err := os.Stat(name)
+	_, err = os.Stat(name)
 	created := errors.Is(err, fs.ErrNotExist)
-	changed, err := editor.Write(appDir, editor.Config{
+	changed, err = editor.Write(appDir, editor.Config{
 		PkgDir:          pkgDir,
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
 		JSXImportSource: jsxImportSource(c),
 		Plugins:         declared.Udone.Plugins,
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 	if changed {
 		fmt.Printf("wrote %s\n", tsconfig.Generated)
-	} else {
-		fmt.Printf("%s unchanged\n", tsconfig.Generated)
 	}
 	if created && !gitIgnored(appDir, ".udone") {
 		fmt.Fprintf(os.Stderr, "warning: .udone holds paths of this machine: add /.udone/ to .gitignore\n")
 	}
-	return nil
+	return changed, nil
 }
 
 // gitIgnored reports whether the app's .gitignore names the file name at its
