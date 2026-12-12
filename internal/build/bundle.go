@@ -356,7 +356,7 @@ type cachedCompiler struct {
 var _ compiler = (*cachedCompiler)(nil)
 
 // keyed is a compiler whose output depends only on the file and on what
-// CacheKey returns, given the same esbuild.
+// CacheKey returns, given the same esbuild; an empty key keeps nothing.
 type keyed interface {
 	CacheKey() string
 }
@@ -398,7 +398,7 @@ func (cc *cachedCompiler) Compile(ctx context.Context, name string, source []byt
 // keeps nothing.
 func (cc *cachedCompiler) path(name string, source []byte) string {
 	k, ok := cc.c.(keyed)
-	if !ok || cc.dir == "" || cc.esbuild == "" {
+	if !ok || cc.dir == "" || cc.esbuild == "" || k.CacheKey() == "" {
 		return ""
 	}
 	key := sha256.New()
