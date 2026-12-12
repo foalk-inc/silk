@@ -20,7 +20,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `udone dev` no longer prints `.udone/tsconfig.json unchanged` after every change: it says only when it writes the file. `tidy` still says either.
-
 - `tidy` prints what it added to and removed from `package.json` only once it has written it. When it failed, it used to print them too, though `package.json` was left as it was.
 - `dev` reloads the page when index.html changes, so a class added there gets its Tailwind style, and an edit to the page shows without reloading it yourself.
 
