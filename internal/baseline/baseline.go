@@ -203,17 +203,36 @@ func (d *Data) Lookup(key string) (Status, bool) {
 // Name is how key is written in code, such as "Document.startViewTransition"
 // for "api.Document.startViewTransition", "ResizeObserver()" for its
 // constructor, "api.ResizeObserver.ResizeObserver", "display: grid" for
-// "css.properties.display.grid" or "color-mix()" for
-// "css.types.color.color-mix".
+// "css.properties.display.grid", "color-mix()" for
+// "css.types.color.color-mix", or <script type="importmap"> for
+// "html.elements.script.type.importmap".
 func Name(key string) string {
-	if strings.HasPrefix(key, "css.") {
+	switch {
+	case strings.HasPrefix(key, "css."):
 		return cssName(key)
+	case strings.HasPrefix(key, "html.elements."):
+		return htmlName(key)
 	}
 	name := strings.TrimPrefix(strings.TrimPrefix(key, "api."), "javascript.builtins.")
 	if owner, member, ok := strings.Cut(name, "."); ok && owner == member {
 		return owner + "()"
 	}
 	return name
+}
+
+// htmlName is how a key of an HTML element is written in a page, such as
+// <script type="importmap"> for "html.elements.script.type.importmap".
+func htmlName(key string) string {
+	parts := strings.Split(strings.TrimPrefix(key, "html.elements."), ".")
+	switch len(parts) {
+	case 1:
+		return "<" + parts[0] + ">"
+	case 2:
+		return "<" + parts[0] + " " + parts[1] + ">"
+	case 3:
+		return "<" + parts[0] + " " + parts[1] + `="` + parts[2] + `">`
+	}
+	return key
 }
 
 // cssName is how a key of CSS is written in a style sheet, or the key itself
@@ -324,12 +343,32 @@ func (t Target) Allows(s Status) bool {
 type Use struct {
 	File      string // relative to the app, with slashes
 	Line, Col int    // from 1; Col counts UTF-16 units, as editors do
+	// By is what needs the feature when no file uses it, such as "the
+	// tailwind plugin", in place of File, Line and Col.
+	By string
 	Status
 }
 
-// Pos is where u is, as "path:line:col".
+// Pos is where u is, as "path:line:col", or what needs it.
 func (u Use) Pos() string {
+	if u.By != "" {
+		return u.By
+	}
 	return fmt.Sprintf("%s:%d:%d", u.File, u.Line, u.Col)
+}
+
+// Needs returns the uses of keys that by needs, though no file of the app
+// uses them, such as import maps, which udone's pages load modules through.
+func (d *Data) Needs(by string, keys ...string) ([]Use, error) {
+	var uses []Use
+	for _, key := range keys {
+		s, ok := d.Lookup(key)
+		if !ok {
+			return nil, fmt.Errorf("web-features has no %s, which %s needs", key, by)
+		}
+		uses = append(uses, Use{By: by, Status: s})
+	}
+	return uses, nil
 }
 
 // Violations returns one line per use that t does not allow, as

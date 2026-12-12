@@ -80,17 +80,22 @@ func TestPrintRequirements(t *testing.T) {
 	transition := baseline.Use{File: "src/main.ts", Line: 8, Col: 12, Status: baseline.Status{
 		Key: "api.Document.startViewTransition", Features: []baseline.Feature{{Name: "View transitions"}},
 	}}
+	property := baseline.Use{By: "the tailwind plugin", Status: baseline.Status{
+		Key: "css.at-rules.property", Features: []baseline.Feature{{Name: "@property"}},
+	}}
 	reqs := []baseline.Requirement{
 		{Browser: baseline.Browser{ID: "chrome", Name: "Chrome"}, Version: "111", By: &transition},
 		{Browser: baseline.Browser{ID: "safari", Name: "Safari"}, By: &transition},
+		{Browser: baseline.Browser{ID: "firefox", Name: "Firefox"}, Version: "128", By: &property},
 		{Browser: baseline.Browser{ID: "edge", Name: "Edge"}},
 	}
 	var out strings.Builder
 
 	require.NoError(t, printRequirements(&out, reqs))
 
-	assert.Equal(t, `Chrome  111   Document.startViewTransition (View transitions)  src/main.ts:8:12
-Safari  none  Document.startViewTransition (View transitions)  src/main.ts:8:12
-Edge    any
+	assert.Equal(t, `Chrome   111   Document.startViewTransition (View transitions)  src/main.ts:8:12
+Safari   none  Document.startViewTransition (View transitions)  src/main.ts:8:12
+Firefox  128   @property                                        the tailwind plugin
+Edge     any
 `, out.String())
 }

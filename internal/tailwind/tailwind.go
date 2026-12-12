@@ -32,6 +32,11 @@ import (
 // Plugin is the name package.json enables Tailwind by.
 const Plugin = "tailwind"
 
+// Features are the web features Tailwind's output uses, by their keys in
+// web-features, whatever the app writes: Tailwind 4 asks for Chrome 111,
+// Safari 16.4 and Firefox 128, the versions these need.
+var Features = []string{"css.at-rules.layer", "css.at-rules.property", "css.types.color.color-mix", "css.types.color.oklch"}
+
 // Releases is where Tailwind publishes its executables.
 const Releases = "https://github.com/tailwindlabs/tailwindcss/releases/download"
 

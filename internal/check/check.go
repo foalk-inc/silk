@@ -17,6 +17,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/tailwind"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/bundled"
@@ -55,6 +56,11 @@ type Result struct {
 	// Uses are where the app's source uses a feature that Config.Features
 	// knows, in order.
 	Uses []baseline.Use
+	// Needs are the features the app needs though its source does not use
+	// them: import maps, and what Tailwind's output uses with the tailwind
+	// plugin. They count for the browsers the app runs in, not against its
+	// baseline: what udone and Tailwind need is not the app's to change.
+	Needs []baseline.Use
 }
 
 // configName is where the tsconfig.json udone makes seems to be. Nothing is
@@ -84,8 +90,27 @@ func Check(ctx context.Context, c Config) (Result, error) {
 		}
 		r.Uses = append(r.Uses, uses...)
 		baseline.Sort(r.Uses)
+		if r.Needs, err = needs(c); err != nil {
+			return Result{}, err
+		}
 	}
 	return r, nil
+}
+
+// needs are the features the app needs though its source does not use them.
+func needs(c Config) ([]baseline.Use, error) {
+	uses, err := c.Features.Needs("udone's import map", importmap.Features...)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(c.Plugins, tailwind.Plugin) {
+		tw, err := c.Features.Needs("the tailwind plugin", tailwind.Features...)
+		if err != nil {
+			return nil, err
+		}
+		uses = append(uses, tw...)
+	}
+	return uses, nil
 }
 
 // newProgram is the app's program, or nil with the errors of its options,

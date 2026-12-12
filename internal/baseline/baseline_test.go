@@ -180,6 +180,23 @@ func TestRequirements(t *testing.T) {
 	assert.Nil(t, none[0].By, "nothing used, nothing needed")
 }
 
+func TestData_Needs(t *testing.T) {
+	d := load(t)
+
+	got, err := d.Needs("udone's import map", "api.fetch")
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "api.fetch", got[0].Key)
+	assert.Equal(t, "udone's import map", got[0].Pos(), "what needs it stands where a file would")
+	reqs, err := d.Requirements(got)
+	require.NoError(t, err)
+	assert.Equal(t, "udone's import map", reqs[0].By.Pos())
+
+	_, err = d.Needs("udone's import map", "api.Nothing")
+	assert.ErrorContains(t, err, "web-features has no api.Nothing, which udone's import map needs")
+}
+
 func TestRequirements_VersionsAsNumbers(t *testing.T) {
 	tests := map[string]struct {
 		a, b, want string
@@ -229,6 +246,10 @@ func TestName(t *testing.T) {
 		"css.selectors.nesting":                   "&",
 		"css.types.color.color-mix":               "color-mix()",
 		"css.types.clamp":                         "clamp()",
+		"html.elements.dialog":                    "<dialog>",
+		"html.elements.img.loading":               "<img loading>",
+		"html.elements.script.type.importmap":     `<script type="importmap">`,
+		"html.elements.a.b.c.d":                   "html.elements.a.b.c.d",
 		"css.something-new.x":                     "css.something-new.x",
 	}
 	for key, want := range tests {
