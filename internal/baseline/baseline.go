@@ -1,0 +1,332 @@
+// Package baseline tells which browsers support the web features an app uses,
+// from the data of web-features (https://github.com/web-platform-dx/web-features),
+// which caniuse.com and MDN show as Baseline.
+//
+// A feature of the web platform, such as an API or a method of a JavaScript
+// built-in, is named by its key in MDN's browser-compat-data, such as
+// "api.Document.startViewTransition" or "javascript.builtins.Array.at".
+package baseline
+
+import (
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/npm"
+)
+
+// Package is the release of web-features udone reads, pinned like a package of
+// js.lock: it changes only with udone.
+var Package = func() npm.Package {
+	p := npm.Package{ID: "web-features@3.50.0", Name: "web-features", Version: "3.50.0"}
+	p.Dist.Tarball = "https://registry.npmjs.org/web-features/-/web-features-3.50.0.tgz"
+	p.Dist.Integrity = "sha512-fCdpO289HrqPqVqJScta63XIu1MNXlSKK1luCy9M8so/GPfDchj4ZDBnYJoUKC2Tw4XlcWszo9eG/MhZA9a1Jw=="
+	return p
+}()
+
+// Level is how widely a feature is available.
+type Level int
+
+const (
+	Limited Level = iota // not in every browser of Baseline's set
+	Newly                // in each of them, since its LowDate
+	Widely               // in each of them for 30 months, since its HighDate
+)
+
+// Status is the support of one key.
+type Status struct {
+	Key string // such as "api.Document.startViewTransition"
+	// Feature is the name of the web feature it belongs to, such as "View
+	// transitions"; of a key in more than one, such as
+	// "api.HTMLMediaElement.play", their names, as "Audio, Video".
+	Feature string
+	Level   Level
+	// LowDate and HighDate are when it became newly and widely available,
+	// as "2006-01-02", or empty. They may start with "≤": on or before.
+	LowDate, HighDate string
+	// Support is the first version of each browser, by its ID in Data's
+	// Browsers, that supports it; a browser that does not is left out.
+	// A version may start with "≤": that one or an earlier one.
+	Support map[string]string
+}
+
+// Browser is one of Baseline's set.
+type Browser struct {
+	ID   string // such as "chrome_android"
+	Name string // such as "Chrome Android"
+}
+
+// Data is what web-features says of each key.
+type Data struct {
+	Browsers []Browser // in the order of web-features
+	keys     map[string]Status
+}
+
+// Load reads web-features' data.json.
+func Load(file string) (*Data, error) {
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(content)
+}
+
+// Parse reads the content of web-features' data.json.
+func Parse(content []byte) (*Data, error) {
+	type status struct {
+		Baseline         any               `json:"baseline"` // false, "low" or "high"
+		BaselineLowDate  string            `json:"baseline_low_date"`
+		BaselineHighDate string            `json:"baseline_high_date"`
+		Support          map[string]string `json:"support"`
+	}
+	var raw struct {
+		Browsers map[string]struct {
+			Name string `json:"name"`
+		} `json:"browsers"`
+		Features map[string]struct {
+			Kind   string `json:"kind"`
+			Name   string `json:"name"`
+			Status struct {
+				ByCompatKey map[string]status `json:"by_compat_key"`
+			} `json:"status"`
+		} `json:"features"`
+	}
+	if err := json.Unmarshal(content, &raw); err != nil {
+		return nil, fmt.Errorf("web-features: %w", err)
+	}
+	d := &Data{keys: map[string]Status{}}
+	for _, id := range browserOrder {
+		if b, ok := raw.Browsers[id]; ok {
+			d.Browsers = append(d.Browsers, Browser{ID: id, Name: b.Name})
+		}
+	}
+	if len(d.Browsers) != len(browserOrder) {
+		return nil, errors.New("web-features: browsers are not the ones expected")
+	}
+	// In the order of their IDs, so that a key in two features names them
+	// the same way each time.
+	for _, id := range slices.Sorted(maps.Keys(raw.Features)) {
+		f := raw.Features[id]
+		if f.Kind != "feature" {
+			continue // moved or split: the features it went to hold its keys
+		}
+		for key, s := range f.Status.ByCompatKey {
+			if old, ok := d.keys[key]; ok {
+				old.Feature += ", " + f.Name
+				d.keys[key] = old
+				continue
+			}
+			for browser, v := range s.Support {
+				if _, err := parseVersion(v); err != nil {
+					return nil, fmt.Errorf("web-features: %s: %s: %w", key, browser, err)
+				}
+			}
+			level := Limited
+			switch s.Baseline {
+			case "low":
+				level = Newly
+			case "high":
+				level = Widely
+			}
+			d.keys[key] = Status{
+				Key: key, Feature: f.Name, Level: level,
+				LowDate: s.BaselineLowDate, HighDate: s.BaselineHighDate, Support: s.Support,
+			}
+		}
+	}
+	return d, nil
+}
+
+// browserOrder is Baseline's set of browsers, as web-features orders them.
+var browserOrder = []string{"chrome", "chrome_android", "edge", "firefox", "firefox_android", "safari", "safari_ios"}
+
+// Lookup returns the status of key.
+func (d *Data) Lookup(key string) (Status, bool) {
+	s, ok := d.keys[key]
+	return s, ok
+}
+
+// Name is how key is written in code, such as "Document.startViewTransition"
+// for "api.Document.startViewTransition", or "ResizeObserver()" for its
+// constructor, "api.ResizeObserver.ResizeObserver".
+func Name(key string) string {
+	name := strings.TrimPrefix(strings.TrimPrefix(key, "api."), "javascript.builtins.")
+	if owner, member, ok := strings.Cut(name, "."); ok && owner == member {
+		return owner + "()"
+	}
+	return name
+}
+
+// describe says how available s is, such as "Baseline 2025 (newly
+// available)" or "not Baseline (limited availability)".
+func (s Status) describe() string {
+	switch s.Level {
+	case Widely:
+		return fmt.Sprintf("Baseline %s (widely available)", year(s.LowDate))
+	case Newly:
+		return fmt.Sprintf("Baseline %s (newly available)", year(s.LowDate))
+	}
+	return "not Baseline (limited availability)"
+}
+
+func year(date string) string {
+	date = strings.TrimPrefix(date, "≤")
+	if len(date) < 4 {
+		return "?"
+	}
+	return date[:4]
+}
+
+// Target is the availability an app asks of the features it uses: package.json
+// sets it as "udone": {"baseline": "widely"}, "newly" or a year, such as 2024.
+type Target struct {
+	Level Level
+	Year  int // when Level is Newly and Year is not 0: newly available in that year or earlier
+}
+
+// ParseTarget reads a target as package.json writes it: "widely", "newly" or
+// a year. It returns nil when there is none: raw is empty or null.
+func ParseTarget(raw json.RawMessage) (*Target, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var word string
+	if json.Unmarshal(raw, &word) == nil {
+		switch word {
+		case "widely":
+			return &Target{Level: Widely}, nil
+		case "newly":
+			return &Target{Level: Newly}, nil
+		}
+	}
+	var y int
+	if err := json.Unmarshal(raw, &y); err != nil || y < 2015 || y > time.Now().Year()+1 {
+		return nil, fmt.Errorf(`package.json: udone.baseline is "widely", "newly" or a year, such as 2024, not %s`, raw)
+	}
+	return &Target{Level: Newly, Year: y}, nil
+}
+
+func (t Target) String() string {
+	switch {
+	case t.Level == Widely:
+		return `"widely"`
+	case t.Year != 0:
+		return strconv.Itoa(t.Year)
+	}
+	return `"newly"`
+}
+
+// Allows reports whether a feature of status s meets t.
+func (t Target) Allows(s Status) bool {
+	if s.Level < t.Level {
+		return false
+	}
+	if t.Year == 0 {
+		return true
+	}
+	y, err := strconv.Atoi(year(s.LowDate))
+	return err == nil && y <= t.Year
+}
+
+// Use is where an app uses a key.
+type Use struct {
+	File      string // relative to the app, with slashes
+	Line, Col int    // from 1; Col counts UTF-16 units, as editors do
+	Status
+}
+
+// Pos is where u is, as "path:line:col".
+func (u Use) Pos() string {
+	return fmt.Sprintf("%s:%d:%d", u.File, u.Line, u.Col)
+}
+
+// Violations returns one line per use that t does not allow, as
+// "path:line:col: message", in the order of uses.
+func (d *Data) Violations(t Target, uses []Use) []string {
+	var lines []string
+	for _, u := range uses {
+		if t.Allows(u.Status) {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s (%s) is %s, beyond the baseline of %s: %s",
+			u.Pos(), Name(u.Key), u.Feature, u.describe(), t, d.support(u.Status)))
+	}
+	return lines
+}
+
+// support lists the first version of each browser that supports s, such as
+// "Chrome 111, Chrome Android 111, …, Safari 18, Safari on iOS 18", with
+// "no" for a browser that does not.
+func (d *Data) support(s Status) string {
+	var parts []string
+	for _, b := range d.Browsers {
+		v, ok := s.Support[b.ID]
+		if !ok {
+			v = "no"
+		}
+		parts = append(parts, b.Name+" "+v)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// Requirement is the earliest version of a browser that supports every
+// feature an app uses.
+type Requirement struct {
+	Browser
+	Version string // empty when a feature is supported by no version; "≤" is dropped
+	By      *Use   // the use that needs Version (or no version), or nil when none needs any
+}
+
+// Requirements returns, for each browser in d, the earliest version that
+// supports every use.
+func (d *Data) Requirements(uses []Use) ([]Requirement, error) {
+	var reqs []Requirement
+	for _, b := range d.Browsers {
+		r := Requirement{Browser: b}
+		var newest []int
+		for i, u := range uses {
+			v, ok := u.Support[b.ID]
+			if !ok {
+				r.Version, r.By = "", &uses[i]
+				break
+			}
+			parts, err := parseVersion(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", u.Key, b.ID, err)
+			}
+			if r.By == nil || slices.Compare(parts, newest) > 0 {
+				r.Version, r.By, newest = strings.TrimPrefix(v, "≤"), &uses[i], parts
+			}
+		}
+		reqs = append(reqs, r)
+	}
+	return reqs, nil
+}
+
+// parseVersion reads a version of web-features, such as "15.4" or "≤79", as
+// its numbers.
+func parseVersion(v string) ([]int, error) {
+	var parts []int
+	for part := range strings.SplitSeq(strings.TrimPrefix(v, "≤"), ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, fmt.Errorf("version %q is not numbers", v)
+		}
+		parts = append(parts, n)
+	}
+	return parts, nil
+}
+
+// Sort orders uses by position.
+func Sort(uses []Use) {
+	slices.SortStableFunc(uses, func(a, b Use) int {
+		return cmp.Or(cmp.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line), cmp.Compare(a.Col, b.Col))
+	})
+}

@@ -52,8 +52,10 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
@@ -87,7 +89,8 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
-  udone check [flags] [DIR]  report the app's type errors
+  udone check [flags] [DIR]  report the app's type errors, and web features
+                             beyond its baseline (-browsers: the browsers it needs)
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -102,7 +105,7 @@ var commands = []string{"new", "dev", "build", "check", "tidy"}
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose, check                              bool
+	update, verbose, check, browsers                    bool
 }
 
 func main() {
@@ -140,8 +143,8 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errTypeErrors) {
-		return 1 // check has printed them
+	if errors.Is(err, errReported) {
+		return 1 // check has printed what it found
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -150,9 +153,10 @@ func cli(args []string) int {
 	return 0
 }
 
-// errTypeErrors is what check returns once it has printed the app's type
-// errors: the exit status says it, as go vet's does.
-var errTypeErrors = errors.New("type errors")
+// errReported is what check returns once it has printed what it found, type
+// errors or uses of web features beyond the app's baseline: the exit status
+// says it, as go vet's does.
+var errReported = errors.New("check found problems")
 
 // upgradeSelf replaces this binary with the release of wanted, or the latest
 // when it is empty.
@@ -234,6 +238,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 		set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
 		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
+	case "check":
+		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -383,31 +389,60 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// typeCheck is udone check's, for check and for dev.
-	typeCheck := func(ctx context.Context) ([]string, error) {
+	// checkApp is udone check's, for check and for dev. With features, it
+	// also finds the web features the app uses.
+	checkApp := func(ctx context.Context, features *baseline.Data) (check.Result, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-			return nil, err
+			return check.Result{}, err
+		}
+		// The types of React and the like are packages of their own, which
+		// only the editor's types fetch otherwise.
+		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
+			return check.Result{}, err
 		}
 		return check.Check(ctx, check.Config{
 			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxSource,
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: features,
 		})
 	}
 	switch cfg.command {
 	case "check":
-		lines, err := typeCheck(ctx)
+		target, err := baseline.ParseTarget(declared.Udone.Baseline)
 		if err != nil {
 			return err
 		}
+		var data *baseline.Data
+		if target != nil || cfg.browsers {
+			if data, err = webFeatures(ctx, client, cacheDir); err != nil {
+				return err
+			}
+		}
+		result, err := checkApp(ctx, data)
+		if err != nil {
+			return err
+		}
+		lines := result.Errors
+		if target != nil {
+			lines = append(lines, data.Violations(*target, result.Uses)...)
+		}
 		for _, line := range lines {
 			fmt.Println(line)
+		}
+		if cfg.browsers {
+			reqs, err := data.Requirements(result.Uses)
+			if err != nil {
+				return err
+			}
+			if err := printRequirements(os.Stdout, reqs); err != nil {
+				return err
+			}
 		}
 		if len(lines) > 0 {
 			if note := missingRuntime(runtime, declared); note != "" {
 				fmt.Fprintln(os.Stderr, note)
 			}
-			return errTypeErrors
+			return errReported
 		}
 		return nil
 	case "build":
@@ -454,7 +489,10 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		var checkTypes func(context.Context) ([]string, error)
 		if cfg.check {
-			checkTypes = typeCheck
+			checkTypes = func(ctx context.Context) ([]string, error) {
+				result, err := checkApp(ctx, nil)
+				return result.Errors, err
+			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
@@ -613,6 +651,39 @@ func missingRuntime(runtime string, declared npm.Manifest) string {
 		}
 	}
 	return ""
+}
+
+// webFeatures reads the data of web-features, fetched into the cache once.
+func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*baseline.Data, error) {
+	dir := filepath.Join(cacheDir, "web-features", baseline.Package.Version)
+	if err := client.Fetch(ctx, cacheDir, dir, []npm.Package{baseline.Package}); err != nil {
+		return nil, err
+	}
+	return baseline.Load(filepath.Join(dir, "web-features", "data.json"))
+}
+
+// printRequirements writes a table of the earliest version of each browser
+// that the app needs, with the feature that needs it.
+func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
+	var table strings.Builder
+	for _, r := range reqs {
+		version, by := r.Version, ""
+		switch {
+		case r.By == nil:
+			version = "any"
+		case version == "":
+			version = "none"
+		}
+		if r.By != nil {
+			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.Feature, r.By.Pos())
+		}
+		table.WriteString(r.Name + "\t" + version + by + "\n")
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(tw, table.String()); err != nil {
+		return err
+	}
+	return tw.Flush()
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version
