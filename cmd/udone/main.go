@@ -417,9 +417,10 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// appEnv fetches the app's packages, and web-features if asked, and says
-	// what udonels needs to know of the app.
-	appEnv := func(ctx context.Context, withWebFeatures, withBaseline bool) (appenv.Env, error) {
+	// appEnv fetches the app's packages and says what udonels needs to know of
+	// the app: with its baseline, and web-features for it, when withBaseline,
+	// and web-features anyway when withWebFeatures.
+	appEnv := func(ctx context.Context, withBaseline, withWebFeatures bool) (appenv.Env, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return appenv.Env{}, err
@@ -430,9 +431,12 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		env := appenv.Env{
 			App: filepath.ToSlash(appDir), Packages: filepath.ToSlash(pkgDir), JSXImportSource: jsxSource,
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Baseline: declared.Udone.Baseline,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
 		}
-		if withWebFeatures || (withBaseline && len(declared.Udone.Baseline) > 0) {
+		if withBaseline {
+			env.Baseline = declared.Udone.Baseline
+		}
+		if withWebFeatures || len(env.Baseline) > 0 {
 			data, err := webFeatures(ctx, client, cacheDir)
 			if err != nil {
 				return appenv.Env{}, err
@@ -443,13 +447,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	switch cfg.command {
 	case "env":
-		env, err := appEnv(ctx, cfg.webFeatures, true)
+		env, err := appEnv(ctx, true, cfg.webFeatures)
 		if err != nil {
 			return err
 		}
 		return appenv.Write(os.Stdout, env)
 	case "check":
-		env, err := appEnv(ctx, cfg.browsers, true)
+		env, err := appEnv(ctx, true, cfg.browsers)
 		if err != nil {
 			return err
 		}
@@ -514,12 +518,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err != nil {
 					return nil, err
 				}
+				// dev prints type errors only: the baseline is check's.
 				env, err := appEnv(ctx, false, false)
 				if err != nil {
 					return nil, err
 				}
-				// dev prints type errors only: the baseline is check's.
-				env.Baseline = nil
 				return checkLines(ctx, ls, env)
 			}
 		}
