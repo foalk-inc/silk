@@ -37,7 +37,12 @@ const data = `{
     "css.properties.display": {"kind": "feature", "name": "css.properties.display", "status": {"by_compat_key": {"css.properties.display": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "css.properties.display.grid": {"kind": "feature", "name": "css.properties.display.grid", "status": {"by_compat_key": {"css.properties.display.grid": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "css.selectors.has": {"kind": "feature", "name": "css.selectors.has", "status": {"by_compat_key": {"css.selectors.has": {"baseline": "high", "support": {"chrome": "1"}}}}},
-    "css.at-rules.apply": {"kind": "feature", "name": "css.at-rules.apply", "status": {"by_compat_key": {"css.at-rules.apply": {"baseline": "high", "support": {"chrome": "1"}}}}}
+    "css.at-rules.apply": {"kind": "feature", "name": "css.at-rules.apply", "status": {"by_compat_key": {"css.at-rules.apply": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "html.elements.script.type.importmap": {"kind": "feature", "name": "html.elements.script.type.importmap", "status": {"by_compat_key": {"html.elements.script.type.importmap": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.at-rules.layer": {"kind": "feature", "name": "css.at-rules.layer", "status": {"by_compat_key": {"css.at-rules.layer": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.at-rules.property": {"kind": "feature", "name": "css.at-rules.property", "status": {"by_compat_key": {"css.at-rules.property": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.types.color.color-mix": {"kind": "feature", "name": "css.types.color.color-mix", "status": {"by_compat_key": {"css.types.color.color-mix": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.types.color.oklch": {"kind": "feature", "name": "css.types.color.oklch", "status": {"by_compat_key": {"css.types.color.oklch": {"baseline": "high", "support": {"chrome": "1"}}}}}
   }
 }`
 
@@ -189,6 +194,40 @@ func TestCheck_Styles(t *testing.T) {
 				uses = append(uses, fmt.Sprintf("%s:%d:%d %s", u.File, u.Line, u.Col, u.Key))
 			}
 			assert.Equal(t, tt.want, uses)
+		})
+	}
+}
+
+func TestCheck_Needs(t *testing.T) {
+	tests := map[string]struct {
+		plugins []string
+		want    []string // "by key"
+	}{
+		"import maps, which every page loads its modules through": {
+			want: []string{"udone's import map html.elements.script.type.importmap"},
+		},
+		"what Tailwind's output uses, with the tailwind plugin": {
+			plugins: []string{"tailwind"},
+			want: []string{
+				"udone's import map html.elements.script.type.importmap",
+				"the tailwind plugin css.at-rules.layer", "the tailwind plugin css.at-rules.property",
+				"the tailwind plugin css.types.color.color-mix", "the tailwind plugin css.types.color.oklch",
+			},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"src/main.ts": "export {};"})
+
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir(), Plugins: tt.plugins, Features: features(t)})
+
+			require.NoError(t, err)
+			assert.Empty(t, got.Uses, "what udone and Tailwind need is not the source's")
+			var needs []string
+			for _, u := range got.Needs {
+				needs = append(needs, u.Pos()+" "+u.Key)
+			}
+			assert.Equal(t, tt.want, needs)
 		})
 	}
 }

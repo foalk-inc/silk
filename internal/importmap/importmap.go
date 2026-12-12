@@ -90,6 +90,10 @@ type Map struct {
 // CommonJSPlugin is the plugin that lets packages be CommonJS.
 const CommonJSPlugin = "commonjs"
 
+// Features are the web features every page udone serves and builds uses, by
+// their keys in web-features: its modules load through an import map.
+var Features = []string{"html.elements.script.type.importmap"}
+
 // ReactRefreshPlugin is the plugin that keeps React state across edits in the
 // dev server: the development build registers components with the runtime
 // of the react-refresh package, which the app then imports like any other.

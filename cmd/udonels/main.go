@@ -201,7 +201,7 @@ func run(ctx context.Context, env appenv.Env, browsers bool, stdout io.Writer) (
 		return false, err
 	}
 	if browsers {
-		reqs, err := data.Requirements(result.Uses)
+		reqs, err := data.Requirements(append(result.Uses, result.Needs...))
 		if err != nil {
 			return false, err
 		}
