@@ -8,3 +8,5 @@ They are generated. Do not edit them; refresh them from the root of udone's modu
 go run ./internal/tsgo/sync                      # again at VERSION
 go run ./internal/tsgo/sync -version <version>   # at another version, recorded in VERSION
 ```
+
+udone's own changes to the copy are in `patches/`, which sync applies after copying, in order. There is one: `hover.patch` lets udonels add the Baseline of a web feature to TypeScript's hover. Keep them small, and change the copy only through them.

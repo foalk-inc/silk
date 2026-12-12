@@ -145,7 +145,9 @@ export default function GettingStarted() {
         server with what <code>udone check</code> knows: the packages' types in udone's cache, how
         your JSX compiles, your aliases and <code>preact-compat</code>. The app needs no{" "}
         <code>node_modules</code> and no file of udone's for it, and the errors it shows are those{" "}
-        <code>check</code> prints. udone downloads <code>udonels</code> beside itself the first
+        <code>check</code> prints. Hovering over a web feature, such as{" "}
+        <code>document.startViewTransition</code>, also shows its Baseline, as caniuse.com does:
+        how widely it is available and the first version of each browser that supports it. udone downloads <code>udonels</code> beside itself the first
         time it checks types, so it is on your <code>PATH</code>; run <code>udone check</code>{" "}
         once. Have your editor start <code>udonels</code> with the app's directory, the one with{" "}
         <code>js.lock</code>; after <code>tidy</code> changes the packages, restart it. In
