@@ -425,25 +425,21 @@ func TestRecord_Wrapper(t *testing.T) {
 	}
 	tests := map[string]struct {
 		specifier string
-		loader    string
 		want      []string
 	}{
-		"with names": {specifier: "old", loader: importmap.LoaderPath, want: []string{
+		"with names": {specifier: "old", want: []string{
 			`import { load } from "../cjs.js";`,
 			`const m = await load("old@1.0.0/index.js");`,
 			`const _0 = m.x;`, `const _1 = m.y;`, `export { _0 as x, _1 as y };`,
 		}},
-		"deeper, without names": {specifier: "@scope/old/client", loader: importmap.LoaderPath, want: []string{
+		"deeper, without names": {specifier: "@scope/old/client", want: []string{
 			`import { load } from "../../../cjs.js";`,
 			`const m = await load("@scope/old@1.0.0/client.js");`,
-		}},
-		"loader of another name": {specifier: "@scope/old/client", loader: "cjs.1a2b3c4d.js", want: []string{
-			`import { load } from "../../../cjs.1a2b3c4d.js";`,
 		}},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, ok := made.Wrapper(tt.specifier, tt.loader)
+			got, ok := made.Wrapper(tt.specifier)
 
 			require.True(t, ok)
 			for _, line := range tt.want {
@@ -453,7 +449,7 @@ func TestRecord_Wrapper(t *testing.T) {
 		})
 	}
 
-	_, ok := made.Wrapper("greet", importmap.LoaderPath)
+	_, ok := made.Wrapper("greet")
 	assert.False(t, ok, "only CommonJS specifiers have a wrapper")
 }
 
@@ -634,8 +630,6 @@ func TestWalkApp_Static(t *testing.T) {
 	walked, err := importmap.WalkApp(t.Context(), wasmtest.Helper(t), app, entries)
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"src/a.ts", "src/deep/b.jsx", "src/plain.js"}, walked.Static,
-		"static imports only, below the entry, as written in the app")
 	assert.Equal(t, map[string]bool{"pkg": true}, walked.Imports)
 	assert.Equal(t, map[string]bool{
 		"src/main.tsx": true, "src/a.ts": true, "src/deep/b.jsx": true, "src/plain.js": true,
@@ -707,5 +701,16 @@ func TestMap_Covers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, tt.want, made.Covers(&importmap.Module{Names: tt.names}))
 		})
+	}
+}
+
+func TestTreePath_Validation(t *testing.T) {
+	p, err := importmap.TreePath("@scope/pkg@1.2.3/dist/index.js")
+	require.NoError(t, err)
+	assert.Equal(t, "@scope/pkg/dist/index.js", p)
+
+	for _, bad := range []string{"", "@", "pkg/index.js", "pkg@1.0.0", "pkg@1.0.0/../../etc/passwd"} {
+		_, err := importmap.TreePath(bad)
+		assert.Error(t, err, bad)
 	}
 }

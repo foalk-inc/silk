@@ -22,6 +22,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+const maxPackageFileSize = 128 << 20
+
 // Fetch unpacks the verified packages into pkgDir, once: an existing pkgDir is
 // taken to hold them. Archives are kept in cacheDir/tarballs. Packages of types
 // are left out, so two versions of one are no conflict.
@@ -40,22 +42,34 @@ func (c *Client) Fetch(ctx context.Context, cacheDir, pkgDir string, packages []
 		return nil
 	}
 	tarballDir := filepath.Join(cacheDir, "tarballs")
-	for _, dir := range []string{tarballDir, pkgDir + ".tmp"} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
+	if err := os.MkdirAll(tarballDir, 0o755); err != nil {
+		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(pkgDir), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(filepath.Dir(pkgDir), ".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
 	for _, p := range packages {
 		body, err := c.tarball(ctx, tarballDir, p)
 		if err != nil {
 			return err
 		}
-		if err := unpack(pkgDir+".tmp", p, body); err != nil {
+		if err := unpack(tmp, p, body); err != nil {
 			return err
 		}
 		c.log.Debug("fetched", "package", p.ID)
 	}
-	return os.Rename(pkgDir+".tmp", pkgDir)
+	if err := os.Rename(tmp, pkgDir); err != nil {
+		if _, statErr := os.Stat(pkgDir); statErr == nil {
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // FetchTypes adds the packages of types to pkgDir, which Fetch made, as
@@ -78,8 +92,18 @@ func (c *Client) FetchTypes(ctx context.Context, cacheDir, pkgDir string, packag
 	if len(newest) == 0 {
 		return nil
 	}
-	tmp := pkgDir + ".types.tmp"
 	tarballDir := filepath.Join(cacheDir, "tarballs")
+	if err := os.MkdirAll(tarballDir, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(pkgDir, ".types-tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
 	for _, name := range slices.Sorted(maps.Keys(newest)) {
 		body, err := c.tarball(ctx, tarballDir, newest[name])
 		if err != nil {
@@ -90,11 +114,18 @@ func (c *Client) FetchTypes(ctx context.Context, cacheDir, pkgDir string, packag
 		}
 		c.log.Debug("fetched", "package", newest[name].ID)
 	}
+	typesRoot := filepath.Join(tmp, "@types")
+	if _, err := os.Stat(typesRoot); errors.Is(err, fs.ErrNotExist) {
+		return os.MkdirAll(dir, 0o755)
+	}
 	// All at once, so that an interrupted run leaves no half of them.
-	if err := os.Rename(filepath.Join(tmp, "@types"), dir); err != nil {
+	if err := os.Rename(typesRoot, dir); err != nil {
+		if _, statErr := os.Stat(dir); statErr == nil {
+			return nil
+		}
 		return err
 	}
-	return os.Remove(tmp)
+	return nil
 }
 
 // types reports whether p is a DefinitelyTyped package, which holds
@@ -123,12 +154,32 @@ func (c *Client) tarball(ctx context.Context, dir string, p Package) ([]byte, er
 		return nil, fmt.Errorf("%s: integrity mismatch: got sha512-%s, want %q",
 			p.ID, base64.StdEncoding.EncodeToString(sum[:]), p.Dist.Integrity)
 	}
-	return body, os.WriteFile(file, body, 0o644)
+	f, err := os.CreateTemp(dir, ".tgz-*")
+	if err != nil {
+		return nil, err
+	}
+	tmpName := f.Name()
+	_, werr := f.Write(body)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = os.Remove(tmpName)
+		return nil, werr
+	}
+	if err := os.Rename(tmpName, file); err != nil {
+		_ = os.Remove(tmpName)
+		if existing, rerr := os.ReadFile(file); rerr == nil && sha512.Sum512(existing) == [sha512.Size]byte(want) {
+			return body, nil
+		}
+		return nil, err
+	}
+	return body, nil
 }
 
 // unpack writes p's files into dir/<name>.
 func unpack(dir string, p Package, body []byte) error {
-	if !filepath.IsLocal(p.Name) {
+	if p.Name == "." || !filepath.IsLocal(p.Name) {
 		return fmt.Errorf("unsafe package name %q", p.Name)
 	}
 	target := filepath.Join(dir, filepath.FromSlash(p.Name))
@@ -136,6 +187,7 @@ func unpack(dir string, p Package, body []byte) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = zr.Close() }()
 	tr := tar.NewReader(zr)
 	for {
 		header, err := tr.Next()
@@ -148,17 +200,22 @@ func unpack(dir string, p Package, body []byte) error {
 		if header.Typeflag != tar.TypeReg {
 			continue // links and directories are never materialised from the archive
 		}
-		_, name, _ := strings.Cut(header.Name, "/") // drop the "package/" prefix
-		if !filepath.IsLocal(name) {
+		entryName := strings.TrimPrefix(header.Name, "./")
+		_, name, _ := strings.Cut(entryName, "/") // drop the "package/" prefix
+		name = strings.TrimPrefix(name, "./")
+		if name == "." || !filepath.IsLocal(name) {
 			return fmt.Errorf("%s: unsafe path %q", p.ID, header.Name)
 		}
 		file := filepath.Join(target, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			return err
 		}
-		data, err := io.ReadAll(tr)
+		data, err := io.ReadAll(io.LimitReader(tr, maxPackageFileSize+1))
 		if err != nil {
 			return err
+		}
+		if len(data) > maxPackageFileSize {
+			return fmt.Errorf("%s: %s exceeds %d bytes", p.ID, name, maxPackageFileSize)
 		}
 		if err := os.WriteFile(file, data, 0o644); err != nil {
 			return err
@@ -171,8 +228,13 @@ func Files(tree fs.FS, packages []Package) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, p := range packages {
 			if rest, ok := strings.CutPrefix(r.URL.Path, p.Name+"@"+p.Version+"/"); ok {
+				name := p.Name + "/" + rest
+				if info, err := fs.Stat(tree, name); err != nil || info.IsDir() {
+					http.NotFound(w, r)
+					return
+				}
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-				http.ServeFileFS(w, r, tree, p.Name+"/"+rest)
+				http.ServeFileFS(w, r, tree, name)
 				return
 			}
 		}

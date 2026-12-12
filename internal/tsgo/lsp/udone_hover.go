@@ -15,7 +15,7 @@ import (
 // Where hover gives nothing, or TypeScript has no hover in Markdown to add to,
 // it is resp.
 func withHover(ctx context.Context, resp lsproto.HoverResponse, hover func(context.Context, *ls.LanguageService, *lsproto.HoverParams) string, languageService *ls.LanguageService, params *lsproto.HoverParams) lsproto.HoverResponse {
-	if hover == nil || resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil {
+	if hover == nil || resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil || resp.Hover.Contents.MarkupContent.Kind != lsproto.MarkupKindMarkdown {
 		return resp
 	}
 	more := hover(ctx, languageService, params)

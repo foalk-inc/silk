@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Repo is where udone's releases are.
@@ -62,8 +63,6 @@ func Run(ctx context.Context, o Options) (replaced bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	// A binary that a previous upgrade moved aside, which Windows would not
-	// delete while it ran.
 	old := o.Executable + ".old"
 	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return false, err
@@ -82,28 +81,9 @@ func Run(ctx context.Context, o Options) (replaced bool, err error) {
 	if got := sum(binary); got != want {
 		return false, fmt.Errorf("checksum mismatch for %s: expected %s, got %s", o.Asset, want, got)
 	}
-	// Beside the executable, so that renaming it into place cannot fail
-	// halfway.
-	next := o.Executable + ".new"
-	if err := os.WriteFile(next, binary, 0o755); err != nil {
+	if err := Install(o.Executable, binary); err != nil {
 		return false, err
 	}
-	defer func() {
-		if !replaced {
-			err = errors.Join(err, os.Remove(next))
-		}
-	}()
-	// A running program cannot be written over on Windows, but it can be
-	// renamed.
-	if err := os.Rename(o.Executable, old); err != nil {
-		return false, err
-	}
-	if err := os.Rename(next, o.Executable); err != nil {
-		return false, errors.Join(err, os.Rename(old, o.Executable))
-	}
-	// not actionable: on Windows the old binary is still running; the next
-	// upgrade removes it.
-	_ = os.Remove(old)
 	return true, nil
 }
 
@@ -135,6 +115,10 @@ func Install(file string, binary []byte) (err error) {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
+	old := file + ".old"
+	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	next, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".*.new")
 	if err != nil {
 		return err
@@ -153,18 +137,37 @@ func Install(file string, binary []byte) (err error) {
 	if err := os.Chmod(next.Name(), 0o755); err != nil {
 		return err
 	}
-	return os.Rename(next.Name(), file)
+	// A running program cannot be written over on Windows, but it can be renamed.
+	hadOld := false
+	if _, statErr := os.Stat(file); statErr == nil {
+		if err := os.Rename(file, old); err != nil {
+			return err
+		}
+		hadOld = true
+	}
+	if err := os.Rename(next.Name(), file); err != nil {
+		if hadOld {
+			return errors.Join(err, os.Rename(old, file))
+		}
+		return err
+	}
+	if hadOld {
+		_ = os.Remove(old)
+	}
+	return nil
 }
 
 // limit is more than any release file is.
 const limit = 256 << 20
+
+var httpClient = &http.Client{Timeout: 2 * time.Minute}
 
 func download(ctx context.Context, url string) (body []byte, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := http.DefaultClient.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +175,14 @@ func download(ctx context.Context, url string) (body []byte, err error) {
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download %s: %s", url, res.Status)
 	}
-	return io.ReadAll(io.LimitReader(res.Body, limit))
+	body, err = io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > limit {
+		return nil, fmt.Errorf("download %s: exceeds %d bytes", url, limit)
+	}
+	return body, nil
 }
 
 // ErrNoAsset is that the release has no file of the name asked for.

@@ -95,11 +95,28 @@ func since(status, date string) string {
 // built-ins under Global_Objects.
 func mdn(key string) string {
 	const base = "https://developer.mozilla.org/docs/"
-	if rest, ok := strings.CutPrefix(key, "javascript.builtins."); ok {
+	switch {
+	case strings.HasPrefix(key, "javascript.builtins."):
+		rest := strings.TrimPrefix(key, "javascript.builtins.")
 		return base + "Web/JavaScript/Reference/Global_Objects/" + strings.ReplaceAll(rest, ".", "/")
+	case strings.HasPrefix(key, "css.properties."):
+		prop, _, _ := strings.Cut(strings.TrimPrefix(key, "css.properties."), ".")
+		return base + "Web/CSS/" + prop
+	case strings.HasPrefix(key, "css.at-rules."):
+		rule, _, _ := strings.Cut(strings.TrimPrefix(key, "css.at-rules."), ".")
+		return base + "Web/CSS/@" + rule
+	case strings.HasPrefix(key, "css.selectors."):
+		sel, _, _ := strings.Cut(strings.TrimPrefix(key, "css.selectors."), ".")
+		return base + "Web/CSS/:" + sel
+	case strings.HasPrefix(key, "css.types."):
+		rest := strings.TrimPrefix(key, "css.types.")
+		return base + "Web/CSS/" + rest[strings.LastIndexByte(rest, '.')+1:]
+	case strings.HasPrefix(key, "html.elements."):
+		el, _, _ := strings.Cut(strings.TrimPrefix(key, "html.elements."), ".")
+		return base + "Web/HTML/Element/" + el
 	}
 	rest := strings.TrimPrefix(key, "api.")
-	if !strings.Contains(rest, ".") && rest != "" && strings.ToLower(rest[:1]) == rest[:1] {
+	if !strings.Contains(rest, ".") && rest != "" && rest != "console" && strings.ToLower(rest[:1]) == rest[:1] {
 		return base + "Web/API/Window/" + rest // fetch, structuredClone
 	}
 	return base + "Web/API/" + strings.ReplaceAll(rest, ".", "/")

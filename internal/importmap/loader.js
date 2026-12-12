@@ -20,7 +20,12 @@ function fetchFile(file) {
             if (!response.ok) throw new Error(`${url}: ${response.status}`);
             sources.set(file, await response.text());
           })
-        : import(url).then((namespace) => namespaces.set(file, namespace)),
+        : file.endsWith(".json")
+          ? fetch(url, { integrity: config.integrity[file] }).then(async (response) => {
+              if (!response.ok) throw new Error(`${url}: ${response.status}`);
+              namespaces.set(file, await response.json());
+            })
+          : import(url).then((namespace) => namespaces.set(file, namespace)),
     );
   }
   return loading.get(file);

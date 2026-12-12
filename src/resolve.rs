@@ -71,13 +71,17 @@ fn load_lock(
     }
     let mut content = LockfileContent::from_json(value).map_err(|e| format!("js.lock: {e}"))?;
     if frozen {
+        let kind_name = |k: deno_semver::package::PackageKind| match k {
+            deno_semver::package::PackageKind::Npm => "npm",
+            deno_semver::package::PackageKind::Jsr => "jsr",
+        };
         let locked: BTreeSet<String> = content
             .packages
             .specifiers
             .keys()
-            .map(|k| k.req.to_string())
+            .map(|k| format!("{}:{}", kind_name(k.kind), k.req))
             .collect();
-        let wanted: BTreeSet<String> = reqs.iter().map(|r| r.to_string()).collect();
+        let wanted: BTreeSet<String> = reqs.iter().map(|r| format!("npm:{r}")).collect();
         if locked != wanted {
             let added: Vec<_> = wanted.difference(&locked).collect();
             let removed: Vec<_> = locked.difference(&wanted).collect();
@@ -86,7 +90,10 @@ fn load_lock(
             ));
         }
     }
-    content.packages.specifiers.retain(|k, _| reqs.contains(&k.req));
+    content
+        .packages
+        .specifiers
+        .retain(|k, _| k.kind == deno_semver::package::PackageKind::Npm && reqs.contains(&k.req));
     let lockfile = Lockfile {
         overwrite: false,
         has_content_changed: false,

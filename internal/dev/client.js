@@ -37,16 +37,19 @@ function showError(message) {
   box.textContent = message;
 }
 
+let seq = 0;
+
 async function apply({ type, id, message }) {
   if (type === "error") return showError(message);
   showError();
   if (type === "css") {
     for (const link of document.querySelectorAll('link[rel="stylesheet"]:not([data-udone-old])')) {
+      if (!link.getAttribute("href")) continue;
       if (new URL(link.href).pathname !== id) continue;
       // The old sheet stays until the new one has loaded, so that the page
       // does not flash unstyled while it is compiled.
       const next = link.cloneNode();
-      next.href = `${id}?t=${Date.now()}`;
+      next.href = `${id}?t=${Date.now()}-${++seq}`;
       // It replaces every sheet before it: one still loading when this one
       // was added would otherwise stay.
       next.onload = () => {
@@ -69,13 +72,14 @@ async function apply({ type, id, message }) {
   // The callbacks of the running version receive the new module.
   const callbacks = mod.callbacks;
   for (const dispose of mod.disposers) dispose(mod.data);
-  const next = await import(`${id}?t=${Date.now()}`);
+  const next = await import(`${id}?t=${Date.now()}-${++seq}`);
   for (const callback of callbacks) callback(next);
   console.log(`[udone] updated ${id}`);
 }
 
 let queue = Promise.resolve();
-const socket = new WebSocket(`ws://${location.host}/@udone/ws`);
+const proto = location.protocol === "https:" ? "wss:" : "ws:";
+const socket = new WebSocket(`${proto}//${location.host}/@udone/ws`);
 socket.onmessage = (event) => {
   queue = queue.then(() => apply(JSON.parse(event.data))).catch((e) => showError(String(e)));
 };

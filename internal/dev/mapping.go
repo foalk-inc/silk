@@ -36,8 +36,9 @@ type mapping struct {
 	tailwind   *tailwind.Pin
 	log        *slog.Logger
 
-	mu   sync.Mutex
-	made importmap.Record
+	mu        sync.Mutex
+	refreshMu sync.Mutex
+	made      importmap.Record
 	// walked is what the last walk of the app saw, so that an edit that
 	// imports nothing new need not walk it again. It is nil before the first
 	// walk and after one that failed, when only a walk can tell.
@@ -105,7 +106,7 @@ func (m *mapping) loader(prefix string) (string, error) {
 func (m *mapping) wrapper(specifier string) (string, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.made.Wrapper(specifier, importmap.LoaderPath)
+	return m.made.Wrapper(specifier)
 }
 
 func (m *mapping) barrel(specifier string) (string, bool) {
@@ -118,8 +119,8 @@ func (m *mapping) barrel(specifier string) (string, bool) {
 // such as a name a barrel's wrapper does not export, and reports whether it did. Without a cache the packages are unpacked into a
 // temporary directory that is removed again.
 func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
 	return m.walk(ctx)
 }
 
@@ -127,9 +128,12 @@ func (m *mapping) refresh(ctx context.Context) (updated bool, err error) {
 // compiled, is code. It walks the app only if the edit can have changed
 // what the record must cover.
 func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, err error) {
+	m.refreshMu.Lock()
+	defer m.refreshMu.Unlock()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.covers(name, code) {
+	made, w := m.made, m.walked
+	m.mu.Unlock()
+	if covers(m.appDir, &made, w, name, code) {
 		return false, nil
 	}
 	return m.walk(ctx)
@@ -141,17 +145,16 @@ func (m *mapping) edited(ctx context.Context, name, code string) (updated bool, 
 // the app that the record and that walk do not have. What the edit removed
 // changes nothing then, unless it ends the use of a slow barrel as a whole
 // (Mended), which only a walk can tell.
-func (m *mapping) covers(name, code string) bool {
-	w := m.walked
-	if w == nil || !w.files[name] || slices.ContainsFunc(m.made.Slow, func(s importmap.Slow) bool { return s.App != "" }) {
+func covers(appDir string, made *importmap.Record, w *walked, name, code string) bool {
+	if w == nil || !w.files[name] || slices.ContainsFunc(made.Slow, func(s importmap.Slow) bool { return s.App != "" }) {
 		return false
 	}
-	entries, err := importmap.Entries(m.appDir)
-	if err != nil || !slices.Equal(entries, w.entries) || compat.Tsconfig(m.appDir) != w.tsconfig {
+	entries, err := importmap.Entries(appDir)
+	if err != nil || !slices.Equal(entries, w.entries) || compat.Tsconfig(appDir) != w.tsconfig {
 		return false
 	}
-	module, err := importmap.ReadModule(m.appDir, name, code)
-	if err != nil || !m.made.Covers(module) {
+	module, err := importmap.ReadModule(appDir, name, code)
+	if err != nil || !made.Covers(module) {
 		return false
 	}
 	for _, file := range module.Files {
@@ -159,7 +162,7 @@ func (m *mapping) covers(name, code string) bool {
 			return false
 		}
 	}
-	return present(m.appDir, w.files)
+	return present(appDir, w.files)
 }
 
 // present reports whether the files, relative to appDir, are all still
@@ -187,9 +190,13 @@ func present(appDir string, files map[string]bool) bool {
 	return true
 }
 
-// walk is refresh with mu held.
+// walk is refresh with refreshMu held (without holding mu across I/O).
 func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
+	m.mu.Lock()
 	m.walked = nil
+	cur := m.made
+	m.mu.Unlock()
+
 	entries, err := importmap.Entries(m.appDir)
 	if err != nil {
 		return false, err
@@ -201,20 +208,22 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 	}
 	defer func() {
 		if err == nil {
+			m.mu.Lock()
 			m.walked = &walked{entries: entries, tsconfig: tsconfig, files: app.Files}
+			m.mu.Unlock()
 		}
 	}()
 	var missing []string
 	for specifier := range app.Imports {
-		if _, ok := m.made.Imports[specifier]; !ok {
+		if _, ok := cur.Imports[specifier]; !ok {
 			if name := importmap.PackageName(specifier); !m.declared.Declares(name) && !importmap.Provided(m.declared.Udone.Plugins, specifier) {
 				return false, fmt.Errorf("%q: %s is not in package.json; run tidy and restart dev", specifier, name)
 			}
 			missing = append(missing, specifier)
 		}
 	}
-	missing = append(missing, m.made.Stale(app)...)
-	missing = append(missing, m.made.Mended(app)...)
+	missing = append(missing, cur.Stale(app)...)
+	missing = append(missing, cur.Mended(app)...)
 	if len(missing) == 0 {
 		return false, nil
 	}
@@ -240,16 +249,24 @@ func (m *mapping) walk(ctx context.Context) (updated bool, err error) {
 	if _, err := importmap.Write(m.path(), made); err != nil {
 		return false, err
 	}
+	m.mu.Lock()
 	m.made = *made
+	m.mu.Unlock()
 	m.log.Info("import map updated", "for", strings.Join(missing, ", "), "took", time.Since(start).Round(time.Millisecond))
-	m.warn()
+	m.warnMade(made)
 	return true, nil
 }
 
-// warn logs what in the record makes the page slow. The caller holds mu, or
-// is the only user of m.
+// warn logs what in the record makes the page slow.
 func (m *mapping) warn() {
-	for _, slow := range m.made.Slow {
+	m.mu.Lock()
+	made := m.made
+	m.mu.Unlock()
+	m.warnMade(&made)
+}
+
+func (m *mapping) warnMade(made *importmap.Record) {
+	for _, slow := range made.Slow {
 		m.log.Warn("slow import: " + slow.String())
 	}
 }

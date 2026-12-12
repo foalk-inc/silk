@@ -103,11 +103,19 @@ func TestPinFor_Refused(t *testing.T) {
 	}
 }
 
+func mustAsset(t *testing.T) string {
+	t.Helper()
+	name, err := asset()
+	require.NoError(t, err)
+	return name
+}
+
 // release serves content as this system's executable.
 func release(t *testing.T, content string) (url string, pin *Pin) {
 	t.Helper()
+	name := mustAsset(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v4.1.0/"+asset() {
+		if r.URL.Path != "/v4.1.0/"+name {
 			http.NotFound(w, r)
 			return
 		}
@@ -115,7 +123,7 @@ func release(t *testing.T, content string) (url string, pin *Pin) {
 	}))
 	t.Cleanup(server.Close)
 	sum := sha256.Sum256([]byte(content))
-	return server.URL, &Pin{Version: "4.1.0", SHA256: map[string]string{asset(): hex.EncodeToString(sum[:])}}
+	return server.URL, &Pin{Version: "4.1.0", SHA256: map[string]string{name: hex.EncodeToString(sum[:])}}
 }
 
 func write(t *testing.T, name, content string) {
@@ -149,19 +157,20 @@ func TestOpen(t *testing.T) {
 
 func TestOpen_WrongHash(t *testing.T) {
 	url, pin := release(t, "the executable")
-	pin.SHA256[asset()] = hex.EncodeToString(make([]byte, sha256.Size))
+	name := mustAsset(t)
+	pin.SHA256[name] = hex.EncodeToString(make([]byte, sha256.Size))
 	cacheDir := t.TempDir()
 
-	_, err := Open(t.Context(), Options{Pin: pin, Releases: url, CacheDir: cacheDir, PkgDir: t.TempDir(), LockID: "lock", Downloading: func(string) {}})
+	_, err := Open(t.Context(), Options{Pin: pin, Releases: url, CacheDir: cacheDir, PkgDir: t.TempDir(), LockID: "lock"})
 
 	assert.ErrorContains(t, err, "so it was not run")
-	left, err := os.ReadDir(filepath.Join(cacheDir, "tailwind", pin.SHA256[asset()]))
+	left, err := os.ReadDir(filepath.Join(cacheDir, "tailwind", pin.SHA256[name]))
 	require.NoError(t, err)
 	assert.Empty(t, left)
 }
 
 func TestOpen_HashFromRecordIsChecked(t *testing.T) {
-	pin := &Pin{Version: "4.1.0", SHA256: map[string]string{asset(): "../../elsewhere"}}
+	pin := &Pin{Version: "4.1.0", SHA256: map[string]string{mustAsset(t): "../../elsewhere"}}
 
 	_, err := Open(t.Context(), Options{Pin: pin, CacheDir: t.TempDir()})
 

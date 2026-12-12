@@ -31,7 +31,8 @@ func TestComponents(t *testing.T) {
 	code, err := Compiler{ImportSource: "react"}.Compile(t.Context(), "Counter.tsx", []byte(module))
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"Counter", "Arrow", "Block", "Memo", "Ref"}, components(code))
+	names, _ := components(code)
+	assert.Equal(t, []string{"Counter", "Arrow", "Block", "Memo", "Ref"}, names)
 }
 
 func TestSignature(t *testing.T) {
