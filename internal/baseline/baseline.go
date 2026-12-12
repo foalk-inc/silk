@@ -184,8 +184,16 @@ func Parse(content []byte) (*Data, error) {
 			continue
 		}
 		name := rest[strings.LastIndexByte(rest, '.')+1:]
-		if old, ok := d.cssFunctions[name]; !ok || len(key) < len(old) || len(key) == len(old) && key < old {
+		// Prefer css.types.<name>.<name> (e.g. css.types.color.color) over the
+		// parent type key css.types.<name>, otherwise take the shortest key.
+		exactFn := rest == name+"."+name
+		if old, ok := d.cssFunctions[name]; !ok {
 			d.cssFunctions[name] = key
+		} else {
+			oldExact := strings.TrimPrefix(old, "css.types.") == name+"."+name
+			if (exactFn && !oldExact) || (exactFn == oldExact && (len(key) < len(old) || len(key) == len(old) && key < old)) {
+				d.cssFunctions[name] = key
+			}
 		}
 	}
 	return d, nil
@@ -332,7 +340,7 @@ func (t Target) Allows(s Status) bool {
 	if s.Level < t.Level {
 		return false
 	}
-	if t.Year == 0 {
+	if t.Year == 0 || s.LowDate == "" {
 		return true
 	}
 	y, err := strconv.Atoi(year(s.LowDate))

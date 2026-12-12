@@ -42,15 +42,15 @@ func (r *Map) Loader(prefix, nodeEnv string) (string, error) {
 }
 
 // Wrapper is the ES module for a CommonJS specifier of the record, which
-// imports the loader from loader, its path below udone's own files. Its
+// imports the loader from LoaderPath, its path below udone's own files. Its
 // default export is module.exports, or its default when the file was compiled
 // from an ES module, as bundlers do; each name in Exports is a named export.
-func (r *Map) Wrapper(specifier, loader string) (string, bool) {
+func (r *Map) Wrapper(specifier string) (string, bool) {
 	if !slices.Contains(r.CommonJS, specifier) {
 		return "", false
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "import { load } from %q;\n", strings.Repeat("../", strings.Count(WrapperPath(specifier), "/"))+loader)
+	fmt.Fprintf(&b, "import { load } from %q;\n", strings.Repeat("../", strings.Count(WrapperPath(specifier), "/"))+LoaderPath)
 	fmt.Fprintf(&b, "const m = await load(%q);\n", r.Imports[specifier])
 	r.reexport(&b, specifier)
 	return b.String(), true
@@ -74,7 +74,7 @@ func (r *Map) ModuleWrapper(specifier, url string) (string, bool) {
 // reexport writes the exports of the wrapper of specifier, whose
 // module.exports is m.
 func (r *Map) reexport(b *strings.Builder, specifier string) {
-	b.WriteString("export default m !== null && typeof m === \"object\" && m.__esModule && \"default\" in m ? m.default : m;\n")
+	b.WriteString("export default m != null && typeof m === \"object\" && m.__esModule && \"default\" in m ? m.default : m;\n")
 	// Through a local, since a name may be a reserved word, which only
 	// export { x as name } allows.
 	var names []string
@@ -89,11 +89,11 @@ func (r *Map) reexport(b *strings.Builder, specifier string) {
 
 var (
 	// exports.name = and module.exports.name =
-	assigned = regexp.MustCompile(`(?:^|[^.\w$])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=[^=]`)
+	assigned = regexp.MustCompile(`(?:^|[^.\w$])(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=`)
 	// Object.defineProperty(exports, "name"
 	defined = regexp.MustCompile(`Object\.defineProperty\(\s*(?:module\.)?exports\s*,\s*["']([A-Za-z_$][\w$]*)["']`)
-	// module.exports = { a, b: x }
-	literal = regexp.MustCompile(`module\.exports\s*=\s*\{([^{}]*)\}`)
+	// module.exports = { ... }
+	literalStart = regexp.MustCompile(`module\.exports\s*=\s*\{`)
 	// module.exports = require("./x")
 	reexport = regexp.MustCompile(`module\.exports\s*=\s*require\(\s*["']([^"']+)["']\s*\)`)
 	key      = regexp.MustCompile(`^\s*([A-Za-z_$][\w$]*)\s*(?::|$)`)
@@ -111,20 +111,27 @@ func exportNames(pkgDir string, requires map[string]map[string]string, file stri
 	if _, ok := requires[file]; !ok {
 		return nil, nil // an ES module; its names are its own business
 	}
-	source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(TreePath(file))))
+	treePath, err := TreePath(file)
+	if err != nil {
+		return nil, err
+	}
+	source, err := os.ReadFile(filepath.Join(pkgDir, filepath.FromSlash(treePath)))
 	if err != nil {
 		return nil, err
 	}
 	text := string(source)
 	found := map[string]bool{}
-	for _, m := range assigned.FindAllStringSubmatch(text, -1) {
-		found[m[1]] = true
+	for _, idx := range assigned.FindAllStringSubmatchIndex(text, -1) {
+		if idx[1] < len(text) && text[idx[1]] == '=' {
+			continue // comparison (== or ===), not assignment
+		}
+		found[text[idx[2]:idx[3]]] = true
 	}
 	for _, m := range defined.FindAllStringSubmatch(text, -1) {
 		found[m[1]] = true
 	}
-	for _, m := range literal.FindAllStringSubmatch(text, -1) {
-		for _, field := range strings.Split(m[1], ",") {
+	for _, idx := range literalStart.FindAllStringIndex(text, -1) {
+		for _, field := range splitTopLevelObjectFields(text[idx[1]:]) {
 			if k := key.FindStringSubmatch(field); k != nil {
 				found[k[1]] = true
 			}
@@ -153,10 +160,65 @@ func exportNames(pkgDir string, requires map[string]map[string]string, file stri
 	return names, nil
 }
 
+// splitTopLevelObjectFields extracts comma-separated top-level entries from an
+// object literal body starting just after '{', handling nested braces/brackets/parens.
+func splitTopLevelObjectFields(s string) []string {
+	var fields []string
+	depth := 1
+	start := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'', '`':
+			quote = c
+		case '{', '[', '(':
+			depth++
+		case '}', ']', ')':
+			depth--
+			if depth == 0 {
+				fields = append(fields, s[start:i])
+				return fields
+			}
+		case ',':
+			if depth == 1 {
+				fields = append(fields, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return fields
+}
+
 // TreePath is the path in the unpacked tree of a file written as
 // "name@version/path".
-func TreePath(file string) string {
-	at := strings.Index(file[1:], "@") + 1 // a scope starts with @ too
-	slash := strings.Index(file[at:], "/") + at
-	return file[:at] + file[slash:]
+func TreePath(file string) (string, error) {
+	if len(file) < 2 {
+		return "", fmt.Errorf("invalid package path %q", file)
+	}
+	at := strings.Index(file[1:], "@")
+	if at < 0 {
+		return "", fmt.Errorf("invalid package path %q", file)
+	}
+	at++
+	slash := strings.Index(file[at:], "/")
+	if slash < 0 {
+		return "", fmt.Errorf("invalid package path %q", file)
+	}
+	slash += at
+	tree := file[:at] + file[slash:]
+	if !filepath.IsLocal(filepath.FromSlash(tree)) {
+		return "", fmt.Errorf("invalid package path %q", file)
+	}
+	return tree, nil
 }

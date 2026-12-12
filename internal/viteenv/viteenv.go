@@ -33,6 +33,8 @@ const Plugin = "vite-env"
 // prefix starts the names that reach the page.
 const prefix = "VITE_"
 
+var jsIdent = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
+
 // Env is what the app's modules get as import.meta.env.
 type Env struct {
 	on     bool
@@ -81,6 +83,9 @@ func New(plugins []string, appDir, mode string) (Env, error) {
 	}
 	define := map[string]string{}
 	for name, value := range all {
+		if !jsIdent.MatchString(name) {
+			continue
+		}
 		literal, err := json.Marshal(value)
 		if err != nil {
 			return Env{}, err
@@ -113,20 +118,51 @@ func parse(content []byte, values map[string]string) error {
 		if !ok || name == "" || strings.ContainsAny(name, " \t") {
 			return fmt.Errorf("line %d is not NAME=value", n)
 		}
-		value = strings.TrimSpace(value)
-		switch {
-		case len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'':
-			value = value[1 : len(value)-1]
-		case len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"':
-			value = strings.ReplaceAll(value[1:len(value)-1], `\n`, "\n")
-		default:
-			if i := strings.Index(value, " #"); i >= 0 {
-				value = strings.TrimSpace(value[:i])
-			}
-		}
+		value = parseValue(strings.TrimSpace(value))
 		values[name] = value
 	}
 	return lines.Err()
+}
+
+func parseValue(value string) string {
+	if value == "" {
+		return ""
+	}
+	if quote := value[0]; quote == '\'' || quote == '"' {
+		var b strings.Builder
+		for i := 1; i < len(value); i++ {
+			ch := value[i]
+			if quote == '"' && ch == '\\' && i+1 < len(value) {
+				i++
+				switch value[i] {
+				case 'n':
+					b.WriteByte('\n')
+				case 'r':
+					b.WriteByte('\r')
+				case 't':
+					b.WriteByte('\t')
+				case '\\', '"':
+					b.WriteByte(value[i])
+				default:
+					b.WriteByte('\\')
+					b.WriteByte(value[i])
+				}
+				continue
+			}
+			if ch == quote {
+				rest := strings.TrimSpace(value[i+1:])
+				if rest == "" || strings.HasPrefix(rest, "#") {
+					return b.String()
+				}
+				break
+			}
+			b.WriteByte(ch)
+		}
+	}
+	if i := strings.Index(value, " #"); i >= 0 {
+		value = strings.TrimSpace(value[:i])
+	}
+	return value
 }
 
 // marker is what import.meta.env becomes when the plugin is off, to find out
@@ -134,23 +170,31 @@ func parse(content []byte, values map[string]string) error {
 // or comments.
 const marker = "__udoneImportMetaEnv"
 
+// WithoutUnset returns a copy of e that skips tracking unset env reads.
+func (e Env) WithoutUnset() Env {
+	e.unset = nil
+	return e
+}
+
 // Module gives code, the compiled module of the app file named file, the
 // env. Without the plugin, one that reads import.meta.env is an error.
 func (e Env) Module(file, code string) (string, error) {
 	if !strings.Contains(code, "import.meta.env") {
 		return code, nil
 	}
-	reads, err := marked(file, code, api.LoaderJS)
-	if err != nil {
-		return "", err
-	}
-	if !e.on {
-		if bytes.Contains(reads, []byte(marker)) {
-			return "", missing(file)
+	if !e.on || e.unset != nil {
+		reads, err := marked(file, code, api.LoaderJS)
+		if err != nil {
+			return "", err
 		}
-		return code, nil
+		if !e.on {
+			if bytes.Contains(reads, []byte(marker)) {
+				return "", missing(file)
+			}
+			return code, nil
+		}
+		e.noteUnset(file, reads)
 	}
-	e.noteUnset(file, reads)
 	result := api.Transform(code, api.TransformOptions{
 		Loader: api.LoaderJS, Format: api.FormatDefault, Charset: api.CharsetUTF8, Define: e.define,
 	})

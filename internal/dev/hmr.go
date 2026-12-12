@@ -62,10 +62,14 @@ func (h *hub) remove(conn *websocket.Conn) {
 
 func (h *hub) send(ctx context.Context, m message) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
+	conns := make([]*websocket.Conn, 0, len(h.conns))
 	for conn := range h.conns {
-		ctx, cancel := context.WithTimeout(ctx, time.Second)
-		if err := wsjson.Write(ctx, conn, m); err != nil {
+		conns = append(conns, conn)
+	}
+	h.mu.Unlock()
+	for _, conn := range conns {
+		wctx, cancel := context.WithTimeout(ctx, time.Second)
+		if err := wsjson.Write(wctx, conn, m); err != nil {
 			h.log.Warn("hmr: send failed", "err", err)
 		}
 		cancel()
@@ -162,6 +166,10 @@ func (s *server) change(ctx context.Context, name string) (m message, code strin
 			if _, err := s.module(name, code); err != nil {
 				s.log.Error("hmr: import", "id", id, "err", err)
 				return message{Type: "error", ID: id, Message: id + "\n" + err.Error()}, "", false
+			}
+			if strings.Contains(code, "import.meta.hot") {
+				s.log.Info("hmr: update", "id", id, "took", time.Since(start).Round(time.Millisecond))
+				return message{Type: "update", ID: id}, code, true
 			}
 		}
 	case importmap.Compiled(ext):

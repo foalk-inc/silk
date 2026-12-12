@@ -95,3 +95,19 @@ func TestNew_NotWasm(t *testing.T) {
 
 	assert.ErrorContains(t, err, "compile wasm")
 }
+
+func TestHelper_InvalidInputLeavesUsable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	h := wasmtest.Helper(t)
+
+	_, err := h.Compile(ctx, "bad\tname.tsx", []byte(`export const a = 1;`))
+	assert.Error(t, err)
+
+	_, err = h.Compile(ctx, "bad.tsx", []byte{0xff, 0xfe})
+	assert.Error(t, err)
+
+	code, err := h.Compile(ctx, "ok.tsx", []byte(`export const a: number = 1;`))
+	require.NoError(t, err)
+	assert.Contains(t, code, "export const a = 1;")
+}

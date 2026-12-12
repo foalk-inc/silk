@@ -117,3 +117,20 @@ func TestNew_ByteOrderMark(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, got, `f("1", "2");`)
 }
+
+func TestNew_NonIdentAndEscapes(t *testing.T) {
+	app := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(app, ".env"), []byte(
+		"VITE_FOO-BAR=ignored-as-ident\n"+
+			"VITE_QUOTED=\"hello # not comment\" # trailing\n"+
+			"VITE_PATH=\"C:\\\\new\\\\dir\"\n",
+	), 0o644))
+	env, err := New([]string{Plugin}, app, "development")
+	require.NoError(t, err)
+
+	got, err := env.Module("src/main.ts", `f(import.meta.env.VITE_QUOTED, import.meta.env.VITE_PATH);`)
+
+	require.NoError(t, err)
+	assert.Contains(t, got, `"hello # not comment"`)
+	assert.Contains(t, got, `C:\\new\\dir`)
+}

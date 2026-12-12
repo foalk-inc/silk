@@ -16,6 +16,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -77,10 +78,27 @@ type server struct {
 	refresh bool          // the react-refresh plugin is on
 	checks  chan struct{} // asks for Check; one waiting request stands for any number
 	log     *slog.Logger
+
+	envMu     sync.Mutex
+	envCached viteenv.Env
+	envStamps [4]envStamp
+	envReady  bool
+}
+
+type envStamp struct {
+	exists bool
+	mod    time.Time
+	size   int64
 }
 
 // Serve serves the app on ln until ctx is done.
 func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
+	serving := false
+	defer func() {
+		if !serving {
+			_ = ln.Close()
+		}
+	}()
 	imports := &mapping{
 		c: o.Compiler, production: o.Production, fetcher: o.Fetcher, appDir: o.AppDir, cacheDir: o.CacheDir, pkgDir: o.PkgDir,
 		lockID: o.LockID, packages: o.Packages, declared: o.Declared, tailwind: o.Tailwind, log: o.Log,
@@ -156,6 +174,14 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	})
 	page := s.page(prefix)
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if rel != "" && rel != "." && !compat.HiddenAppPath(rel) {
+			if info, err := fs.Stat(s.app, rel); err == nil && !info.IsDir() {
+				w.Header().Set("Cache-Control", "no-cache")
+				http.ServeFileFS(w, r, s.app, rel)
+				return
+			}
+		}
 		// A path with no extension is a route of the app, as static hosts such
 		// as Cloudflare Pages treat it: the app reads location to show it.
 		if path.Ext(r.URL.Path) != "" {
@@ -201,6 +227,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		return srv.Shutdown(shutdown)
 	})
 	g.Go(func() error {
+		serving = true
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
@@ -300,6 +327,10 @@ func (s *server) page(prefix string) http.HandlerFunc {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		if !strings.Contains(string(page), "<!-- importmap -->") {
+			http.Error(w, `index.html has no <!-- importmap --> marker; add <!-- importmap --> inside <head>, before any <script type="module">`, http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
 		tag := head
@@ -322,7 +353,7 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 	if sheet, ok := strings.CutSuffix(name, ".js"); ok && path.Ext(sheet) == ".css" {
 		// A file of that name is served as it is.
 		_, own := fs.Stat(s.app, name)
-		if _, err := fs.Stat(s.app, sheet); err == nil && errors.Is(own, fs.ErrNotExist) {
+		if info, err := fs.Stat(s.app, sheet); err == nil && !info.IsDir() && errors.Is(own, fs.ErrNotExist) {
 			module(w, compat.StyleModule(path.Base(sheet)))
 			return
 		}
@@ -361,10 +392,9 @@ func (s *server) source(w http.ResponseWriter, r *http.Request) {
 
 // module readies code, the compiled module of the app file named name, for
 // the page: it gets import.meta.env, and its imports are rewritten as the
-// plugins allow. The .env files are read each time, so that a reload picks up
-// an edit.
+// plugins allow.
 func (s *server) module(name, code string) (string, error) {
-	env, err := viteenv.New(s.plugins, s.dir, "development")
+	env, err := s.env()
 	if err == nil {
 		code, err = env.Module(name, code)
 	}
@@ -372,6 +402,28 @@ func (s *server) module(name, code string) (string, error) {
 		code, err = compat.Rewrite(s.dir, name, code, false)
 	}
 	return code, err
+}
+
+func (s *server) env() (viteenv.Env, error) {
+	var stamps [4]envStamp
+	for i, name := range []string{".env", ".env.local", ".env.development", ".env.development.local"} {
+		if info, err := fs.Stat(s.app, name); err == nil && !info.IsDir() {
+			stamps[i] = envStamp{exists: true, mod: info.ModTime(), size: info.Size()}
+		}
+	}
+	s.envMu.Lock()
+	defer s.envMu.Unlock()
+	if s.envReady && s.envStamps == stamps {
+		return s.envCached, nil
+	}
+	env, err := viteenv.New(s.plugins, s.dir, "development")
+	if err != nil {
+		return viteenv.Env{}, err
+	}
+	s.envCached = env.WithoutUnset()
+	s.envStamps = stamps
+	s.envReady = true
+	return s.envCached, nil
 }
 
 // stylesheet serves what Tailwind makes of a style sheet.

@@ -114,21 +114,19 @@ func (s *sources) interval() time.Duration {
 
 // event tells whether e may have changed a source.
 func (s *sources) event(e fsnotify.Event) bool {
+	name := s.name(e.Name)
 	if e.Has(fsnotify.Remove) || e.Has(fsnotify.Rename) {
 		// A directory that goes loses its watch; one that comes back needs a
-		// new one. Its files were seen to change before, if they did. A
-		// directory moved away reports only itself, not those under it.
-		if rel, err := filepath.Rel(s.dir, e.Name); err == nil {
-			gone := filepath.ToSlash(rel)
-			for name := range s.watched {
-				if name == gone || strings.HasPrefix(name, gone+"/") {
-					delete(s.watched, name)
-				}
+		// new one. A directory moved away reports only itself, not those under it.
+		for w := range s.watched {
+			if w == name || strings.HasPrefix(w, name+"/") {
+				delete(s.watched, w)
 			}
 		}
-		return false
+		if tracked(name) || name == "src" || strings.HasPrefix(name, "src/") {
+			return true
+		}
 	}
-	name := s.name(e.Name)
 	// Create may be a new directory, whose files only a scan finds.
 	return tracked(name) || e.Has(fsnotify.Create) && (name == "src" || strings.HasPrefix(name, "src/"))
 }
@@ -153,7 +151,7 @@ func tracked(name string) bool {
 // through temporary files, which are not.
 func source(name string) bool {
 	ext := path.Ext(filepath.ToSlash(name))
-	return ext == ".css" || ext == ".js" || importmap.Compiled(ext)
+	return ext == ".css" || ext == ".js" || ext == ".mjs" || importmap.Compiled(ext)
 }
 
 // look calls changed at once if the file a notification names is a source
@@ -200,9 +198,17 @@ func (s *sources) scan(changed func(name string)) {
 	if info, err := fs.Stat(s.fsys, "index.html"); err == nil && !info.IsDir() {
 		s.record("index.html", info, changed)
 	}
+	seen := map[string]bool{}
 	err := fs.WalkDir(s.fsys, "src", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
-			return err
+			s.log.Debug("watch", "err", err)
+			return nil
+		}
+		if name != "src" && strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		if entry.IsDir() {
 			s.watch(name)
@@ -213,13 +219,23 @@ func (s *sources) scan(changed func(name string)) {
 		}
 		info, err := entry.Info()
 		if err != nil {
-			return err
+			s.log.Debug("watch", "err", err)
+			return nil
 		}
+		seen[name] = true
 		s.record(name, info, changed)
 		return nil
 	})
 	if err != nil {
 		s.log.Debug("watch", "err", err) // editors briefly rename files
+	}
+	for name := range s.modified {
+		if strings.HasPrefix(name, "src/") && !seen[name] {
+			delete(s.modified, name)
+			if changed != nil {
+				changed(name)
+			}
+		}
 	}
 }
 

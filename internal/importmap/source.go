@@ -24,9 +24,10 @@ var compiledFilter = `\.(` + strings.ReplaceAll(strings.Join(compiledExts, "|"),
 func Compiled(ext string) bool { return slices.Contains(compiledExts, ext) }
 
 var (
-	scriptTag = regexp.MustCompile(`<script\b[^>]*>`)
-	moduleTag = regexp.MustCompile(`\btype="module"`)
-	srcAttr   = regexp.MustCompile(`\bsrc="/([^"/][^"]*)"`)
+	htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
+	scriptTag   = regexp.MustCompile(`(?i)<script\b[^>]*>`)
+	moduleTag   = regexp.MustCompile(`(?i)\btype\s*=\s*["']module["']`)
+	srcAttr     = regexp.MustCompile(`(?i)\bsrc\s*=\s*["']/([^"'/][^"']*)["']`)
 )
 
 // Entries lists the modules index.html loads itself: the root-relative src of
@@ -36,8 +37,9 @@ func Entries(appDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	stripped := htmlComment.ReplaceAllString(string(page), "")
 	var entries []string
-	for _, tag := range scriptTag.FindAllString(string(page), -1) {
+	for _, tag := range scriptTag.FindAllString(stripped, -1) {
 		src := srcAttr.FindStringSubmatch(tag)
 		if src == nil || !moduleTag.MatchString(tag) {
 			continue

@@ -12,12 +12,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/foalk-inc/udone/internal/baseline"
+	"github.com/foalk-inc/udone/internal/compat"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/tailwind"
+	"github.com/foalk-inc/udone/internal/viteenv"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/bundled"
@@ -66,6 +69,8 @@ type Result struct {
 // configName is where the tsconfig.json udone makes seems to be. Nothing is
 // written there.
 const configName = ".udone-check.tsconfig.json"
+
+const envTypesName = ".udone-env.d.ts"
 
 // Check type-checks the app and finds the features of the web platform it
 // uses.
@@ -129,7 +134,9 @@ func newProgram(c Config) (*compiler.Program, []string, error) {
 	if len(diags) > 0 {
 		return nil, format(app, diags), nil
 	}
-	if len(config.FileNames()) == 0 {
+	if !slices.ContainsFunc(config.FileNames(), func(f string) bool {
+		return !strings.HasSuffix(f, "/"+envTypesName)
+	}) {
 		return nil, nil, nil
 	}
 	return compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host}), nil, nil
@@ -143,11 +150,27 @@ func appFS(c Config, app, config string) (vfs.FS, error) {
 		return nil, err
 	}
 	return bundled.WrapFS(&overlay{
-		FS:    osvfs.FS(),
-		app:   app,
-		tree:  filepath.ToSlash(c.PkgDir),
-		files: map[string]string{app + "/" + config: tsconfig},
+		FS:   osvfs.FS(),
+		app:  app,
+		tree: filepath.ToSlash(c.PkgDir),
+		files: map[string]string{
+			app + "/" + config:       tsconfig,
+			app + "/" + envTypesName: envTypes(c.Plugins),
+		},
 	}), nil
+}
+
+func envTypes(plugins []string) string {
+	var b strings.Builder
+	b.WriteString("declare module \"*.css\";\n")
+	for _, ext := range compat.AssetExts {
+		b.WriteString("declare module \"*" + ext + "\" { const url: string; export default url; }\n")
+	}
+	if slices.Contains(plugins, viteenv.Plugin) {
+		b.WriteString("interface ImportMetaEnv {\n\treadonly MODE: string;\n\treadonly DEV: boolean;\n\treadonly PROD: boolean;\n\treadonly SSR: boolean;\n\treadonly BASE_URL: string;\n\treadonly [key: string]: any;\n}\n")
+		b.WriteString("interface ImportMeta {\n\treadonly env: ImportMetaEnv;\n}\n")
+	}
+	return b.String()
 }
 
 // tsconfigFor is the tsconfig.json for the app at app, as udone compiles it.
@@ -163,7 +186,7 @@ func tsconfigFor(c Config, app string) (string, error) {
 	if len(paths) > 0 {
 		options["paths"] = paths
 	}
-	content, err := json.Marshal(map[string]any{"compilerOptions": options, "include": []string{"src"}})
+	content, err := json.Marshal(map[string]any{"compilerOptions": options, "include": []string{"src", envTypesName}})
 	return string(content), err
 }
 
@@ -249,7 +272,7 @@ func format(app string, diags []*ast.Diagnostic) []string {
 			lines = append(lines, message)
 			continue
 		}
-		name := strings.TrimPrefix(d.File().FileName(), app+"/")
+		name := relAppPath(app, d.File().FileName())
 		if name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
 			continue
 		}
@@ -257,6 +280,16 @@ func format(app string, diags []*ast.Diagnostic) []string {
 		lines = append(lines, fmt.Sprintf("%s:%d:%d: %s", name, line+1, int(character)+1, message))
 	}
 	return lines
+}
+
+func relAppPath(app, file string) string {
+	if rel, ok := strings.CutPrefix(file, app+"/"); ok {
+		return rel
+	}
+	if (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && len(file) > len(app) && file[len(app)] == '/' && strings.EqualFold(file[:len(app)], app) {
+		return file[len(app)+1:]
+	}
+	return file
 }
 
 // compilerOptions are the options udone type-checks an app with, for udone

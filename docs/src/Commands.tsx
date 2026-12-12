@@ -164,7 +164,7 @@ export default function Commands() {
           <code>build</code> names the files it bundles the app into by their content, as{" "}
           <code>src/main.1a2b3c4d.js</code>. With several entry scripts, that is{" "}
           <code>@udone/app.1a2b3c4d.js</code> and a small file per entry that imports it. udone's
-          own modules below <code>@udone</code>, such as the CommonJS loader and wrappers, are named
+          own modules below <code>@udone</code>, such as the CommonJS wrappers, are named
           the same way, and each style sheet under <code>src</code> is also written as{" "}
           <code>src/style.1a2b3c4d.css</code>. index.html points at these names. A host can keep
           these files for good: serve names matching <code>{".[0-9a-f]{8}.js"}</code> and{" "}
@@ -175,6 +175,11 @@ export default function Commands() {
           A returning visitor then asks the host for index.html alone. The other files
           keep their names, since something may name them by URL: the style sheets under their own
           names too, the plain <code>.js</code> files copied from <code>src</code>, and the rest.
+        </p>
+        <p>
+          The output holds everything the page loads, packages included, so a host that serves from
+          a CDN, as Cloudflare Pages, Netlify and Vercel do, serves the packages from near each
+          visitor along with the app, and the page needs no other server.
         </p>
       </div>
 

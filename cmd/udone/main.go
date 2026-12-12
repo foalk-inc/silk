@@ -1,12 +1,15 @@
-// Command udone builds React, Preact and Solid apps without Node.js: it
+// Command udone builds React, Preact, Solid and Hono apps without Node.js: it
 // resolves and fetches npm packages without node_modules, then serves every
 // module unbundled with an import map.
 //
-//	udone new [flags] DIR   write the app of -template into DIR, then tidy it
-//	udone dev [flags] [DIR] serve the app; use js.lock exactly, never write it
+//	udone new [flags] DIR      write the app of -template into DIR, then tidy it
+//	udone dev [flags] [DIR]    serve the app; use js.lock exactly, never write it
 //	udone build [flags] [DIR]  write static files to -out; never write the lock
 //	udone tidy [flags] [DIR]   match package.json to the imports, keep locked versions
-//	udone version           print the version
+//	udone check [flags] [DIR]  check types and web features with udonels
+//	udone env [flags] [DIR]    print the app as JSON for udonels
+//	udone upgrade              replace udone with the latest release
+//	udone version              print the version
 //
 // DIR is the app, the current directory by default. Flags come before it.
 //
@@ -14,24 +17,21 @@
 // otherwise, only makes things faster: dev serves the locked packages it holds
 // locally, and the browser loads the rest from -cdn. build writes the
 // packages into its output, minified, from the cache, where it keeps them
-// minified for the next build. tidy and update also
-// record js.importmap.json, so that dev needs no package files. When the app
-// imports something the record does not cover, dev remakes the record.
+// minified for the next build. tidy also records js.importmap.json, so that dev
+// needs no package files. When the app imports something the record does not
+// cover, dev remakes the record.
 //
-// The framework is the one package.json declares: Solid (solid-js) is
-// compiled by the Solid compiler, built into this binary as WASM, React
-// (react) and Preact (preact) by esbuild's automatic JSX transform. CommonJS
-// packages, such as React, need the commonjs plugin in package.json
-// ("udone": {"plugins": ["commonjs"]}): in dev a loader then runs their files
-// in the browser as published, and build makes them ES modules. With the preact-compat plugin, code written for React
-// runs on Preact instead: react and react-dom resolve to preact/compat, and no
-// CommonJS is involved. With the react-refresh plugin, an edit of a React
-// component keeps the page's state, as React Fast Refresh does.
+// The runtime plugin in package.json ("udone": {"plugins": ["react"|"preact"|"solid"|"hono"]})
+// chooses how JSX compiles: Solid is compiled by the Solid compiler built into
+// this binary as WASM, React, Preact and Hono by esbuild's automatic JSX
+// transform. CommonJS packages need the commonjs plugin: in dev a loader runs
+// their files as published, and build makes them ES modules. With preact-compat,
+// code written for React runs on Preact instead. With react-refresh, an edit of
+// a React component keeps the page's state.
 //
-// Limits for now: one version per package name, polling file watcher, default
-// registry only; a change to package.json needs tidy and a dev restart.
-// Solid has HMR, and React with the react-refresh plugin; otherwise, and for
-// Preact, an edit reloads the page.
+// Limits for now: one version per package name, default registry only; a change
+// to package.json needs tidy and a dev restart. Solid has HMR, and React with
+// the react-refresh plugin; otherwise, and for Preact, an edit reloads the page.
 package main
 
 import (
@@ -193,7 +193,10 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 		case errors.Is(err, upgrade.ErrNoAsset):
 			fmt.Printf("this release has no udonels; %s is left as it was\n", ls)
 		case err != nil:
-			return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+			if replaced {
+				return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+			}
+			return fmt.Errorf("udonels: %w", err)
 		case lsReplaced:
 			fmt.Printf("upgraded %s\n", ls)
 		}
@@ -356,13 +359,16 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	jsxSource := importmap.JSXImportSource(runtime) // for the types
-	development, err := compilerFor(declared, h, false)
-	if err != nil {
-		return err
-	}
-	production, err := compilerFor(declared, h, true)
-	if err != nil {
-		return err
+	var development, production compiler
+	if cfg.command != "env" && cfg.command != "check" {
+		development, err = compilerFor(declared, h, false)
+		if err != nil {
+			return err
+		}
+		production, err = compilerFor(declared, h, true)
+		if err != nil {
+			return err
+		}
 	}
 	var added, removed []string // what tidy changed in package.json
 	if cfg.command == "tidy" {
@@ -538,17 +544,15 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	made.Lock, made.Tailwind = lockID, pin
 	// Written only after every package passed its integrity check.
-	if cfg.command == "tidy" {
-		if err := replace(manifestPath, content); err != nil {
-			return err
-		}
-		// Only now: a failure before leaves package.json as it was.
-		for _, name := range added {
-			fmt.Printf("added %s\n", name)
-		}
-		for _, name := range removed {
-			fmt.Printf("removed %s\n", name)
-		}
+	if err := replace(manifestPath, content); err != nil {
+		return err
+	}
+	// Only now: a failure before leaves package.json as it was.
+	for _, name := range added {
+		fmt.Printf("added %s\n", name)
+	}
+	for _, name := range removed {
+		fmt.Printf("removed %s\n", name)
 	}
 	if err := replace(lockPath, newLock); err != nil {
 		return err

@@ -225,6 +225,10 @@ func (p *cssParser) atRule() {
 		return
 	}
 	p.use(t, "css.at-rules."+name)
+	if name == "supports" {
+		p.skipPrelude()
+		return
+	}
 	p.i++
 	for p.i < len(p.toks) {
 		t := p.toks[p.i]
@@ -243,11 +247,17 @@ func (p *cssParser) atRule() {
 			// What @keyframes or @font-face holds is not nested in a rule.
 			inStyle := p.inStyle
 			p.inStyle = false
-			p.block(false, name)
+			blockAt := name
+			if name == "position-try" {
+				blockAt = ""
+			}
+			p.block(false, blockAt)
 			p.inStyle = inStyle
 			return
 		case tokIdent, tokFunction:
-			p.use(t, "css.at-rules."+name+"."+t.value) // a media feature, layer, style() and so on
+			if name != "container" || t.kind == tokFunction {
+				p.use(t, "css.at-rules."+name+"."+t.value) // a media feature, layer, style() and so on
+			}
 			if t.kind == tokFunction {
 				p.function(t)
 			}
