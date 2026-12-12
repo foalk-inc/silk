@@ -5,6 +5,7 @@ package jsx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 
 	"github.com/evanw/esbuild/pkg/api"
@@ -48,6 +49,12 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 		return withRefresh(string(result.Code)), nil
 	}
 	return string(result.Code), nil
+}
+
+// CacheKey is all that Compile's output depends on besides the file and the
+// version of esbuild: c's options.
+func (c Compiler) CacheKey() string {
+	return fmt.Sprintf("jsx %#v", c)
 }
 
 func loader(name string) api.Loader {
