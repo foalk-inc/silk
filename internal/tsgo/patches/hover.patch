@@ -1,6 +1,5 @@
 diff --git a/internal/tsgo/ls/udone_position.go b/internal/tsgo/ls/udone_position.go
 new file mode 100644
-index 0000000..35cb889
 --- /dev/null
 +++ b/internal/tsgo/ls/udone_position.go
 @@ -0,0 +1,27 @@
@@ -76,10 +75,9 @@ index c78db4b..869a522 100644
  func (s *Server) handlePrepareRename(ctx context.Context, languageService *ls.LanguageService, params *lsproto.PrepareRenameParams) (lsproto.PrepareRenameResponse, error) {
 diff --git a/internal/tsgo/lsp/udone_hover.go b/internal/tsgo/lsp/udone_hover.go
 new file mode 100644
-index 0000000..7b8fb93
 --- /dev/null
 +++ b/internal/tsgo/lsp/udone_hover.go
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,30 @@
 +package lsp
 +
 +// udone: appending to a hover, for Server's hover option. Not
@@ -94,19 +92,15 @@ index 0000000..7b8fb93
 +)
 +
 +// withHover is resp with what hover gives for params after it, as Markdown.
-+// hover gives nothing, or failing, it is resp.
++// Where hover gives nothing, or TypeScript has no hover in Markdown to add to,
++// it is resp.
 +func withHover(ctx context.Context, resp lsproto.HoverResponse, hover func(context.Context, *ls.LanguageService, *lsproto.HoverParams) string, languageService *ls.LanguageService, params *lsproto.HoverParams) lsproto.HoverResponse {
-+	if hover == nil {
++	if hover == nil || resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil {
 +		return resp
 +	}
 +	more := hover(ctx, languageService, params)
 +	if more == "" {
 +		return resp
-+	}
-+	if resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil {
-+		return lsproto.HoverOrNull{Hover: &lsproto.Hover{Contents: lsproto.MarkupContentOrStringOrMarkedStringWithLanguageOrMarkedStrings{
-+			MarkupContent: &lsproto.MarkupContent{Kind: lsproto.MarkupKindMarkdown, Value: more},
-+		}}}
 +	}
 +	content := *resp.Hover.Contents.MarkupContent
 +	content.Value += "\n\n---\n\n" + more

@@ -12,19 +12,15 @@ import (
 )
 
 // withHover is resp with what hover gives for params after it, as Markdown.
-// hover gives nothing, or failing, it is resp.
+// Where hover gives nothing, or TypeScript has no hover in Markdown to add to,
+// it is resp.
 func withHover(ctx context.Context, resp lsproto.HoverResponse, hover func(context.Context, *ls.LanguageService, *lsproto.HoverParams) string, languageService *ls.LanguageService, params *lsproto.HoverParams) lsproto.HoverResponse {
-	if hover == nil {
+	if hover == nil || resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil {
 		return resp
 	}
 	more := hover(ctx, languageService, params)
 	if more == "" {
 		return resp
-	}
-	if resp.Hover == nil || resp.Hover.Contents.MarkupContent == nil {
-		return lsproto.HoverOrNull{Hover: &lsproto.Hover{Contents: lsproto.MarkupContentOrStringOrMarkedStringWithLanguageOrMarkedStrings{
-			MarkupContent: &lsproto.MarkupContent{Kind: lsproto.MarkupKindMarkdown, Value: more},
-		}}}
 	}
 	content := *resp.Hover.Contents.MarkupContent
 	content.Value += "\n\n---\n\n" + more
