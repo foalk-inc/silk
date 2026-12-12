@@ -1,5 +1,8 @@
 {
   "lock": "d39f01e5bbe0c334",
+  "plugins": [
+    "preact"
+  ],
   "imports": {
     "preact": "preact@11.3.0/dist/preact.mjs",
     "preact/hooks": "preact@11.3.0/hooks/dist/hooks.mjs",

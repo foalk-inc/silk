@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `hono` plugin: JSX compiles for Hono's `hono/jsx/dom`.
 - `udone check` reports the app's type errors, one a line as `path:line:col: message`, and exits with 1 when there are any, as `go vet` does. TypeScript 7's compiler is built into udone, so it needs no Node.js, no `tsconfig.json` and no `node_modules`, and writes nothing into the app.
 - `udone check` knows which browsers support the web features your app uses, from web-features, the data behind Baseline on caniuse.com and MDN. With `"udone": {"baseline": "widely"}` in `package.json` (or `"newly"`, or a year such as `2024`), it reports each use beyond it, such as `document.startViewTransition` under `"widely"`, with the first version of each browser that supports it, and exits with 1 as for a type error. `udone check -browsers` prints the earliest version of each browser that runs the app, and the use that needs it.
 - `udone dev` checks the types too, in the background, and prints the type errors whenever they change, as a block headed `type errors now:`, so the block printed last is where the app stands. The page never waits for it; `-check=false` turns it off.
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Your `tsconfig.json` is yours again: commit it. udone takes your aliases from its `compilerOptions.paths`, as TypeScript, Vite apps and shadcn/ui write them, and writes what the editor needs into `.udone/tsconfig.json`, which yours extends with `"extends": "./.udone/tsconfig.json"`. It points TypeScript at the packages' types through `typeRoots` and a declaration per import, not `paths`, so your aliases no longer replace them. `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone; keep `.udone/` out of git. `tidy` says what to add to a `tsconfig.json` that does not extend it.
 - Your app's modules may `import "./index.css"` with no plugin: the import adds the style sheet to the page, once however many modules import it, and `build` links the sheets from `index.html`, by names that carry their content's hash, so no page shows unstyled first. The `css-import` plugin is gone; take it out of `package.json`.
+- **Breaking:** the framework your JSX compiles for is a runtime plugin, `react`, `preact`, `solid` or `hono`, turned on in `"udone": {"plugins": [...]}`, not the package `package.json` declares. Add yours: `tidy`, `dev` and `build` name it when the app imports a framework without one, and `check` notes it when `package.json` declares one. An app has one runtime at most, and importing another framework than its runtime is an error; `react-refresh` needs `react`, and `preact-compat` needs `preact`. The templates turn theirs on.
 
 ### Fixed
 

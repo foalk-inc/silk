@@ -1,5 +1,8 @@
 {
   "lock": "8aba35ae4c6ccbb7",
+  "plugins": [
+    "solid"
+  ],
   "imports": {
     "@solidjs/signals": "@solidjs/signals@2.0.5/dist/dev.js",
     "@solidjs/web": "@solidjs/web@2.0.5/dist/web.dev.js",

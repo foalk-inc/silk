@@ -1,5 +1,10 @@
 {
   "private": true,
+  "udone": {
+    "plugins": [
+      "solid"
+    ]
+  },
   "dependencies": {
     "@codemirror/autocomplete": "^6.0.0",
     "@codemirror/commands": "^6.0.0",

@@ -3,6 +3,7 @@
   "udone": {
     "plugins": [
       "commonjs",
+      "react",
       "react-refresh"
     ]
   },
