@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/foalk-inc/udone/internal/files"
 )
 
 // Registry is the public npm registry.
@@ -150,26 +152,11 @@ func (c *Client) keptPath(reqs []string, lock []byte, frozen bool) string {
 	return filepath.Join(c.kept, hex.EncodeToString(key.Sum(nil))+".json")
 }
 
-// keep writes data to name, for a later command, by a rename so that none
-// reads it half written. Failing only makes that command slower, so it is
-// not reported.
+// keep writes data to name, for a later command. Failing only makes that
+// command slower, so it is not reported.
 func keep(name string, data []byte) {
-	if os.MkdirAll(filepath.Dir(name), 0o755) != nil {
-		return
-	}
-	f, err := os.CreateTemp(filepath.Dir(name), "*.tmp")
-	if err != nil {
-		return
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), name)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name()) // not actionable: a leftover only takes space
+	if os.MkdirAll(filepath.Dir(name), 0o755) == nil {
+		_, _ = files.Replace(name, data) // not actionable: see above
 	}
 }
 
