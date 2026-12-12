@@ -21,7 +21,8 @@ const data = `{
     "fetch": {"kind": "feature", "name": "Fetch", "status": {"by_compat_key": {
       "api.fetch": {"baseline": "high", "baseline_low_date": "≤2017-03-27", "baseline_high_date": "≤2019-09-27",
         "support": {"chrome": "42", "chrome_android": "42", "edge": "≤14", "firefox": "39", "firefox_android": "39", "safari": "10.1", "safari_ios": "10.3"}}}}},
-    "view-transitions": {"kind": "feature", "name": "View transitions", "status": {"by_compat_key": {
+    "view-transitions": {"kind": "feature", "name": "View transitions", "caniuse": ["view-transitions"],
+      "description": "View transitions allow you to create animated visual transitions between different states of a document.", "status": {"by_compat_key": {
       "api.Document.startViewTransition": {"baseline": "low", "baseline_low_date": "2025-10-14",
         "support": {"chrome": "111", "chrome_android": "111", "edge": "111", "firefox": "144", "firefox_android": "144", "safari": "18", "safari_ios": "18"}}}}},
     "navigation": {"kind": "feature", "name": "Navigation API", "status": {"by_compat_key": {
@@ -31,6 +32,19 @@ const data = `{
       "api.HTMLMediaElement.play": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
     "video": {"kind": "feature", "name": "Video", "status": {"by_compat_key": {
       "api.HTMLMediaElement.play": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
+    "array-at": {"kind": "feature", "name": "Array at()", "status": {"by_compat_key": {
+      "javascript.builtins.Array.at": {"baseline": "high", "baseline_low_date": "2022-03-14", "baseline_high_date": "2024-09-14",
+        "support": {"chrome": "92", "chrome_android": "92", "edge": "92", "firefox": "90", "firefox_android": "90", "safari": "15.4", "safari_ios": "15.4"}}}}},
+    "html-audio": {"kind": "feature", "name": "<audio>", "caniuse": ["audio"], "description": "The <audio> element plays *sound*.", "status": {"by_compat_key": {
+      "api.HTMLMediaElement.pause": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
+    "html-video": {"kind": "feature", "name": "<video>", "caniuse": ["video"], "status": {"by_compat_key": {
+      "api.HTMLMediaElement.pause": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
+    "ad-selection": {"kind": "feature", "name": "Ad selection", "caniuse": ["ad-auctions"], "status": {"by_compat_key": {
+      "api.Navigator.runAdAuction": {"baseline": false, "support": {"chrome": "115"}}}}},
+    "protected-audience": {"kind": "feature", "name": "Protected Audience", "caniuse": ["ad-auctions"], "status": {"by_compat_key": {
+      "api.Navigator.runAdAuction": {"baseline": false, "support": {"chrome": "115"}}}}},
+    "undated": {"kind": "feature", "name": "Undated", "status": {"by_compat_key": {
+      "api.Undated": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "old": {"kind": "moved", "redirect_target": "fetch"}
   }
 }`
@@ -55,14 +69,18 @@ func TestParse(t *testing.T) {
 	s, ok := d.Lookup("api.Document.startViewTransition")
 	require.True(t, ok)
 	assert.Equal(t, baseline.Status{
-		Key: "api.Document.startViewTransition", Feature: "View transitions", Level: baseline.Newly, LowDate: "2025-10-14",
+		Key: "api.Document.startViewTransition", Level: baseline.Newly, LowDate: "2025-10-14",
+		Features: []baseline.Feature{{
+			ID: "view-transitions", Name: "View transitions", Caniuse: []string{"view-transitions"},
+			Description: "View transitions allow you to create animated visual transitions between different states of a document.",
+		}},
 		Support: map[string]string{"chrome": "111", "chrome_android": "111", "edge": "111", "firefox": "144", "firefox_android": "144", "safari": "18", "safari_ios": "18"},
 	}, s)
 	assert.Equal(t, "Chrome", d.Browsers[0].Name)
 	assert.Len(t, d.Browsers, 7)
 	play, ok := d.Lookup("api.HTMLMediaElement.play")
 	require.True(t, ok)
-	assert.Equal(t, "Audio, Video", play.Feature, "a key in two features names both, in the order of their IDs")
+	assert.Equal(t, "Audio, Video", play.FeatureNames(), "a key in two features names both, in the order of their IDs")
 }
 
 func TestParse_VersionNotNumbers(t *testing.T) {
