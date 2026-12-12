@@ -87,13 +87,38 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 		mode, ok := names[name]
 		return ok && mode.IsRegular()
 	}
+	// realPath is filepath.EvalSymlinks, which checks every directory of the
+	// path for a link, each time: on Windows that was most of a build of a
+	// large app. A file that is not a link is where its directory really is,
+	// and each directory is looked up once. Like dirs, what it knows lasts
+	// one build, so a change on disk is seen by the next.
+	reals := map[string]string{}
+	realPath := func(file string) (string, error) {
+		dir, name := filepath.Dir(file), filepath.Base(file)
+		if !exact(dir, name) {
+			return filepath.EvalSymlinks(file)
+		}
+		mu.Lock()
+		realDir, ok := reals[dir]
+		mu.Unlock()
+		if !ok {
+			var err error
+			if realDir, err = filepath.EvalSymlinks(dir); err != nil {
+				return "", fmt.Errorf("real path of %s: %w", file, err)
+			}
+			mu.Lock()
+			reals[dir] = realDir
+			mu.Unlock()
+		}
+		return filepath.Join(realDir, name), nil
+	}
 	return func(args api.OnResolveArgs) (string, bool) {
 		// An import that names a file exactly, as a browser's must, means that
 		// file, so esbuild need not look.
 		if args.Namespace == "file" && (strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")) {
 			target := filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))
 			if exact(filepath.Dir(target), filepath.Base(target)) {
-				return inApp(appDir, realApp, target)
+				return inApp(appDir, realApp, realPath, target)
 			}
 		}
 		k := key{args.Path, args.ResolveDir, args.Namespace, args.Kind}
@@ -103,7 +128,7 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 		if ok {
 			return f.path, f.ok
 		}
-		f.path, f.ok = appFile(b, appDir, realApp, args)
+		f.path, f.ok = appFile(b, appDir, realApp, realPath, args)
 		mu.Lock()
 		defer mu.Unlock()
 		done[k] = f
@@ -111,24 +136,24 @@ func Resolver(b api.PluginBuild, appDir string) func(api.OnResolveArgs) (string,
 	}
 }
 
-func appFile(b api.PluginBuild, appDir, realApp string, args api.OnResolveArgs) (string, bool) {
+func appFile(b api.PluginBuild, appDir, realApp string, realPath func(string) (string, error), args api.OnResolveArgs) (string, bool) {
 	found := b.Resolve(args.Path, api.ResolveOptions{
 		Kind: args.Kind, Importer: args.Importer, Namespace: args.Namespace, ResolveDir: args.ResolveDir, PluginData: probe{},
 	})
 	if len(found.Errors) > 0 || found.External {
 		return "", false
 	}
-	return inApp(appDir, realApp, found.Path)
+	return inApp(appDir, realApp, realPath, found.Path)
 }
 
 // inApp reports whether file is the app's own, not a package's, and does not
-// escape appDir through a symlink.
-func inApp(appDir, realApp, file string) (string, bool) {
+// escape appDir through a symlink; realPath is filepath.EvalSymlinks.
+func inApp(appDir, realApp string, realPath func(string) (string, error), file string) (string, bool) {
 	rel, err := filepath.Rel(appDir, file)
 	if err != nil || !filepath.IsLocal(rel) || slices.Contains(strings.Split(filepath.ToSlash(rel), "/"), "node_modules") {
 		return "", false
 	}
-	realFile, err := filepath.EvalSymlinks(file)
+	realFile, err := realPath(file)
 	if err != nil {
 		return "", false
 	}
