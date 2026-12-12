@@ -16,33 +16,44 @@ import (
 	"github.com/foalk-inc/udone/internal/upgrade"
 )
 
+// udonelsName is udonels' file name on this system.
+func udonelsName() string {
+	if runtime.GOOS == "windows" {
+		return "udonels.exe"
+	}
+	return "udonels"
+}
+
 // udonels finds udonels, which checks types: UDONELS names it, or else it is
-// beside this udone, or in the cache for this release of udone, where it is
-// downloaded the first time, from the same release and checked against its
-// SHA256SUMS. So udone stays small for whoever never checks a type.
+// beside this udone, where udone downloads it the first time, from its own
+// release and checked against its SHA256SUMS, so that an editor finds it on
+// the PATH too; or, where udone cannot write, in the cache. So udone stays
+// small for whoever never checks a type.
 func udonels(ctx context.Context, cacheDir string) (string, error) {
 	if name := os.Getenv("UDONELS"); name != "" {
 		return name, nil
 	}
-	exe := "udonels"
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
+	self, err := os.Executable()
+	if err != nil {
+		return "", err
 	}
-	if self, err := os.Executable(); err == nil {
-		beside := filepath.Join(filepath.Dir(self), exe)
-		if _, err := os.Stat(beside); err == nil {
-			return beside, nil
-		}
+	beside := filepath.Join(filepath.Dir(self), udonelsName())
+	if _, err := os.Stat(beside); err == nil {
+		return beside, nil
 	}
 	if version == "dev" {
 		return "", errors.New("this udone was built from source: build udonels beside it (go build ./cmd/udonels), or name it in UDONELS")
 	}
-	cached := filepath.Join(cacheDir, "udonels", version, exe)
+	cached := filepath.Join(cacheDir, "udonels", version, udonelsName())
 	if _, err := os.Stat(cached); err == nil {
 		return cached, nil
 	}
-	fmt.Fprintf(os.Stderr, "downloading udonels %s, which checks types (once)\n", version)
-	if err := upgrade.Fetch(ctx, upgrade.Release(version), upgrade.Asset("udonels"), cached); err != nil {
+	fmt.Fprintf(os.Stderr, "downloading udonels %s, which checks types, beside udone (once)\n", version)
+	release, asset := upgrade.Release(version), upgrade.Asset("udonels")
+	if err := upgrade.Fetch(ctx, release, asset, beside); err == nil {
+		return beside, nil
+	}
+	if err := upgrade.Fetch(ctx, release, asset, cached); err != nil {
 		return "", fmt.Errorf("udonels: %w", err)
 	}
 	return cached, nil

@@ -13,16 +13,18 @@ const app = `my-app/
 ├── package.json        dependencies
 ├── js.lock             locked versions
 ├── js.importmap.json   where each import points, and a hash per file
-├── tsconfig.json       your TypeScript options, for the editor
 └── src/
     ├── main.tsx        entry point
     ├── Counter.tsx
     ├── Label.tsx
     └── style.css`;
 
-const extendsUdone = `{
-  "extends": "./.udone/tsconfig.json"
-}`;
+const neovim = `vim.lsp.config("udonels", {
+  cmd = { "udonels" },
+  filetypes = { "typescript", "typescriptreact", "javascript", "javascriptreact" },
+  root_markers = { "js.lock" },
+})
+vim.lsp.enable("udonels")`;
 
 export default function GettingStarted() {
   return (
@@ -135,24 +137,24 @@ export default function GettingStarted() {
       </p>
 
       <h2 data-since="0.4.0">Types in your editor</h2>
-      <p data-since="0.4.0">
-        Your <code>tsconfig.json</code> is yours: commit it, with your aliases and options. Have it
-        extend the file udone writes, as the templates do:
+      <p data-since="0.5.0">
+        Your editor gets the app's types from <code>udonels</code>, TypeScript 7's own language
+        server with what <code>udone check</code> knows: the packages' types in udone's cache, how
+        your JSX compiles, your aliases and <code>preact-compat</code>. The app needs no{" "}
+        <code>node_modules</code> and no file of udone's for it, and the errors it shows are those{" "}
+        <code>check</code> prints. udone downloads <code>udonels</code> beside itself the first
+        time it checks types, so it is on your <code>PATH</code>; run <code>udone check</code>{" "}
+        once. Have your editor start <code>udonels</code> in the app's directory, the one with{" "}
+        <code>js.lock</code>. In Neovim:
       </p>
-      <div data-since="0.4.0">
-        <CodeBlock code={extendsUdone} label="tsconfig.json" />
+      <div data-since="0.5.0">
+        <CodeBlock code={neovim} label="init.lua" />
       </div>
-      <p data-since="0.4.0">
-        <code>.udone/tsconfig.json</code> points TypeScript at the packages' types in udone's
-        cache, so an editor that ships TypeScript, such as VS Code, finds them with no{" "}
-        <code>node_modules</code>. <code>tidy</code> writes it, and <code>dev</code> keeps it up to
-        date in the background as you add imports. It holds paths of your machine, so keep{" "}
-        <code>.udone/</code> out of git. Your options, aliases among them, override its own.
-      </p>
-      <p data-since="0.4.0">
-        This works with TypeScript's own language server, the one VS Code ships. If the Deno
-        extension is on in VS Code, turn it off for the app with <code>"deno.enable": false</code>{" "}
-        in <code>.vscode/settings.json</code>.
+      <p data-since="0.5.0">
+        A <code>tsconfig.json</code> is yours to keep or not: udone reads its{" "}
+        <code>paths</code>, your aliases, and nothing else. Before 0.5.0, <code>tidy</code>{" "}
+        wrote <code>.udone/tsconfig.json</code> for the app's to extend; udone writes it no more,
+        so delete <code>.udone/</code> and the <code>"extends"</code>.
       </p>
     </>
   );

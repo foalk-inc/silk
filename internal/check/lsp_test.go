@@ -1,0 +1,157 @@
+package check_test
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/foalk-inc/udone/internal/apptest"
+	"github.com/foalk-inc/udone/internal/check"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// client is an editor, as far as the tests need one: it answers what the
+// server asks and hands on the rest.
+type client struct {
+	t    *testing.T
+	in   io.Writer // to the server
+	out  *bufio.Reader
+	next int
+}
+
+type message struct {
+	ID     json.RawMessage `json:"id,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+}
+
+func (c *client) send(m map[string]any) {
+	c.t.Helper()
+	m["jsonrpc"] = "2.0"
+	body, err := json.Marshal(m)
+	require.NoError(c.t, err)
+	_, err = fmt.Fprintf(c.in, "Content-Length: %d\r\n\r\n%s", len(body), body)
+	require.NoError(c.t, err)
+}
+
+func (c *client) request(method string, params any) int {
+	c.next++
+	c.send(map[string]any{"id": c.next, "method": method, "params": params})
+	return c.next
+}
+
+// read returns the next message the server sends that is no request of its
+// own: those, such as workspace/configuration, it answers.
+func (c *client) read() message {
+	c.t.Helper()
+	for {
+		length := 0
+		for {
+			line, err := c.out.ReadString('\n')
+			require.NoError(c.t, err)
+			line = strings.TrimSpace(line)
+			if line == "" {
+				break
+			}
+			if v, ok := strings.CutPrefix(line, "Content-Length: "); ok {
+				length, err = strconv.Atoi(v)
+				require.NoError(c.t, err)
+			}
+		}
+		body := make([]byte, length)
+		_, err := io.ReadFull(c.out, body)
+		require.NoError(c.t, err)
+		var m message
+		require.NoError(c.t, json.Unmarshal(body, &m))
+		if m.Method == "" || m.ID == nil {
+			return m
+		}
+		var result any // null, but for the configuration: one null per item
+		if m.Method == "workspace/configuration" {
+			var p struct{ Items []any }
+			require.NoError(c.t, json.Unmarshal(m.Params, &p))
+			result = make([]any, len(p.Items))
+		}
+		c.send(map[string]any{"id": m.ID, "result": result})
+	}
+}
+
+// until reads until want takes a message, and returns it.
+func (c *client) until(want func(message) bool) message {
+	c.t.Helper()
+	for {
+		if m := c.read(); want(m) {
+			return m
+		}
+	}
+}
+
+func uri(path string) string { return "file:///" + strings.TrimPrefix(filepath.ToSlash(path), "/") }
+
+func TestServe(t *testing.T) {
+	tree := apptest.App(t, kit)
+	main := "import { add } from \"kit\";\nconst n: string = add(1, 2);\nconsole.log(n);\n"
+	app := apptest.App(t, map[string]string{"src/main.ts": main})
+	serverIn, toServer := io.Pipe()
+	fromServer, serverOut := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		err := check.Serve(t.Context(), check.Config{AppDir: app, PkgDir: tree}, serverIn, serverOut, io.Discard)
+		done <- errors.Join(err, serverOut.Close())
+	}()
+	c := &client{t: t, in: toServer, out: bufio.NewReader(fromServer)}
+	file := uri(filepath.Join(app, "src", "main.ts"))
+
+	id := c.request("initialize", map[string]any{"processId": nil, "rootUri": uri(app), "capabilities": map[string]any{}})
+	c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
+	c.send(map[string]any{"method": "initialized", "params": map[string]any{}})
+	c.send(map[string]any{"method": "textDocument/didOpen", "params": map[string]any{
+		"textDocument": map[string]any{"uri": file, "languageId": "typescript", "version": 1, "text": main},
+	}})
+
+	t.Run("the type errors, as check finds them", func(t *testing.T) {
+		id := c.request("textDocument/diagnostic", map[string]any{"textDocument": map[string]any{"uri": file}})
+		m := c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
+		var report struct {
+			Items []struct {
+				Message string
+				Range   struct{ Start struct{ Line, Character int } }
+			}
+		}
+		require.NoError(t, json.Unmarshal(m.Result, &report), string(m.Result))
+		require.Len(t, report.Items, 1, string(m.Result))
+		assert.Equal(t, "Type 'number' is not assignable to type 'string'.", report.Items[0].Message)
+		assert.Equal(t, 1, report.Items[0].Range.Start.Line)
+	})
+	t.Run("a package's types, from the cache", func(t *testing.T) {
+		id := c.request("textDocument/hover", map[string]any{
+			"textDocument": map[string]any{"uri": file}, "position": map[string]any{"line": 1, "character": 19},
+		})
+		m := c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
+		assert.Contains(t, string(m.Result), "add(a: number, b: number): number")
+	})
+
+	id = c.request("shutdown", nil)
+	c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
+	c.send(map[string]any{"method": "exit"})
+	go func() {
+		// What the server still writes, which would otherwise block it.
+		_, err := io.Copy(io.Discard, fromServer)
+		assert.NoError(t, err)
+	}()
+	select {
+	case err := <-done:
+		assert.NoError(t, err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("the server did not stop at exit")
+	}
+}

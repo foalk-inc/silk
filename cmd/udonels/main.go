@@ -26,8 +26,10 @@ import (
 const usage = `udonels holds what udone does with TypeScript's compiler. udone runs it.
 
 Usage:
+  udonels [DIR]                serve an editor TypeScript's language server for
+                               the app, over standard input and output
   udonels check [flags] [DIR]  print the app's type errors, and web features
-                                beyond its baseline (-browsers: the browsers it needs)
+                               beyond its baseline (-browsers: the browsers it needs)
 
 Run as udone check, it gets the app from udone on its standard input (-env -).
 Run by itself, it asks udone env, from UDONE or else the PATH.
@@ -51,7 +53,7 @@ func main() {
 // that made it fail, if any.
 func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if len(args) == 0 || args[0] != "check" {
-		return exitFailed, errors.New(strings.TrimRight(usage, "\n"))
+		return serve(args, stdin, stdout) // what an editor starts
 	}
 	set := flag.NewFlagSet("udonels check", flag.ContinueOnError)
 	set.SetOutput(os.Stderr) // the flags' own messages
@@ -79,6 +81,42 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 		return exitFailed, err
 	case found:
 		return exitFound, nil
+	}
+	return 0, nil
+}
+
+// serve serves the language server for the app at the directory args name,
+// or the current one, until the editor ends it, as gopls does with no command.
+// The app comes from udone env.
+func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	set := flag.NewFlagSet("udonels", flag.ContinueOnError)
+	set.SetOutput(os.Stderr)
+	set.Bool("stdio", true, "talk over standard input and output, the only way it talks; for editors that pass it")
+	if err := set.Parse(args); err != nil {
+		return exitFailed, err
+	}
+	if set.NArg() > 1 {
+		return exitFailed, errors.New(strings.TrimRight(usage, "\n"))
+	}
+	dir := set.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return exitFailed, fmt.Errorf("%q is neither a command nor the app's directory\n\n%s", dir, strings.TrimRight(usage, "\n"))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	env, err := readEnv(ctx, "", dir, false, stdin)
+	if err != nil {
+		return exitFailed, err
+	}
+	err = check.Serve(ctx, check.Config{
+		AppDir: env.App, PkgDir: env.Packages, JSXImportSource: env.JSXImportSource,
+		Aliases: env.Aliases, Plugins: env.Plugins,
+	}, stdin, stdout, os.Stderr)
+	if err != nil {
+		return exitFailed, err
 	}
 	return 0, nil
 }

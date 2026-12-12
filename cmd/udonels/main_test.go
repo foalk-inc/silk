@@ -47,8 +47,7 @@ func TestCli_Failures(t *testing.T) {
 		stdin   string
 		wantErr string
 	}{
-		"no command":        {wantErr: "Usage:"},
-		"another command":   {args: []string{"lint"}, wantErr: "Usage:"},
+		"another command":   {args: []string{"lint"}, wantErr: `"lint" is neither a command nor the app's directory`},
 		"another env":       {args: []string{"check", "-env", "-"}, stdin: `{"version":99}`, wantErr: "version 99"},
 		"two directories":   {args: []string{"check", "a", "b"}, wantErr: "one directory at most"},
 		"baseline, no data": {args: []string{"check", "-env", "-"}, stdin: `{"version":1,"app":"/app","baseline":"widely"}`, wantErr: "udone did not fetch web-features"},

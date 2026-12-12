@@ -16,7 +16,7 @@ func TestTsconfig_Aliases(t *testing.T) {
 			"tsconfig.json": `{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}`,
 		},
 		"with comments and trailing commas, beside the one udone writes": {
-			"tsconfig.json": "{\n  // the editor's options\n  \"extends\": \"./.udone/tsconfig.json\",\n  \"compilerOptions\": { /* aliases */ \"paths\": { \"@/*\": [\"./src/*\",], }, },\n}",
+			"tsconfig.json": "{\n  // the editor's options\n  \"extends\": \"./base.json\",\n  \"compilerOptions\": { /* aliases */ \"paths\": { \"@/*\": [\"./src/*\",], }, },\n}",
 		},
 		"relative to a baseUrl": {
 			"tsconfig.json": `{"compilerOptions":{"baseUrl":"./src","paths":{"@/*":["*"]}}}`,

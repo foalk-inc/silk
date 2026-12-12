@@ -16,14 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Your `tsconfig.json` is yours again: commit it. udone takes your aliases from its `compilerOptions.paths`, as TypeScript, Vite apps and shadcn/ui write them, and writes what the editor needs into `.udone/tsconfig.json`, which yours extends with `"extends": "./.udone/tsconfig.json"`. It points TypeScript at the packages' types through `typeRoots` and a declaration per import, not `paths`, so your aliases no longer replace them. `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone; keep `.udone/` out of git. `tidy` says what to add to a `tsconfig.json` that does not extend it.
+- Your editor gets the app's types from `udonels`, TypeScript 7's language server with what `udone check` knows: the packages' types in udone's cache, how your JSX compiles, your aliases. Have the editor start `udonels` in the app's directory; udone puts it beside itself, on your `PATH`, the first time it checks types, and `udone upgrade` keeps it with udone. udone writes no `tsconfig.json` for the editor any more: `udone.compilerOptions` and `"tsconfig": true` in `package.json` are gone, and the templates have no `tsconfig.json`. Yours is yours to keep or not: udone reads its `compilerOptions.paths`, your aliases, as TypeScript, Vite apps and shadcn/ui write them, and nothing else.
 - Your app's modules may `import "./index.css"` with no plugin: the import adds the style sheet to the page, once however many modules import it, and `build` links the sheets from `index.html`, by names that carry their content's hash, so no page shows unstyled first. The `css-import` plugin is gone; take it out of `package.json`.
 - **Breaking:** the framework your JSX compiles for is a runtime plugin, `react`, `preact`, `solid` or `hono`, turned on in `"udone": {"plugins": [...]}`, not the package `package.json` declares. Add yours: `tidy`, `dev` and `build` name it when the app imports a framework without one, and `check` notes it when `package.json` declares one. An app has one runtime at most, and importing another framework than its runtime is an error; `react-refresh` needs `react`, and `preact-compat` needs `preact`. The templates turn theirs on.
 
 ### Fixed
 
 - `tidy` prints what it added to and removed from `package.json` only once it has written it. When it failed, it used to print them too, though `package.json` was left as it was.
-- `udone check`, and the type check of `udone dev`, fetch the packages of types, such as `@types/react`, themselves. Before, they reported React's types as missing on a fresh cache, until the editor's types had fetched them.
+- `udone check`, and the type check of `udone dev`, fetch the packages of types, such as `@types/react`, themselves. Before, they reported React's types as missing on a fresh cache.
 - `dev` reloads the page when index.html changes, so a class added there gets its Tailwind style, and an edit to the page shows without reloading it yourself.
 
 ## [v0.4.0] - 2026-12-11

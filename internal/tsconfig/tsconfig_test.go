@@ -27,33 +27,6 @@ func TestStandard(t *testing.T) {
 	}
 }
 
-func TestExtendsGenerated(t *testing.T) {
-	tests := map[string]struct {
-		file              string
-		has, wantExtended bool
-	}{
-		"none":            {},
-		"extends it":      {file: `{"extends": "./.udone/tsconfig.json"}`, has: true, wantExtended: true},
-		"among others":    {file: `{"extends": ["@tsconfig/strictest", ".udone/tsconfig.json"]}`, has: true, wantExtended: true},
-		"its own options": {file: `{"compilerOptions": {"strict": true}}`, has: true},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			app := t.TempDir()
-			if tt.file != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(app, "tsconfig.json"), []byte(tt.file), 0o644))
-			}
-
-			has, extended := ExtendsGenerated(app)
-
-			assert.Equal(t, tt.has, has)
-			assert.Equal(t, tt.wantExtended, extended)
-		})
-	}
-}
-
-// What a file extends is overridden by it, and the paths of a file without a
-// baseUrl are relative to that file.
 func TestAliases(t *testing.T) {
 	app := t.TempDir()
 	write := func(name, content string) {

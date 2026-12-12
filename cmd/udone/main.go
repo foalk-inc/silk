@@ -58,7 +58,6 @@ import (
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/build"
 	"github.com/foalk-inc/udone/internal/dev"
-	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
@@ -171,9 +170,17 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset("udone"), Executable: exe})
+	release := upgrade.Release(wanted)
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udone"), Executable: exe})
 	if err != nil {
 		return err
+	}
+	// udonels, where udone put it, goes with udone: it reads what this udone
+	// says of an app.
+	if ls := filepath.Join(filepath.Dir(exe), udonelsName()); fileExists(ls) {
+		if _, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udonels"), Executable: ls}); err != nil {
+			return fmt.Errorf("udonels: %w", err)
+		}
 	}
 	if !replaced {
 		fmt.Printf("%s is up to date\n", versionLine())
@@ -475,15 +482,6 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		var types func(context.Context) error
-		if _, extended := tsconfig.ExtendsGenerated(appDir); extended {
-			types = func(ctx context.Context) error {
-				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-					return err
-				}
-				return writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir)
-			}
-		}
 		var checkTypes func(context.Context) ([]string, error)
 		if cfg.check {
 			checkTypes = func(ctx context.Context) ([]string, error) {
@@ -496,7 +494,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
-			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log, Types: types,
+			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 			Check: checkTypes, Out: os.Stdout,
 		})
 	}
@@ -534,61 +532,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
-	// The app runs without its editor's types, so a failure is no reason to fail.
-	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
-	case extended:
-		if err := writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
-		}
-	case has:
-		fmt.Fprintf(os.Stderr, "note: for your editor to find the packages' types, add \"extends\": %q to tsconfig.json\n", "./"+tsconfig.Generated)
-	}
 	return nil
-}
-
-// writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
-// extends, so that its editor finds the types of the packages in pkgDir.
-// jsxSource gives the app's JSX its types.
-func writeEditor(ctx context.Context, client *npm.Client, jsxSource string, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
-	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-		return err
-	}
-	name := filepath.Join(appDir, filepath.FromSlash(tsconfig.Generated))
-	_, err := os.Stat(name)
-	created := errors.Is(err, fs.ErrNotExist)
-	changed, err := editor.Write(appDir, editor.Config{
-		PkgDir:          pkgDir,
-		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
-		JSXImportSource: jsxSource,
-		Plugins:         declared.Udone.Plugins,
-	})
-	if err != nil {
-		return err
-	}
-	if changed {
-		fmt.Printf("wrote %s\n", tsconfig.Generated)
-	} else {
-		fmt.Printf("%s unchanged\n", tsconfig.Generated)
-	}
-	if created && !gitIgnored(appDir, ".udone") {
-		fmt.Fprintf(os.Stderr, "warning: .udone holds paths of this machine: add /.udone/ to .gitignore\n")
-	}
-	return nil
-}
-
-// gitIgnored reports whether the app's .gitignore names the file name at its
-// root, as the templates do.
-func gitIgnored(appDir, name string) bool {
-	content, err := os.ReadFile(filepath.Join(appDir, ".gitignore"))
-	if err != nil {
-		return false
-	}
-	for line := range strings.Lines(string(content)) {
-		if line = strings.TrimSuffix(strings.TrimSpace(line), "/"); line == name || line == "/"+name {
-			return true
-		}
-	}
-	return false
 }
 
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
@@ -661,6 +605,11 @@ func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (stri
 		return "", err
 	}
 	return filepath.Join(dir, "web-features", "data.json"), nil
+}
+
+func fileExists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version
