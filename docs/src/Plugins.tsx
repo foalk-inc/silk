@@ -92,6 +92,13 @@ export default function Plugins() {
         with <code>"use strict"</code> still runs through <code>new Function</code>, since a module
         is always strict, so only such a file needs <code>unsafe-eval</code> in a built page.
       </p>
+      <p data-since="0.5.0">
+        In a build, an import of a CommonJS file that no other file requires, such as{" "}
+        <code>react-dom/client</code>, points straight at that file's module, with no module of
+        udone's between: it runs the file's code when the page imports it, as the wrapper did, and
+        exports what the wrapper would. A file that another file requires, such as{" "}
+        <code>react</code>, keeps its wrapper.
+      </p>
 
       <h2>preact-compat</h2>
       <p>
