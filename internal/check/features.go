@@ -30,8 +30,12 @@ func features(ctx context.Context, program *compiler.Program, app string, d *bas
 			name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
 			continue
 		}
+		text := []byte(file.Text())
 		var visit ast.Visitor
 		visit = func(n *ast.Node) bool {
+			if ast.IsJsxAttribute(n) {
+				uses = append(uses, jsxStyleUses(d, name, file, text, n)...)
+			}
 			if ast.IsIdentifier(n) {
 				if s, ok := f.status(n); ok {
 					line, character := scanner.GetECMALineAndUTF16CharacterOfPosition(file, scanner.GetTokenPosOfNode(n, file, false))

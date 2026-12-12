@@ -11,15 +11,22 @@ import (
 	"github.com/foalk-inc/udone/internal/tailwind"
 )
 
-// styleFeatures finds where the app's style sheets under src use a feature
-// of CSS that d knows. Like build, it leaves out names that start with a dot.
+// styleFeatures finds where the app uses a feature of CSS that d knows: in
+// index.html's <style> elements and style attributes, and in its style
+// sheets under src. Like build, it leaves out names that start with a dot.
 // A sheet Tailwind compiles is read as Tailwind's: its @apply is not CSS's.
 func styleFeatures(appDir string, d *baseline.Data) ([]baseline.Use, error) {
 	app := os.DirFS(appDir)
-	if _, err := fs.Stat(app, "src"); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
 	var uses []baseline.Use
+	switch page, err := fs.ReadFile(app, "index.html"); {
+	case err == nil:
+		uses = d.HTMLUses("index.html", page)
+	case !errors.Is(err, fs.ErrNotExist):
+		return nil, err
+	}
+	if _, err := fs.Stat(app, "src"); errors.Is(err, fs.ErrNotExist) {
+		return uses, nil
+	}
 	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
