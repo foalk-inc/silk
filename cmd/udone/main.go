@@ -49,6 +49,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -70,6 +71,9 @@ import (
 	"github.com/foalk-inc/udone/internal/upgrade"
 	"github.com/foalk-inc/udone/internal/wasm"
 )
+
+// buildGCPercent is the GOGC of udone build: see run.
+const buildGCPercent = 400
 
 // The release build sets these with -ldflags -X.
 var (
@@ -301,6 +305,12 @@ func solidCompiler(path string) ([]byte, error) {
 }
 
 func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
+	if cfg.command == "build" && os.Getenv("GOGC") == "" {
+		// A build allocates its way through esbuild's parses and exits: a
+		// heap up to five times what is live, rather than twice, collects
+		// less often for its time. GOGC still decides, if set.
+		debug.SetGCPercent(buildGCPercent)
+	}
 	appDir, err := filepath.Abs(cfg.app)
 	if err != nil {
 		return err
