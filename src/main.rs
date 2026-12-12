@@ -60,17 +60,6 @@ fn main() -> io::Result<()> {
     let mut output = io::stdout().lock();
 
     match args.as_slice() {
-        ["once", filename] => {
-            let mut source = String::new();
-            input.read_to_string(&mut source)?;
-            match transform(filename, &source, false) {
-                Ok(code) => output.write_all(code.as_bytes())?,
-                Err(message) => {
-                    eprintln!("{message}");
-                    std::process::exit(1);
-                }
-            }
-        }
         ["resolve"] => {
             let mut request = String::new();
             input.read_to_string(&mut request)?;
@@ -84,10 +73,12 @@ fn main() -> io::Result<()> {
                     .ok_or_else(|| io::Error::other("bad request header"))?;
                 let mut source = vec![0; len];
                 input.read_exact(&mut source)?;
-                let source = String::from_utf8(source).map_err(io::Error::other)?;
-                let (status, body) = match transform(filename, &source, production) {
-                    Ok(code) => ("ok", code),
-                    Err(message) => ("err", message),
+                let (status, body) = match String::from_utf8(source) {
+                    Ok(source) => match transform(filename, &source, production) {
+                        Ok(code) => ("ok", code),
+                        Err(message) => ("err", message),
+                    },
+                    Err(e) => ("err", format!("invalid UTF-8: {e}")),
                 };
                 write!(output, "{status}\t{}\n{body}", body.len())?;
                 output.flush()?;
@@ -95,7 +86,7 @@ fn main() -> io::Result<()> {
             }
         }
         _ => {
-            eprintln!("usage: udone-solid once <filename> | serve | resolve");
+            eprintln!("usage: udone-solid serve | resolve");
             std::process::exit(2);
         }
     }

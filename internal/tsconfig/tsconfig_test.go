@@ -1,6 +1,7 @@
 package tsconfig
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,4 +54,33 @@ func TestAliases_WrittenByUdone(t *testing.T) {
 
 	assert.True(t, WrittenByUdone(app))
 	assert.Nil(t, Aliases(app))
+}
+
+func TestAliases_AbsoluteAndDiamondExtends(t *testing.T) {
+	dir := t.TempDir()
+	base := filepath.Join(dir, "base.json")
+	write := func(name, body string) {
+		require.NoError(t, os.MkdirAll(filepath.Dir(name), 0o755))
+		require.NoError(t, os.WriteFile(name, []byte(body), 0o644))
+	}
+	q := func(s string) string {
+		b, _ := json.Marshal(s)
+		return string(b)
+	}
+	write(base, `{"compilerOptions":{"baseUrl":`+q(dir)+`,"paths":{"@/*":["src/*"]}}}`)
+	write(filepath.Join(dir, "left.json"), `{"extends":`+q(base)+`}`)
+	write(filepath.Join(dir, "right.json"), `{"extends":`+q(base)+`}`)
+	write(filepath.Join(dir, "tsconfig.json"), `{"extends":["./left.json","./right.json"]}`)
+
+	assert.Equal(t, map[string][]string{"@/*": {filepath.ToSlash(filepath.Join(dir, "src")) + "/*"}}, Aliases(dir))
+}
+
+func TestRead_UnterminatedBlockComment(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tsconfig.json")
+	require.NoError(t, os.WriteFile(p, []byte(`{"compilerOptions":{}} /* unterminated`), 0o644))
+
+	_, err := Read(p)
+
+	assert.Error(t, err)
 }

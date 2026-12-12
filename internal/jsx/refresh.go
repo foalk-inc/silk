@@ -21,14 +21,15 @@ var (
 	declared = regexp.MustCompile(`^(?:export (?:default )?)?(?:async )?function\*? ?([A-Z][\w$]*)\s*\(`)
 	// const Name = (…) =>, = x =>, = function, = async …, = memo(…), = forwardRef(…)
 	assignedFunction = regexp.MustCompile(`^(?:export )?(?:const|let|var) ([A-Z][\w$]*) = (?:\(|async\b|function\b|[\w$]+ =>|(?:React\.)?(?:memo|forwardRef)\()`)
+	// export default (...) =>, export default async (...) =>, export default function(
+	anonymousDefault = regexp.MustCompile(`^export default (?:async\b\s*)?(?:\(|function\s*\(|[\w$]+\s*=>|(?:React\.)?(?:memo|forwardRef)\()`)
 	// A call of a hook: use(…), useState(…), React.useRef(…)
 	hookCall = regexp.MustCompile(`\buse(?:[A-Z0-9][\w$]*)?\s*\(`)
 )
 
 // components are the names of the module's top-level components, as code,
 // printed by esbuild, declares them.
-func components(code string) []string {
-	var names []string
+func components(code string) (names []string, hasAnonymousDefault bool) {
 	for line := range strings.Lines(code) {
 		m := declared.FindStringSubmatch(line)
 		if m == nil {
@@ -36,9 +37,11 @@ func components(code string) []string {
 		}
 		if m != nil && !slices.Contains(names, m[1]) {
 			names = append(names, m[1])
+		} else if anonymousDefault.MatchString(line) {
+			hasAnonymousDefault = true
 		}
 	}
-	return names
+	return names, hasAnonymousDefault
 }
 
 // signature is the hooks the module calls, in order. When it changes between
@@ -59,8 +62,8 @@ func signature(code string) string {
 // as it is, and so reloads the page when it changes. The runtime is a package
 // like any other: the app's import map loads it in the page.
 func withRefresh(code string) string {
-	names := components(code)
-	if len(names) == 0 {
+	names, hasAnonymousDefault := components(code)
+	if len(names) == 0 && !hasAnonymousDefault {
 		return code
 	}
 	var b strings.Builder

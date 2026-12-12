@@ -28,10 +28,8 @@ type Env struct {
 	// Aliases are the app's, from its tsconfig.json, with absolute targets.
 	Aliases map[string][]string `json:"aliases,omitempty"`
 	Plugins []string            `json:"plugins,omitempty"` // the app's, which may load one package in place of another
-	// Baseline is package.json's udone.baseline, as it is written, or empty.
-	Baseline json.RawMessage `json:"baseline,omitempty"`
-	// WebFeatures is web-features' data.json, in the cache, when Baseline is
-	// set or it was asked for, or empty.
+	// WebFeatures is web-features' data.json, in the cache, when it was asked
+	// for, or empty.
 	WebFeatures string `json:"webFeatures,omitempty"`
 }
 

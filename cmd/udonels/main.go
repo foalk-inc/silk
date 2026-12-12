@@ -1,6 +1,7 @@
 // Command udonels holds what udone does with TypeScript's own compiler,
 // which it embeds: udone check runs it, and so does udone dev to print the
-// type errors. It is a binary of its own so that udone stays small for those
+// type errors, and an editor runs it with no command as its language server.
+// It is a binary of its own so that udone stays small for those
 // who never check a type. It resolves nothing itself: udone says what the app
 // is, its packages included, as appenv's JSON.
 package main
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -28,8 +30,8 @@ const usage = `udonels holds what udone does with TypeScript's compiler. udone r
 Usage:
   udonels [DIR]                serve an editor TypeScript's language server for
                                the app, over standard input and output
-  udonels check [flags] [DIR]  print the app's type errors, and web features
-                               beyond its baseline (-browsers: the browsers it needs)
+  udonels check [flags] [DIR]  print the app's type errors (-baseline widely: and
+                               web features beyond it; -browsers: the browsers it needs)
   udonels version              print the release it is of, which udone compares with its own
 
 Run as udone check, it gets the app from udone on its standard input (-env -).
@@ -66,8 +68,12 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	set := flag.NewFlagSet("udonels check", flag.ContinueOnError)
 	set.SetOutput(os.Stderr) // the flags' own messages
 	browsers := set.Bool("browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+	baselineFlag := set.String("baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	envFile := set.String("env", "", `"-": the app as udone env writes it, on the standard input, as udone check gives it. Default: ask udone env`)
 	if err := set.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, nil
+		}
 		return exitFailed, err
 	}
 	if set.NArg() > 1 {
@@ -77,13 +83,17 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	if dir == "" {
 		dir = "."
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	env, err := readEnv(ctx, *envFile, dir, *browsers, stdin)
+	target, err := baseline.ParseTarget(*baselineFlag)
 	if err != nil {
 		return exitFailed, err
 	}
-	found, err := run(ctx, env, *browsers, stdout)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	env, err := readEnv(ctx, *envFile, dir, *browsers || target != nil, stdin)
+	if err != nil {
+		return exitFailed, err
+	}
+	found, err := run(ctx, env, target, *browsers, stdout)
 	switch {
 	case err != nil:
 		return exitFailed, err
@@ -101,6 +111,9 @@ func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	set.SetOutput(os.Stderr)
 	set.Bool("stdio", true, "talk over standard input and output, the only way it talks; for editors that pass it")
 	if err := set.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, nil
+		}
 		return exitFailed, err
 	}
 	if set.NArg() > 1 {
@@ -118,10 +131,11 @@ func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	// With web-features, for the Baseline in hovers. Without it, as when it
 	// cannot be fetched, the server still serves the types.
 	env, err := readEnv(ctx, "", dir, true, stdin)
+	if err != nil && ctx.Err() == nil {
+		env, err = readEnv(ctx, "", dir, false, stdin)
+	}
 	if err != nil {
-		if env, err = readEnv(ctx, "", dir, false, stdin); err != nil {
-			return exitFailed, err
-		}
+		return exitFailed, err
 	}
 	var features *baseline.Data
 	if env.WebFeatures != "" {
@@ -152,13 +166,24 @@ func readEnv(ctx context.Context, file, dir string, webFeatures bool, stdin io.R
 	udone := os.Getenv("UDONE")
 	if udone == "" {
 		udone = "udone"
+		if exe, err := os.Executable(); err == nil {
+			beside := filepath.Join(filepath.Dir(exe), "udone")
+			if filepath.Ext(exe) == ".exe" {
+				beside += ".exe"
+			}
+			if info, err := os.Stat(beside); err == nil && !info.IsDir() {
+				udone = beside
+			}
+		}
 	}
 	args := []string{"env"}
 	if webFeatures {
 		args = append(args, "-web-features")
 	}
-	cmd := exec.CommandContext(ctx, udone, append(args, dir)...)
-	cmd.Stderr = os.Stderr // never stdout, which is the editor's in the server
+	cmd := exec.CommandContext(ctx, udone, append(args, "--", dir)...)
+	if !webFeatures {
+		cmd.Stderr = os.Stderr // never stdout, which is the editor's in the server
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return appenv.Env{}, fmt.Errorf("udone env: %w", err)
@@ -166,13 +191,9 @@ func readEnv(ctx context.Context, file, dir string, webFeatures bool, stdin io.R
 	return appenv.Read(strings.NewReader(string(out)))
 }
 
-// run checks the app and prints what it found; found is whether it found
-// anything to fix.
-func run(ctx context.Context, env appenv.Env, browsers bool, stdout io.Writer) (found bool, err error) {
-	target, err := baseline.ParseTarget(env.Baseline)
-	if err != nil {
-		return false, err
-	}
+// run checks the app and prints what it found, with the uses beyond target
+// when it is not nil; found is whether it found anything to fix.
+func run(ctx context.Context, env appenv.Env, target *baseline.Target, browsers bool, stdout io.Writer) (found bool, err error) {
 	var data *baseline.Data
 	if target != nil || browsers {
 		if env.WebFeatures == "" {

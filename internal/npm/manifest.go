@@ -12,9 +12,6 @@ type Manifest struct {
 	DevDependencies map[string]string `json:"devDependencies"`
 	Udone           struct {
 		Plugins []string `json:"plugins"` // sorted by ParseManifest
-		// Baseline is the availability asked of the web features the app
-		// uses, as baseline.ParseTarget reads it, or empty for none.
-		Baseline json.RawMessage `json:"baseline"`
 	} `json:"udone"`
 }
 
@@ -30,11 +27,19 @@ func ParseManifest(content []byte) (Manifest, error) {
 
 // Reqs lists every dependency as "name@range", sorted.
 func (m Manifest) Reqs() []string {
-	var reqs []string
-	for _, deps := range []map[string]string{m.Dependencies, m.DevDependencies} {
-		for name, version := range deps {
-			reqs = append(reqs, name+"@"+version)
-		}
+	merged := map[string]string{}
+	for name, version := range m.DevDependencies {
+		merged[name] = version
+	}
+	for name, version := range m.Dependencies {
+		merged[name] = version
+	}
+	if len(merged) == 0 {
+		return nil
+	}
+	reqs := make([]string, 0, len(merged))
+	for name, version := range merged {
+		reqs = append(reqs, name+"@"+version)
 	}
 	slices.Sort(reqs)
 	return reqs

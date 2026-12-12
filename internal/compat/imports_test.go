@@ -187,6 +187,19 @@ func TestImports_Rewrite_Link(t *testing.T) {
 	assert.ErrorContains(t, err, "outside src")
 }
 
+func TestImports_Rewrite_LinkDirEscape(t *testing.T) {
+	app := testApp(t)
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, "secret.ts"), []byte("export const x = 1;\n"), 0o644))
+	if err := os.Symlink(outside, filepath.Join(app, "src", "ext")); err != nil {
+		t.Skip("cannot make a link here:", err)
+	}
+
+	_, err := Rewrite(app, "src/main.tsx", `import "./ext/secret.ts";`, false)
+
+	assert.ErrorContains(t, err, "outside src")
+}
+
 // What the compiler left for the build to decide stays: esbuild must not
 // answer process.env.NODE_ENV itself, and a minified module stays minified.
 func TestImports_Rewrite_Production(t *testing.T) {

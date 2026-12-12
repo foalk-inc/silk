@@ -9,7 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"strings"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -96,7 +96,7 @@ func (c *Client) Resolve(ctx context.Context, reqs []string, lock []byte, frozen
 			if _, ok := packuments[name]; ok {
 				return nil, nil, fmt.Errorf("resolver asked for %s twice", name)
 			}
-			body, err := c.get(ctx, c.registry+strings.Replace(name, "/", "%2f", 1), accept)
+			body, err := c.get(ctx, c.registry+url.PathEscape(name), accept)
 			if err != nil {
 				return nil, nil, err
 			}

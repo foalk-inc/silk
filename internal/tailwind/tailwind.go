@@ -48,7 +48,7 @@ type Pin struct {
 
 // A style sheet that only borrows from another, to @apply its classes, says so
 // with @reference.
-var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']tailwindcss(?:/[^"']*)?["']|@reference\s*["']`)
+var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*["']?tailwindcss(?:/[^"'\s)]*)?["']?\s*\)|["']tailwindcss(?:/[^"']*)?["'])|@reference\s*["']`)
 
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
@@ -59,7 +59,7 @@ func uses(css []byte) bool {
 }
 
 // imports finds the URLs a style sheet @imports.
-var imports = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']([^"']+)["']`)
+var imports = regexp.MustCompile(`@import\s*(?:url\(\s*(?:["']([^"']+)["']|([^"'\s)]+))\s*\)|["']([^"']+)["'])`)
 
 // UsesFile reports whether the style sheet name in app is one that Tailwind
 // has to compile: it uses Tailwind itself, or it @imports a sheet of the
@@ -76,13 +76,24 @@ func usesFile(app fs.FS, name string, seen map[string]bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if uses(content) {
+	stripped := comments.ReplaceAll(content, nil)
+	if needsTailwind.Match(stripped) {
 		return true, nil
 	}
-	for _, m := range imports.FindAllSubmatch(comments.ReplaceAll(content, nil), -1) {
-		imported, ok := local(name, string(m[1]))
+	for _, m := range imports.FindAllSubmatch(stripped, -1) {
+		target := m[1]
+		if len(target) == 0 {
+			target = m[2]
+		}
+		if len(target) == 0 {
+			target = m[3]
+		}
+		imported, ok := local(name, string(target))
 		if !ok || seen[imported] {
 			continue
+		}
+		if info, err := fs.Stat(app, imported); err != nil || info.IsDir() {
+			continue // Tailwind, or the browser, reports it
 		}
 		found, err := usesFile(app, imported, seen)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -112,19 +123,16 @@ func local(from, url string) (string, bool) {
 	default:
 		return "", false
 	}
-	return name, fs.ValidPath(name)
+	return name, name != "." && fs.ValidPath(name)
 }
 
-// Sheets lists the style sheets under src in app that Tailwind has to
-// compile, named from app. All of them count, since a page may link one that
-// no module imports. Like build, it leaves out names that start with a dot,
-// and a file that goes away as it is read, as an editor's do while saving.
-func Sheets(app fs.FS) ([]string, error) {
+// WalkSheets calls fn for each .css file under src in app, skipping dotfiles
+// and dotdirs.
+func WalkSheets(app fs.FS, fn func(name string) error) error {
 	if _, err := fs.Stat(app, "src"); errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil
 	}
-	var names []string
-	err := fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
+	return fs.WalkDir(app, "src", func(name string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err
@@ -133,6 +141,17 @@ func Sheets(app fs.FS) ([]string, error) {
 		case strings.HasPrefix(entry.Name(), ".") || entry.IsDir() || path.Ext(name) != ".css":
 			return nil
 		}
+		return fn(name)
+	})
+}
+
+// Sheets lists the style sheets under src in app that Tailwind has to
+// compile, named from app. All of them count, since a page may link one that
+// no module imports. Like build, it leaves out names that start with a dot,
+// and a file that goes away as it is read, as an editor's do while saving.
+func Sheets(app fs.FS) ([]string, error) {
+	var names []string
+	err := WalkSheets(app, func(name string) error {
 		found, err := UsesFile(app, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -143,6 +162,47 @@ func Sheets(app fs.FS) ([]string, error) {
 		return err
 	})
 	return names, err
+}
+
+// TrackedSheets returns the set of style sheets under src that Tailwind compiles
+// directly or that are local @import partials of such a sheet.
+func TrackedSheets(app fs.FS) (map[string]bool, error) {
+	tracked := map[string]bool{}
+	var markImports func(name string)
+	markImports = func(name string) {
+		if tracked[name] {
+			return
+		}
+		tracked[name] = true
+		content, err := fs.ReadFile(app, name)
+		if err != nil {
+			return
+		}
+		stripped := comments.ReplaceAll(content, nil)
+		for _, m := range imports.FindAllSubmatch(stripped, -1) {
+			target := m[1]
+			if len(target) == 0 {
+				target = m[2]
+			}
+			if len(target) == 0 {
+				target = m[3]
+			}
+			if imported, ok := local(name, string(target)); ok {
+				markImports(imported)
+			}
+		}
+	}
+	err := WalkSheets(app, func(name string) error {
+		found, err := UsesFile(app, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if found {
+			markImports(name)
+		}
+		return err
+	})
+	return tracked, err
 }
 
 // NotEnabled is the error for a style sheet that Tailwind has to compile in an
@@ -196,21 +256,29 @@ func PinFor(ctx context.Context, releases string, packages []npm.Package, record
 }
 
 // asset is the name of the executable for this system.
-func asset() string {
-	arch := "x64"
-	if runtime.GOARCH == "arm64" {
-		arch = "arm64"
+func asset() (string, error) {
+	if runtime.GOOS == "windows" {
+		if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+			return "", fmt.Errorf("tailwindcss has no executable for %s/%s", runtime.GOOS, runtime.GOARCH)
+		}
+		return "tailwindcss-windows-x64.exe", nil // Windows on ARM runs it too
 	}
-	switch runtime.GOOS {
-	case "windows":
-		return "tailwindcss-windows-x64.exe" // Windows on ARM runs it too
-	case "darwin":
-		return "tailwindcss-macos-" + arch
+	var arch string
+	switch runtime.GOARCH {
+	case "amd64":
+		arch = "x64"
+	case "arm64":
+		arch = "arm64"
+	default:
+		return "", fmt.Errorf("tailwindcss has no executable for %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
+	if runtime.GOOS == "darwin" {
+		return "tailwindcss-macos-" + arch, nil
 	}
 	if musl("/bin/sh") {
 		arch += "-musl"
 	}
-	return "tailwindcss-" + runtime.GOOS + "-" + arch
+	return "tailwindcss-" + runtime.GOOS + "-" + arch, nil
 }
 
 // musl reports whether program, one of the system's own, is linked against
@@ -256,7 +324,10 @@ func Open(ctx context.Context, o Options) (*Compiler, error) {
 	if o.CacheDir == "" {
 		return nil, errors.New("the tailwind plugin needs a cache to keep Tailwind in")
 	}
-	name := asset()
+	name, err := asset()
+	if err != nil {
+		return nil, err
+	}
 	want := o.Pin.SHA256[name]
 	if want == "" {
 		return nil, fmt.Errorf("tailwindcss %s has no executable pinned for this system (%s)", o.Pin.Version, name)
@@ -266,7 +337,9 @@ func Open(ctx context.Context, o Options) (*Compiler, error) {
 	}
 	executable := filepath.Join(o.CacheDir, "tailwind", want, name)
 	if _, err := os.Stat(executable); errors.Is(err, fs.ErrNotExist) {
-		o.Downloading(o.Pin.Version)
+		if o.Downloading != nil {
+			o.Downloading(o.Pin.Version)
+		}
 		if err := download(ctx, o.Releases+"/v"+o.Pin.Version+"/"+name, executable, want); err != nil {
 			return nil, err
 		}
