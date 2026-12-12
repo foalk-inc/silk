@@ -55,6 +55,9 @@ type ServerOptions struct {
 	Spawn              func(command []string, dir string, stderr io.Writer) (io.ReadWriteCloser, error)
 	ProgressDelay      time.Duration // delay before showing progress UI; 0 means no delay
 	SetParentProcessID func(parentPID int)
+	// Hover, when set, gives Markdown to show after TypeScript's own hover,
+	// or nothing. (udone)
+	Hover func(ctx context.Context, languageService *ls.LanguageService, params *lsproto.HoverParams) string
 }
 
 func NewServer(opts *ServerOptions) *Server {
@@ -77,6 +80,7 @@ func NewServer(opts *ServerOptions) *Server {
 		parseCache:            opts.ParseCache,
 		npmInstall:            opts.NpmInstall,
 		spawn:                 opts.Spawn,
+		hover:                 opts.Hover,
 		startWatchdog:         opts.SetParentProcessID,
 		initComplete:          make(chan struct{}),
 		progressDelay:         opts.ProgressDelay,
@@ -169,6 +173,7 @@ var (
 )
 
 type Server struct {
+	hover         func(context.Context, *ls.LanguageService, *lsproto.HoverParams) string // udone
 	r             Reader
 	w             Writer
 	backgroundCtx context.Context
@@ -1909,7 +1914,11 @@ func generateDiagnosticDiffString(missingFromPre []*lsproto.Diagnostic, missingF
 }
 
 func (s *Server) handleHover(ctx context.Context, ls *ls.LanguageService, params *lsproto.HoverParams) (lsproto.HoverResponse, error) {
-	return ls.ProvideHover(ctx, params)
+	resp, err := ls.ProvideHover(ctx, params)
+	if err != nil {
+		return resp, err
+	}
+	return withHover(ctx, resp, s.hover, ls, params), nil // udone
 }
 
 func (s *Server) handlePrepareRename(ctx context.Context, languageService *ls.LanguageService, params *lsproto.PrepareRenameParams) (lsproto.PrepareRenameResponse, error) {

@@ -99,13 +99,15 @@ func uri(path string) string { return "file:///" + strings.TrimPrefix(filepath.T
 
 func TestServe(t *testing.T) {
 	tree := apptest.App(t, kit)
-	main := "import { add } from \"kit\";\nconst n: string = add(1, 2);\nconsole.log(n);\n"
+	// The last line puts a character of two UTF-16 units, and four bytes,
+	// before console.log, as an editor counts the hover's position.
+	main := "import { add } from \"kit\";\nconst n: string = add(1, 2);\nconsole.log(n);\nconst s = \"😀\"; console.log(s);\n"
 	app := apptest.App(t, map[string]string{"src/main.ts": main})
 	serverIn, toServer := io.Pipe()
 	fromServer, serverOut := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		err := check.Serve(t.Context(), check.Config{AppDir: app, PkgDir: tree}, serverIn, serverOut, io.Discard)
+		err := check.Serve(t.Context(), check.Config{AppDir: app, PkgDir: tree, Features: features(t)}, serverIn, serverOut, io.Discard)
 		done <- errors.Join(err, serverOut.Close())
 	}()
 	c := &client{t: t, in: toServer, out: bufio.NewReader(fromServer)}
@@ -138,7 +140,24 @@ func TestServe(t *testing.T) {
 		})
 		m := c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
 		assert.Contains(t, string(m.Result), "add(a: number, b: number): number")
+		assert.NotContains(t, string(m.Result), "Baseline", "a package's function is no web feature")
 	})
+	for name, position := range map[string]map[string]any{
+		"a web feature's Baseline, after TypeScript's hover": {"line": 2, "character": 8},
+		"positions in UTF-16, as editors count them":         {"line": 3, "character": 24},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id := c.request("textDocument/hover", map[string]any{"textDocument": map[string]any{"uri": file}, "position": position})
+			m := c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })
+			var hover struct{ Contents struct{ Value string } }
+			require.NoError(t, json.Unmarshal(m.Result, &hover), string(m.Result))
+			typescript, baseline, ok := strings.Cut(hover.Contents.Value, "\n\n---\n\n")
+			require.True(t, ok, hover.Contents.Value)
+			assert.Contains(t, typescript, "log(", "TypeScript's own hover first")
+			assert.Contains(t, baseline, "**console.log** · api.console.log")
+			assert.Contains(t, baseline, "widely available")
+		})
+	}
 
 	id = c.request("shutdown", nil)
 	c.until(func(m message) bool { return string(m.ID) == strconv.Itoa(id) })

@@ -115,13 +115,23 @@ func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	env, err := readEnv(ctx, "", dir, false, stdin)
+	// With web-features, for the Baseline in hovers. Without it, as when it
+	// cannot be fetched, the server still serves the types.
+	env, err := readEnv(ctx, "", dir, true, stdin)
 	if err != nil {
-		return exitFailed, err
+		if env, err = readEnv(ctx, "", dir, false, stdin); err != nil {
+			return exitFailed, err
+		}
+	}
+	var features *baseline.Data
+	if env.WebFeatures != "" {
+		if features, err = baseline.Load(env.WebFeatures); err != nil {
+			fmt.Fprintln(os.Stderr, "udonels: no Baseline in hovers:", err)
+		}
 	}
 	err = check.Serve(ctx, check.Config{
 		AppDir: env.App, PkgDir: env.Packages, JSXImportSource: env.JSXImportSource,
-		Aliases: env.Aliases, Plugins: env.Plugins,
+		Aliases: env.Aliases, Plugins: env.Plugins, Features: features,
 	}, stdin, stdout, os.Stderr)
 	if err != nil {
 		return exitFailed, err

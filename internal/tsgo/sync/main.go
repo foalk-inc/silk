@@ -38,7 +38,7 @@ var users = []string{"github.com/foalk-inc/udone/cmd/udonels"}
 var systems = []string{"linux", "darwin", "windows"}
 
 // ours are the files in dir that are udone's, which a refresh keeps.
-var ours = []string{"README.md", "VERSION", "sync"}
+var ours = []string{"README.md", "VERSION", "patches", "sync"}
 
 // skipped are directories of typescript-go's internal/ that only its tests
 // use.
@@ -76,6 +76,9 @@ func run() error {
 			return err
 		}
 	}
+	if err := patch(); err != nil {
+		return err
+	}
 	if err := prune(); err != nil {
 		return err
 	}
@@ -97,6 +100,24 @@ func download(version string) (string, error) {
 		return "", errors.New(m.Error)
 	}
 	return m.Dir, nil
+}
+
+// patch applies udone's changes to the copy, dir/patches/*.patch in order, as
+// git diff writes them from the root of udone's module. A patch that no
+// longer applies stops the refresh: the copy is not left half changed.
+func patch() error {
+	patches, err := filepath.Glob(filepath.Join(dir, "patches", "*.patch"))
+	if err != nil {
+		return err
+	}
+	slices.Sort(patches)
+	for _, p := range patches {
+		out, err := exec.Command("git", "apply", "--whitespace=nowarn", p).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("git apply %s: %w\n%s", p, err, out)
+		}
+	}
+	return nil
 }
 
 // clear removes the copy, leaving udone's own files.

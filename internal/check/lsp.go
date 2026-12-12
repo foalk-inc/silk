@@ -6,15 +6,20 @@ import (
 	"io"
 	"path/filepath"
 
+	"github.com/foalk-inc/udone/internal/baseline"
+
 	"github.com/foalk-inc/udone/internal/tsgo/bundled"
+	"github.com/foalk-inc/udone/internal/tsgo/ls"
 	"github.com/foalk-inc/udone/internal/tsgo/lsp"
+	"github.com/foalk-inc/udone/internal/tsgo/lsp/lsproto"
 )
 
 // Serve runs TypeScript's language server for the app over in and out, as an
 // editor starts it, until ctx is done or the editor ends it. It sees the app
 // as Check does: the packages in the lock's tree, as the app's node_modules,
 // and udone's options in place of the app's tsconfig.json, so the app needs
-// no file for it. logs gets the server's own log.
+// no file for it. With c.Features, a hover over a feature of the web platform
+// also shows its Baseline, as caniuse.com does. logs gets the server's own log.
 func Serve(ctx context.Context, c Config, in io.Reader, out, logs io.Writer) error {
 	app := filepath.ToSlash(c.AppDir)
 	// The server looks for tsconfig.json; udone's stands in for the app's,
@@ -32,6 +37,9 @@ func Serve(ctx context.Context, c Config, in io.Reader, out, logs io.Writer) err
 		DefaultLibraryPath: bundled.LibPath(),
 		// No TypingsLocation and no NpmInstall: types come from the lock's
 		// packages, never from npm at the editor's request.
+		Hover: func(ctx context.Context, languageService *ls.LanguageService, params *lsproto.HoverParams) string {
+			return featureHover(ctx, languageService, params, c.Features)
+		},
 	})
 	err = s.Run(ctx)
 	// At the editor's exit the server stops its own work, as a cancellation;
@@ -40,4 +48,21 @@ func Serve(ctx context.Context, c Config, in io.Reader, out, logs io.Writer) err
 		return nil
 	}
 	return err
+}
+
+// featureHover is the Baseline of the feature of the web platform at the
+// hover's position, as Markdown, or empty where there is none or no data.
+func featureHover(ctx context.Context, languageService *ls.LanguageService, params *lsproto.HoverParams, d *baseline.Data) string {
+	if d == nil {
+		return ""
+	}
+	file, pos, ok := languageService.FileAndPosition(params.TextDocument.Uri, params.Position)
+	if !ok {
+		return ""
+	}
+	s, ok := FeatureAt(ctx, languageService.GetProgram(), file, pos, d)
+	if !ok {
+		return ""
+	}
+	return d.Hover(s)
 }
