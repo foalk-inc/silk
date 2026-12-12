@@ -57,19 +57,32 @@ func Build(ctx context.Context, c compiler, styles styleCompiler, appDir, outDir
 	}
 	version := esbuildVersion()
 	c = &cachedCompiler{c: c, dir: compiledDir, esbuild: version}
-	made, entries, err := builtRecord(ctx, c, appDir, lockID, plugins)
+	made, entries, err := builtRecord(appDir, lockID, plugins)
 	if err != nil {
 		return nil, err
+	}
+	// The bundle finds the packages the app imports, which spares a walk of
+	// the app's modules to check the record, but for when it cannot tell, or
+	// fails: then the walk's error comes first, as it would without the
+	// bundle, and nothing is written before the record is checked.
+	env, envErr := viteenv.New(plugins, appDir, "production")
+	var scripts *bundled
+	bundleErr := envErr
+	if envErr == nil {
+		scripts, bundleErr = bundle(ctx, c, env, appDir, outDir, entries)
+	}
+	if bundleErr != nil || !scripts.covers(&made.Production) {
+		if err := walkedRecord(ctx, c, appDir, entries, made); err != nil {
+			return nil, err
+		}
 	}
 	if err := clearOut(appDir, outDir); err != nil {
 		return nil, err
 	}
-	env, err := viteenv.New(plugins, appDir, "production")
-	if err != nil {
-		return nil, err
+	if bundleErr != nil {
+		return nil, bundleErr
 	}
-	scripts, err := bundle(ctx, c, env, appDir, outDir, entries)
-	if err != nil {
+	if err := scripts.write(outDir); err != nil {
 		return nil, err
 	}
 	dir, packages, err := hostPackages(outDir, pkgDir, minifier{dir: minifiedDir, esbuild: version}, &made.Production)
@@ -307,8 +320,8 @@ func copyApp(ctx context.Context, styles styleCompiler, env viteenv.Env, appDir,
 }
 
 // builtRecord reads js.importmap.json and checks that it was made from the
-// current js.lock and plugins and covers every package the app imports.
-func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins []string) (*importmap.Record, []string, error) {
+// current js.lock and plugins. It returns the record and the app's entries.
+func builtRecord(appDir, lockID string, plugins []string) (*importmap.Record, []string, error) {
 	made, err := importmap.Read(filepath.Join(appDir, "js.importmap.json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, errors.New("js.importmap.json is missing; run udone tidy")
@@ -325,9 +338,15 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 	if err != nil {
 		return nil, nil, err
 	}
+	return &made, entries, nil
+}
+
+// walkedRecord checks that made covers every package the app's modules
+// import from entries, and every name they import from a barrel.
+func walkedRecord(ctx context.Context, c compiler, appDir string, entries []string, made *importmap.Record) error {
 	app, err := importmap.WalkApp(ctx, c, appDir, entries)
 	if err != nil {
-		return nil, nil, err
+		return err
 	}
 	var missing []string
 	for specifier := range app.Imports {
@@ -338,9 +357,9 @@ func builtRecord(ctx context.Context, c compiler, appDir, lockID string, plugins
 	missing = append(missing, made.Production.Stale(app)...)
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return nil, nil, fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
+		return fmt.Errorf("js.importmap.json does not cover %s; run udone tidy", strings.Join(missing, ", "))
 	}
-	return &made, entries, nil
+	return nil
 }
 
 // skipped reports whether rel, relative to the app, stays out of the output.
