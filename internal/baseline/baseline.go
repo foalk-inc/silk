@@ -288,31 +288,27 @@ func year(date string) string {
 	return date[:4]
 }
 
-// Target is the availability an app asks of the features it uses: package.json
-// sets it as "udone": {"baseline": "widely"}, "newly" or a year, such as 2024.
+// Target is the availability asked of the features an app uses: udone check
+// -baseline names it, widely, newly or a year, such as 2024.
 type Target struct {
 	Level Level
 	Year  int // when Level is Newly and Year is not 0: newly available in that year or earlier
 }
 
-// ParseTarget reads a target as package.json writes it: "widely", "newly" or
-// a year. It returns nil when there is none: raw is empty or null.
-func ParseTarget(raw json.RawMessage) (*Target, error) {
-	if len(raw) == 0 || string(raw) == "null" {
+// ParseTarget reads a target as -baseline names it: "widely", "newly" or a
+// year, such as "2024". It returns nil when there is none: s is empty.
+func ParseTarget(s string) (*Target, error) {
+	switch s {
+	case "":
 		return nil, nil
+	case "widely":
+		return &Target{Level: Widely}, nil
+	case "newly":
+		return &Target{Level: Newly}, nil
 	}
-	var word string
-	if json.Unmarshal(raw, &word) == nil {
-		switch word {
-		case "widely":
-			return &Target{Level: Widely}, nil
-		case "newly":
-			return &Target{Level: Newly}, nil
-		}
-	}
-	var y int
-	if err := json.Unmarshal(raw, &y); err != nil || y < 2015 || y > time.Now().Year()+1 {
-		return nil, fmt.Errorf(`package.json: udone.baseline is "widely", "newly" or a year, such as 2024, not %s`, raw)
+	y, err := strconv.Atoi(s)
+	if err != nil || y < 2015 || y > time.Now().Year()+1 {
+		return nil, fmt.Errorf("-baseline is widely, newly or a year, such as 2024, not %q", s)
 	}
 	return &Target{Level: Newly, Year: y}, nil
 }

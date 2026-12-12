@@ -74,6 +74,10 @@ func TestParse(t *testing.T) {
 		"upgrade":      {args: []string{"upgrade"}, want: config{command: "upgrade"}},
 		"version flag": {args: []string{"-version"}, want: config{command: "version"}},
 		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
+		"check with a baseline": {
+			args: []string{"check", "-baseline", "widely", "-browsers", "app"},
+			want: config{command: "check", app: "app", cache: "/cache", minAge: 24 * time.Hour, baseline: "widely", browsers: true},
+		},
 		"dev here": {
 			args: []string{"dev"},
 			want: config{command: "dev", app: ".", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", addr: "127.0.0.1:5199", minAge: 24 * time.Hour, check: true},

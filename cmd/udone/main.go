@@ -88,8 +88,8 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
-  udone check [flags] [DIR]  report the app's type errors, and web features
-                             beyond its baseline (-browsers: the browsers it needs)
+  udone check [flags] [DIR]  report the app's type errors (-baseline widely: and
+                             web features beyond it; -browsers: the browsers it needs)
   udone env [flags] [DIR]    print the app as udonels takes it, as JSON
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
@@ -104,6 +104,7 @@ var commands = []string{"new", "dev", "build", "check", "env", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
+	baseline                                            string
 	minAge                                              time.Duration
 	update, verbose, check, browsers, webFeatures       bool
 }
@@ -154,7 +155,7 @@ func cli(args []string) int {
 }
 
 // errReported is what check returns once it has printed what it found, type
-// errors or uses of web features beyond the app's baseline: the exit status
+// errors or uses of web features beyond -baseline: the exit status
 // says it, as go vet's does.
 var errReported = errors.New("check found problems")
 
@@ -257,6 +258,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
 		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+		set.StringVar(&cfg.baseline, "baseline", "", "report each use of a web feature beyond this Baseline, and fail: widely, newly or a year, such as 2024")
 	case "env":
 		set.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
@@ -411,10 +413,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// appEnv fetches the app's packages and says what udonels needs to know of
-	// the app: with its baseline, and web-features for it, when withBaseline,
-	// and web-features anyway when withWebFeatures.
-	appEnv := func(ctx context.Context, withBaseline, withWebFeatures bool) (appenv.Env, error) {
+	// appEnv fetches the app's packages, and web-features when withWebFeatures,
+	// and says what udonels needs to know of the app.
+	appEnv := func(ctx context.Context, withWebFeatures bool) (appenv.Env, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return appenv.Env{}, err
@@ -427,10 +428,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			App: filepath.ToSlash(appDir), Packages: filepath.ToSlash(pkgDir), JSXImportSource: jsxSource,
 			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
 		}
-		if withBaseline {
-			env.Baseline = declared.Udone.Baseline
-		}
-		if withWebFeatures || len(env.Baseline) > 0 {
+		if withWebFeatures {
 			data, err := webFeatures(ctx, client, cacheDir)
 			if err != nil {
 				return appenv.Env{}, err
@@ -441,19 +439,26 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	switch cfg.command {
 	case "env":
-		env, err := appEnv(ctx, true, cfg.webFeatures)
+		env, err := appEnv(ctx, cfg.webFeatures)
 		if err != nil {
 			return err
 		}
 		return appenv.Write(os.Stdout, env)
 	case "check":
-		env, err := appEnv(ctx, true, cfg.browsers)
+		// Read before anything is fetched, so a typo fails at once.
+		if _, err := baseline.ParseTarget(cfg.baseline); err != nil {
+			return err
+		}
+		env, err := appEnv(ctx, cfg.browsers || cfg.baseline != "")
 		if err != nil {
 			return err
 		}
 		var args []string
 		if cfg.browsers {
 			args = append(args, "-browsers")
+		}
+		if cfg.baseline != "" {
+			args = append(args, "-baseline", cfg.baseline)
 		}
 		ls, err := udonels(ctx, cacheDir)
 		if err != nil {
@@ -512,8 +517,8 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err != nil {
 					return nil, err
 				}
-				// dev prints type errors only: the baseline is check's.
-				env, err := appEnv(ctx, false, false)
+				// dev prints type errors only: a baseline is check's, -baseline.
+				env, err := appEnv(ctx, false)
 				if err != nil {
 					return nil, err
 				}

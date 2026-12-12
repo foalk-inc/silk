@@ -12,9 +12,6 @@ type Manifest struct {
 	DevDependencies map[string]string `json:"devDependencies"`
 	Udone           struct {
 		Plugins []string `json:"plugins"` // sorted by ParseManifest
-		// Baseline is the availability asked of the web features the app
-		// uses, as baseline.ParseTarget reads it, or empty for none.
-		Baseline json.RawMessage `json:"baseline"`
 	} `json:"udone"`
 }
 
