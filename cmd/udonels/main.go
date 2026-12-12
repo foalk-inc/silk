@@ -1,6 +1,7 @@
 // Command udonels holds what udone does with TypeScript's own compiler,
 // which it embeds: udone check runs it, and so does udone dev to print the
-// type errors. It is a binary of its own so that udone stays small for those
+// type errors, and an editor runs it with no command as its language server.
+// It is a binary of its own so that udone stays small for those
 // who never check a type. It resolves nothing itself: udone says what the app
 // is, its packages included, as appenv's JSON.
 package main
