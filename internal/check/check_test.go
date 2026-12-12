@@ -54,7 +54,7 @@ func TestCheck(t *testing.T) {
 			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, got.Errors)
 		})
 	}
 }
@@ -99,7 +99,7 @@ export declare function jsxs(type: unknown, props: unknown): JSX.Element;`,
 			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree, JSXImportSource: "ui"})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, got.Errors)
 		})
 	}
 }
@@ -116,7 +116,7 @@ func TestCheck_Aliases(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"src/main.ts:1:40: Type 'number' is not assignable to type 'string'."}, got,
+	assert.Equal(t, []string{"src/main.ts:1:40: Type 'number' is not assignable to type 'string'."}, got.Errors,
 		"the alias leads to the file, whose type is checked")
 }
 
@@ -149,7 +149,7 @@ func TestCheck_Sources(t *testing.T) {
 			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, got.Errors)
 		})
 	}
 }
@@ -163,7 +163,7 @@ export const page = <div id={1} />;`})
 	got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir()})
 
 	require.NoError(t, err)
-	assert.Equal(t, []string{"src/main.tsx:4:26: Type 'number' is not assignable to type 'string'."}, got,
+	assert.Equal(t, []string{"src/main.tsx:4:26: Type 'number' is not assignable to type 'string'."}, got.Errors,
 		"with no framework, JSX calls the pragma's function, as in dev and build")
 }
 
@@ -207,7 +207,7 @@ console.log(useState(0), createRoot, jsx, useShim);`})
 			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree, Plugins: tt.plugins})
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, tt.want, got.Errors)
 		})
 	}
 }

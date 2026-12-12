@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/tsconfig"
 
@@ -41,19 +42,32 @@ type Config struct {
 	// targets.
 	Aliases map[string][]string
 	Plugins []string // the app's, which may load one package in place of another
+	// Features, when not nil, is what Check looks up the features of the web
+	// platform the app uses in.
+	Features *baseline.Data
+}
+
+// Result is what Check finds.
+type Result struct {
+	// Errors are one line per error, as "path:line:col: message", with paths
+	// relative to the app.
+	Errors []string
+	// Uses are where the app's source uses a feature that Config.Features
+	// knows, in order.
+	Uses []baseline.Use
 }
 
 // configName is where the tsconfig.json udone makes seems to be. Nothing is
 // written there.
 const configName = ".udone-check.tsconfig.json"
 
-// Check type-checks the app and returns one line per error, as
-// "path:line:col: message", with paths relative to the app.
-func Check(ctx context.Context, c Config) ([]string, error) {
+// Check type-checks the app and finds the features of the web platform it
+// uses.
+func Check(ctx context.Context, c Config) (Result, error) {
 	app := filepath.ToSlash(c.AppDir)
 	tsconfig, err := tsconfigFor(c, app)
 	if err != nil {
-		return nil, err
+		return Result{}, err
 	}
 	fs := bundled.WrapFS(&overlay{
 		FS:    osvfs.FS(),
@@ -68,14 +82,18 @@ func Check(ctx context.Context, c Config) ([]string, error) {
 		return d.Code() == diagnostics.No_inputs_were_found_in_config_file_0_Specified_include_paths_were_1_and_exclude_paths_were_2.Code()
 	})
 	if len(diags) > 0 {
-		return format(app, diags), nil
+		return Result{Errors: format(app, diags)}, nil
 	}
 	if len(config.FileNames()) == 0 {
-		return nil, nil
+		return Result{}, nil
 	}
 	program := compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host})
 	all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
-	return format(app, compiler.SortAndDeduplicateDiagnostics(all)), nil
+	r := Result{Errors: format(app, compiler.SortAndDeduplicateDiagnostics(all))}
+	if c.Features != nil {
+		r.Uses = features(ctx, program, app, c.Features)
+	}
+	return r, nil
 }
 
 // tsconfigFor is the tsconfig.json for the app at app, as udone compiles it.
