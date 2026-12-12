@@ -43,11 +43,10 @@ const (
 // Status is the support of one key.
 type Status struct {
 	Key string // such as "api.Document.startViewTransition"
-	// Feature is the name of the web feature it belongs to, such as "View
-	// transitions"; of a key in more than one, such as
-	// "api.HTMLMediaElement.play", their names, as "Audio, Video".
-	Feature string
-	Level   Level
+	// Features are the web features it belongs to, in the order of their
+	// IDs: one, or for some, such as "api.HTMLMediaElement.play", more.
+	Features []Feature
+	Level    Level
 	// LowDate and HighDate are when it became newly and widely available,
 	// as "2006-01-02", or empty. They may start with "≤": on or before.
 	LowDate, HighDate string
@@ -55,6 +54,24 @@ type Status struct {
 	// Browsers, that supports it; a browser that does not is left out.
 	// A version may start with "≤": that one or an earlier one.
 	Support map[string]string
+}
+
+// Feature is a web feature of web-features.
+type Feature struct {
+	ID          string   // such as "view-transitions"
+	Name        string   // such as "View transitions"
+	Description string   // a sentence or two, in plain text
+	Caniuse     []string // its features on caniuse.com, by ID, if any
+}
+
+// FeatureNames are the names of s's features, such as "View transitions",
+// or "Audio, Video" for a key in two.
+func (s Status) FeatureNames() string {
+	var names []string
+	for _, f := range s.Features {
+		names = append(names, f.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // Browser is one of Baseline's set.
@@ -91,9 +108,11 @@ func Parse(content []byte) (*Data, error) {
 			Name string `json:"name"`
 		} `json:"browsers"`
 		Features map[string]struct {
-			Kind   string `json:"kind"`
-			Name   string `json:"name"`
-			Status struct {
+			Kind        string   `json:"kind"`
+			Name        string   `json:"name"`
+			Description string   `json:"description"`
+			Caniuse     []string `json:"caniuse"`
+			Status      struct {
 				ByCompatKey map[string]status `json:"by_compat_key"`
 			} `json:"status"`
 		} `json:"features"`
@@ -117,9 +136,10 @@ func Parse(content []byte) (*Data, error) {
 		if f.Kind != "feature" {
 			continue // moved or split: the features it went to hold its keys
 		}
+		feature := Feature{ID: id, Name: f.Name, Description: f.Description, Caniuse: f.Caniuse}
 		for key, s := range f.Status.ByCompatKey {
 			if old, ok := d.keys[key]; ok {
-				old.Feature += ", " + f.Name
+				old.Features = append(old.Features, feature)
 				d.keys[key] = old
 				continue
 			}
@@ -136,7 +156,7 @@ func Parse(content []byte) (*Data, error) {
 				level = Widely
 			}
 			d.keys[key] = Status{
-				Key: key, Feature: f.Name, Level: level,
+				Key: key, Features: []Feature{feature}, Level: level,
 				LowDate: s.BaselineLowDate, HighDate: s.BaselineHighDate, Support: s.Support,
 			}
 		}
@@ -256,7 +276,7 @@ func (d *Data) Violations(t Target, uses []Use) []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s (%s) is %s, beyond the baseline of %s: %s",
-			u.Pos(), Name(u.Key), u.Feature, u.describe(), t, d.support(u.Status)))
+			u.Pos(), Name(u.Key), u.FeatureNames(), u.describe(), t, d.support(u.Status)))
 	}
 	return lines
 }

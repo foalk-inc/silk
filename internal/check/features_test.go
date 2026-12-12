@@ -3,6 +3,7 @@ package check_test
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/apptest"
@@ -138,4 +139,35 @@ func TestCheck_NoFeatures(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Uses, "without data, nothing is looked up")
+}
+
+func TestFeatureAt(t *testing.T) {
+	const main = "const n = [1].at(0);\ndocument.startViewTransition();\nlet o: ResizeObserver | undefined;\nconsole.info(n, o);\nexport {};"
+	tests := map[string]struct {
+		at   string // the text at whose start, plus offset, the editor hovers
+		off  int
+		want string // the key, or empty for none
+	}{
+		"a method, at its start":    {at: "at(0)", want: "javascript.builtins.Array.at"},
+		"a method, inside it":       {at: "startViewTransition", off: 5, want: "api.Document.startViewTransition"},
+		"its object, not a feature": {at: "document", off: 2},
+		"a type":                    {at: "ResizeObserver", off: 1},
+		"a literal":                 {at: "0)", off: 0},
+	}
+	app := apptest.App(t, map[string]string{"src/main.ts": main})
+	program, errs, err := check.NewProgram(check.Config{AppDir: app, PkgDir: t.TempDir()})
+	require.NoError(t, err)
+	require.Empty(t, errs)
+	file := program.GetSourceFile(filepath.ToSlash(filepath.Join(app, "src", "main.ts")))
+	require.NotNil(t, file)
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			pos := strings.Index(main, tt.at) + tt.off
+
+			got, ok := check.FeatureAt(t.Context(), program, file, pos, features(t))
+
+			assert.Equal(t, tt.want != "", ok)
+			assert.Equal(t, tt.want, got.Key)
+		})
+	}
 }
