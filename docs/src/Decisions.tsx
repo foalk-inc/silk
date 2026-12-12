@@ -31,7 +31,7 @@ const records = [
     number: 5,
     discussion: 5,
     title: "Scope of the first release",
-    body: "Develop a small Solid 2.0 app with the dev server, from a single binary on a machine without Node.js. Type checking, Tailwind, CommonJS and SSR are out of scope.",
+    body: "Develop a small Solid 2.0 app with the dev server, from a single binary on a machine without Node.js. Tailwind, CommonJS and SSR were out of scope, and type checking too, until ADR 0011.",
   },
   {
     number: 6,
@@ -56,6 +56,24 @@ const records = [
     discussion: 99,
     title: "build bundles the app's own modules",
     body: "Amends ADR 0003: build bundles the app's own modules into one file per page. Packages are still not bundled. dev is unchanged.",
+  },
+  {
+    number: 10,
+    discussion: 142,
+    title: "build serves the packages from its own output",
+    body: "build writes the package files into its output, minified after their hashes are checked, with CommonJS as ES modules, so a built page loads nothing from a third party. Packages are still one file each, through the import map.",
+  },
+  {
+    number: 11,
+    discussion: 169,
+    title: "Types from TypeScript 7, in udonels",
+    body: "udone check prints the type errors, and dev prints those of now in the terminal. udonels, a second binary that udone downloads from its own release, holds TypeScript 7's compiler and serves the editor too. Nothing is written into the app: the compiler sees the packages in the cache and udone's options in memory.",
+  },
+  {
+    number: 12,
+    discussion: 170,
+    title: "The framework is a runtime plugin",
+    body: "react, preact, solid or hono in udone.plugins says what the app's JSX compiles for, one at most. The udone field decides how udone behaves; the imports decide the packages; dependencies and js.lock only record them.",
   },
 ] as const;
 

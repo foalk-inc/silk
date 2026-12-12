@@ -17,7 +17,6 @@ import (
 
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/importmap"
-	"github.com/foalk-inc/udone/internal/tsconfig"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
 	"github.com/foalk-inc/udone/internal/tsgo/bundled"
@@ -27,6 +26,7 @@ import (
 	"github.com/foalk-inc/udone/internal/tsgo/locale"
 	"github.com/foalk-inc/udone/internal/tsgo/scanner"
 	"github.com/foalk-inc/udone/internal/tsgo/tsoptions"
+	"github.com/foalk-inc/udone/internal/tsgo/vfs"
 	"github.com/foalk-inc/udone/internal/tsgo/vfs/osvfs"
 )
 
@@ -65,16 +65,10 @@ const configName = ".udone-check.tsconfig.json"
 // uses.
 func Check(ctx context.Context, c Config) (Result, error) {
 	app := filepath.ToSlash(c.AppDir)
-	tsconfig, err := tsconfigFor(c, app)
+	fs, err := appFS(c, app, configName)
 	if err != nil {
 		return Result{}, err
 	}
-	fs := bundled.WrapFS(&overlay{
-		FS:    osvfs.FS(),
-		app:   app,
-		tree:  filepath.ToSlash(c.PkgDir),
-		files: map[string]string{app + "/" + configName: tsconfig},
-	})
 	host := compiler.NewCachedFSCompilerHost(app, fs, bundled.LibPath(), nil, nil, nil)
 	config, diags := tsoptions.GetParsedCommandLineOfConfigFile(app+"/"+configName, nil, nil, host, nil)
 	// An app with no source in src has nothing to check.
@@ -96,9 +90,24 @@ func Check(ctx context.Context, c Config) (Result, error) {
 	return r, nil
 }
 
+// appFS is the file system the compiler sees the app at app through, with
+// udone's tsconfig.json for it at config, in the app.
+func appFS(c Config, app, config string) (vfs.FS, error) {
+	tsconfig, err := tsconfigFor(c, app)
+	if err != nil {
+		return nil, err
+	}
+	return bundled.WrapFS(&overlay{
+		FS:    osvfs.FS(),
+		app:   app,
+		tree:  filepath.ToSlash(c.PkgDir),
+		files: map[string]string{app + "/" + config: tsconfig},
+	}), nil
+}
+
 // tsconfigFor is the tsconfig.json for the app at app, as udone compiles it.
 func tsconfigFor(c Config, app string) (string, error) {
-	options := tsconfig.CompilerOptions(c.JSXImportSource)
+	options := compilerOptions(c.JSXImportSource)
 	paths := maps.Clone(c.Aliases)
 	if slices.Contains(c.Plugins, importmap.PreactCompatPlugin) {
 		if paths == nil {
@@ -203,4 +212,37 @@ func format(app string, diags []*ast.Diagnostic) []string {
 		lines = append(lines, fmt.Sprintf("%s:%d:%d: %s", name, line+1, int(character)+1, message))
 	}
 	return lines
+}
+
+// compilerOptions are the options udone type-checks an app with, for udone
+// check and the language server alike.
+// jsxImportSource is the package whose jsx-runtime the app's JSX compiles to,
+// such as "react", or "@solidjs/web" for Solid's compiler, or empty for none,
+// where JSX compiles to calls of React.createElement or of a /** @jsx */
+// pragma's function.
+func compilerOptions(jsxImportSource string) map[string]any {
+	options := map[string]any{
+		"target":                     "esnext",
+		"module":                     "esnext",
+		"moduleResolution":           "bundler",
+		"lib":                        []string{"esnext", "dom"},
+		"types":                      []string{}, // only what the app imports
+		"strict":                     true,
+		"allowJs":                    true, // the app may be .js, or import some
+		"allowImportingTsExtensions": true, // udone serves "./Counter.tsx" as written
+		"isolatedModules":            true, // files are compiled one at a time
+		"noEmit":                     true,
+		"skipLibCheck":               true,
+	}
+	switch jsxImportSource {
+	case "":
+		options["jsx"] = "react"
+	case "@solidjs/web":
+		options["jsx"] = "preserve" // Solid's own compiler turns JSX into code
+		options["jsxImportSource"] = jsxImportSource
+	default:
+		options["jsx"] = "react-jsx"
+		options["jsxImportSource"] = jsxImportSource
+	}
+	return options
 }

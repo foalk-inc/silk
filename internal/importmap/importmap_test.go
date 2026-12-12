@@ -152,32 +152,6 @@ func TestMake_Entry(t *testing.T) {
 	}
 }
 
-// The tsconfig.json udone writes for the editor may not decide what the page
-// loads, though the app's extends it.
-func TestMake_IgnoresTsconfig(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
-	defer cancel()
-	greet, _ := npmtest.Package(t, "greet", "1.0.0", map[string]string{
-		"package.json": `{"name":"greet","version":"1.0.0","type":"module","main":"index.js"}`,
-		"index.js":     `export const hello = 1;`,
-	})
-	cache := t.TempDir()
-	tree := filepath.Join(cache, "tree")
-	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, []npm.Package{greet}))
-	app := apptest.App(t, map[string]string{
-		"index.html":           mainPage,
-		"src/main.tsx":         `import { hello } from "greet"; console.log(hello);`,
-		"src/other.js":         `export const hello = 0;`,
-		"tsconfig.json":        `{"extends":"./.udone/tsconfig.json"}`,
-		".udone/tsconfig.json": `{"compilerOptions":{"paths":{"greet":["../src/other.js"]}}}`,
-	})
-
-	made, err := importmap.Make(ctx, wasmtest.Helper(t), wasmtest.Helper(t).Production(), app, tree, []npm.Package{greet}, nil)
-
-	require.NoError(t, err)
-	assert.Equal(t, "greet@1.0.0/index.js", made.Imports["greet"])
-}
-
 func TestMake_Unresolved(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
 	defer cancel()
