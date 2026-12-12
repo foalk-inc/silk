@@ -47,9 +47,9 @@ var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']tailwindcss(?
 
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
-// Uses reports whether a style sheet, by its own content, is one that
+// uses reports whether a style sheet, by its own content, is one that
 // Tailwind has to compile. UsesFile also follows its @imports.
-func Uses(css []byte) bool {
+func uses(css []byte) bool {
 	return needsTailwind.Match(comments.ReplaceAll(css, nil))
 }
 
@@ -71,7 +71,7 @@ func usesFile(app fs.FS, name string, seen map[string]bool) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if Uses(content) {
+	if uses(content) {
 		return true, nil
 	}
 	for _, m := range imports.FindAllSubmatch(comments.ReplaceAll(content, nil), -1) {
@@ -79,12 +79,12 @@ func usesFile(app fs.FS, name string, seen map[string]bool) (bool, error) {
 		if !ok || seen[imported] {
 			continue
 		}
-		uses, err := usesFile(app, imported, seen)
+		found, err := usesFile(app, imported, seen)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // Tailwind, or the browser, reports it
 		}
-		if err != nil || uses {
-			return uses, err
+		if err != nil || found {
+			return found, err
 		}
 	}
 	return false, nil
@@ -128,11 +128,11 @@ func Sheets(app fs.FS) ([]string, error) {
 		case strings.HasPrefix(entry.Name(), ".") || entry.IsDir() || path.Ext(name) != ".css":
 			return nil
 		}
-		uses, err := UsesFile(app, name)
+		found, err := UsesFile(app, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if uses {
+		if found {
 			names = append(names, name)
 		}
 		return err
