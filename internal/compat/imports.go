@@ -197,6 +197,11 @@ func Rewrite(appDir, file, code string, minify bool) (string, error) {
 				}
 				target, ok := resolve(args)
 				if !ok {
+					if args.Namespace == "file" && (args.Path == "." || args.Path == ".." || strings.HasPrefix(args.Path, "./") || strings.HasPrefix(args.Path, "../")) {
+						if _, err := os.Stat(filepath.Join(args.ResolveDir, filepath.FromSlash(args.Path))); err == nil {
+							return asWritten, fmt.Errorf("imports %q, which is outside src: only what is under src is served", args.Path)
+						}
+					}
 					return asWritten, nil
 				}
 				rel, err := filepath.Rel(dir, target)
