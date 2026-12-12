@@ -71,7 +71,11 @@ jobs:
         run: |
           cp target/wasm32-wasip1/release/udone-solid.wasm cmd/udone/embed/
           go build -o "$RUNNER_TEMP/udone" ./cmd/udone
+          go build -o "$RUNNER_TEMP/udonels" ./cmd/udonels # beside udone, where it looks first
           "$RUNNER_TEMP/udone" version
+      - name: udone itself has no TypeScript compiler; udonels does
+        run: |
+          ! go list -deps ./cmd/udone | grep -q internal/tsgo
       - name: dev serves the examples and writes nothing
         run: |
           for app in examples/*/; do

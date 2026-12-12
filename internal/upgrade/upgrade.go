@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -32,9 +33,10 @@ func Release(version string) string {
 	return "https://github.com/" + Repo + "/releases/download/v" + strings.TrimPrefix(version, "v")
 }
 
-// Asset is the name of the release's binary for this system.
-func Asset() string {
-	name := "udone-" + runtime.GOOS + "-" + runtime.GOARCH
+// Asset is the name of the release's binary of command, udone or udonels,
+// for this system.
+func Asset(command string) string {
+	name := command + "-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -103,6 +105,39 @@ func Run(ctx context.Context, o Options) (replaced bool, err error) {
 	// upgrade removes it.
 	_ = os.Remove(old)
 	return true, nil
+}
+
+// Fetch downloads the release's asset to file, checked against the release's
+// SHA256SUMS, as the installers check udone. Nothing is at file unless it
+// checks.
+func Fetch(ctx context.Context, release, asset, file string) error {
+	sums, err := download(ctx, release+"/SHA256SUMS")
+	if err != nil {
+		return err
+	}
+	want, err := checksum(sums, asset)
+	if err != nil {
+		return err
+	}
+	binary, err := download(ctx, release+"/"+asset)
+	if err != nil {
+		return err
+	}
+	if got := sum(binary); got != want {
+		return fmt.Errorf("checksum mismatch for %s: expected %s, got %s", asset, want, got)
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	// Renamed into place, so that no other udone runs half a file.
+	next := file + ".new"
+	if err := os.WriteFile(next, binary, 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(next, file); err != nil {
+		return errors.Join(err, os.Remove(next))
+	}
+	return nil
 }
 
 // limit is more than any release file is.

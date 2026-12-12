@@ -125,3 +125,36 @@ func TestRelease(t *testing.T) {
 	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/download/v0.2.0", upgrade.Release("0.2.0"))
 	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/download/v0.2.0", upgrade.Release("v0.2.0"))
 }
+
+func TestFetch(t *testing.T) {
+	tests := map[string]struct {
+		files   map[string]string
+		wantErr string
+	}{
+		"checked": {files: map[string]string{"SHA256SUMS": sums("udonels-x", "ls"), "udonels-x": "ls"}},
+		"altered": {
+			files:   map[string]string{"SHA256SUMS": sums("udonels-x", "ls"), "udonels-x": "not ls"},
+			wantErr: "checksum mismatch for udonels-x",
+		},
+		"not in the release": {files: map[string]string{"SHA256SUMS": sums("udone-x", "udone")}, wantErr: "no entry for udonels-x"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+			file := filepath.Join(t.TempDir(), "udonels", "1.0.0", "udonels")
+
+			err := upgrade.Fetch(ctx, release(t, tt.files), "udonels-x", file)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NoFileExists(t, file, "nothing that does not check")
+				return
+			}
+			require.NoError(t, err)
+			got, err := os.ReadFile(file)
+			require.NoError(t, err)
+			assert.Equal(t, "ls", string(got))
+		})
+	}
+}

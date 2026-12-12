@@ -52,12 +52,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/appenv"
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/build"
-	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
@@ -91,6 +90,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone check [flags] [DIR]  report the app's type errors, and web features
                              beyond its baseline (-browsers: the browsers it needs)
+  udone env [flags] [DIR]    print the app as udonels takes it, as JSON
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -100,12 +100,12 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "check", "tidy"}
+var commands = []string{"new", "dev", "build", "check", "env", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose, check, browsers                    bool
+	update, verbose, check, browsers, webFeatures       bool
 }
 
 func main() {
@@ -143,8 +143,8 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errReported) {
-		return 1 // check has printed what it found
+	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) {
+		return 1 // check, or udonels, has printed what it found or why it failed
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -171,7 +171,7 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe})
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset("udone"), Executable: exe})
 	if err != nil {
 		return err
 	}
@@ -240,6 +240,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
 		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+	case "env":
+		set.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -389,56 +391,51 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// checkApp is udone check's, for check and for dev. With features, it
-	// also finds the web features the app uses.
-	checkApp := func(ctx context.Context, features *baseline.Data) (check.Result, error) {
+	// appEnv fetches the app's packages, and web-features if asked, and says
+	// what udonels needs to know of the app.
+	appEnv := func(ctx context.Context, withWebFeatures bool) (appenv.Env, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-			return check.Result{}, err
+			return appenv.Env{}, err
 		}
-		// The types of React and the like are packages of their own, which
-		// only the editor's types fetch otherwise.
+		// The types of React and the like are packages of their own.
 		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-			return check.Result{}, err
+			return appenv.Env{}, err
 		}
-		return check.Check(ctx, check.Config{
-			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxSource,
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: features,
-		})
+		env := appenv.Env{
+			App: filepath.ToSlash(appDir), Packages: filepath.ToSlash(pkgDir), JSXImportSource: jsxSource,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Baseline: declared.Udone.Baseline,
+		}
+		if withWebFeatures || len(declared.Udone.Baseline) > 0 {
+			data, err := webFeatures(ctx, client, cacheDir)
+			if err != nil {
+				return appenv.Env{}, err
+			}
+			env.WebFeatures = filepath.ToSlash(data)
+		}
+		return env, nil
 	}
 	switch cfg.command {
+	case "env":
+		env, err := appEnv(ctx, cfg.webFeatures)
+		if err != nil {
+			return err
+		}
+		return appenv.Write(os.Stdout, env)
 	case "check":
-		target, err := baseline.ParseTarget(declared.Udone.Baseline)
+		env, err := appEnv(ctx, cfg.browsers)
 		if err != nil {
 			return err
 		}
-		var data *baseline.Data
-		if target != nil || cfg.browsers {
-			if data, err = webFeatures(ctx, client, cacheDir); err != nil {
-				return err
-			}
-		}
-		result, err := checkApp(ctx, data)
-		if err != nil {
-			return err
-		}
-		lines := result.Errors
-		if target != nil {
-			lines = append(lines, data.Violations(*target, result.Uses)...)
-		}
-		for _, line := range lines {
-			fmt.Println(line)
-		}
+		var args []string
 		if cfg.browsers {
-			reqs, err := data.Requirements(result.Uses)
-			if err != nil {
-				return err
-			}
-			if err := printRequirements(os.Stdout, reqs); err != nil {
-				return err
-			}
+			args = append(args, "-browsers")
 		}
-		if len(lines) > 0 {
+		found, err := runUdonels(ctx, cacheDir, env, args, os.Stdout, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if found {
 			if note := missingRuntime(runtime, declared); note != "" {
 				fmt.Fprintln(os.Stderr, note)
 			}
@@ -490,8 +487,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		var checkTypes func(context.Context) ([]string, error)
 		if cfg.check {
 			checkTypes = func(ctx context.Context) ([]string, error) {
-				result, err := checkApp(ctx, nil)
-				return result.Errors, err
+				env, err := appEnv(ctx, false)
+				if err != nil {
+					return nil, err
+				}
+				return checkLines(ctx, cacheDir, env)
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
@@ -653,37 +653,14 @@ func missingRuntime(runtime string, declared npm.Manifest) string {
 	return ""
 }
 
-// webFeatures reads the data of web-features, fetched into the cache once.
-func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*baseline.Data, error) {
+// webFeatures fetches web-features into the cache, once, and returns its
+// data.json.
+func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (string, error) {
 	dir := filepath.Join(cacheDir, "web-features", baseline.Package.Version)
 	if err := client.Fetch(ctx, cacheDir, dir, []npm.Package{baseline.Package}); err != nil {
-		return nil, err
+		return "", err
 	}
-	return baseline.Load(filepath.Join(dir, "web-features", "data.json"))
-}
-
-// printRequirements writes a table of the earliest version of each browser
-// that the app needs, with the feature that needs it.
-func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
-	var table strings.Builder
-	for _, r := range reqs {
-		version, by := r.Version, ""
-		switch {
-		case r.By == nil:
-			version = "any"
-		case version == "":
-			version = "none"
-		}
-		if r.By != nil {
-			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.Feature, r.By.Pos())
-		}
-		table.WriteString(r.Name + "\t" + version + by + "\n")
-	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(tw, table.String()); err != nil {
-		return err
-	}
-	return tw.Flush()
+	return filepath.Join(dir, "web-features", "data.json"), nil
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

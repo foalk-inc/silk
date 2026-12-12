@@ -120,7 +120,8 @@ export default function GettingStarted() {
       <p data-since="0.5.0">
         <code>udone check</code>{" "}
         prints the app's type errors, one a line as <code>path:line:col: message</code>, and exits
-        with 1 when there are any. TypeScript 7's compiler is built into udone, so it needs no
+        with 1 when there are any. It runs <code>udonels</code>, which holds TypeScript 7's
+        compiler and which udone downloads from its own release the first time, so it needs no
         Node.js, no <code>tsconfig.json</code> and no <code>node_modules</code>, and it writes
         nothing into the app. It resolves imports as <code>dev</code> and <code>build</code>{" "}
         do, so it and the page agree on where each import leads.
