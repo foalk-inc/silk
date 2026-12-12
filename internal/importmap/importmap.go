@@ -326,7 +326,10 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 	// needed are the plugins the app needs and does not have, each with the
 	// first thing that needs it, so that one error can name them all.
 	needed := map[string]string{}
-	hasRuntime := slices.ContainsFunc(runtimes, func(r runtimePlugin) bool { return slices.Contains(plugins, r.name) })
+	runtime, err := Runtime(plugins)
+	if err != nil {
+		return nil, err
+	}
 	need := func(plugin, why string) {
 		if _, ok := needed[plugin]; !ok {
 			needed[plugin] = why
@@ -498,10 +501,11 @@ func makeMap(ctx context.Context, c compiler, appDir, pkgDir string, packages []
 				}
 				continue
 			}
-			if ofApp && !hasRuntime {
-				if runtime := runtimeOf(Aliased(plugins, imp.Original)); runtime != "" {
-					need(runtime, fmt.Sprintf("%s imports %q", importer, imp.Original))
+			if r := RuntimeOf(Aliased(plugins, imp.Original)); ofApp && r != "" && r != runtime {
+				if runtime != "" {
+					return nil, fmt.Errorf("%s imports %q, which is for %s, but the app's runtime plugin is %s: its JSX compiles for one framework", importer, imp.Original, r, runtime)
 				}
+				need(r, fmt.Sprintf("%s imports %q", importer, imp.Original))
 			}
 			if isBarrel(imp.Path) {
 				continue // in made.Imports already

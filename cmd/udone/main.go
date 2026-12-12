@@ -323,6 +323,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		return err
 	}
 	// From the plugins, which tidy leaves as they are.
+	runtime, err := importmap.Runtime(declared.Udone.Plugins)
+	if err != nil {
+		return err
+	}
+	jsxSource := importmap.JSXImportSource(runtime) // for the types
 	development, err := compilerFor(declared, h, false)
 	if err != nil {
 		return err
@@ -339,9 +344,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		content, locked = result.Manifest, result.Lock
 		added, removed = result.Added, result.Removed
-	}
-	if declared, err = npm.ParseManifest(content); err != nil {
-		return err
+		if declared, err = npm.ParseManifest(content); err != nil {
+			return err
+		}
 	}
 	frozen := cfg.command != "tidy" // new is tidy by now
 	packages, newLock, err := client.Resolve(ctx, declared.Reqs(), locked, frozen)
@@ -385,7 +390,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			return nil, err
 		}
 		return check.Check(ctx, check.Config{
-			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxSource,
 			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
 		})
 	}
@@ -399,6 +404,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			fmt.Println(line)
 		}
 		if len(lines) > 0 {
+			if note := missingRuntime(runtime, declared); note != "" {
+				fmt.Fprintln(os.Stderr, note)
+			}
 			return errTypeErrors
 		}
 		return nil
@@ -441,7 +449,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 					return err
 				}
-				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
+				return writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir)
 			}
 		}
 		var checkTypes func(context.Context) ([]string, error)
@@ -491,7 +499,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	// The app runs without its editor's types, so a failure is no reason to fail.
 	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
 	case extended:
-		if err := writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir); err != nil {
+		if err := writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
 		}
 	case has:
@@ -501,9 +509,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 }
 
 // writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
-// extends, so that its editor finds the types of the packages in pkgDir. c
-// compiles the app.
-func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
+// extends, so that its editor finds the types of the packages in pkgDir.
+// jsxSource gives the app's JSX its types.
+func writeEditor(ctx context.Context, client *npm.Client, jsxSource string, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
 	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 		return err
 	}
@@ -513,7 +521,7 @@ func writeEditor(ctx context.Context, client *npm.Client, c compiler, declared n
 	changed, err := editor.Write(appDir, editor.Config{
 		PkgDir:          pkgDir,
 		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
-		JSXImportSource: jsxImportSource(c),
+		JSXImportSource: jsxSource,
 		Plugins:         declared.Udone.Plugins,
 	})
 	if err != nil {
@@ -543,15 +551,6 @@ func gitIgnored(appDir, name string) bool {
 		}
 	}
 	return false
-}
-
-// jsxImportSource is the package whose JSX types an editor needs for an app
-// that c compiles, or empty for none.
-func jsxImportSource(c compiler) string {
-	if j, ok := c.(jsx.Compiler); ok {
-		return j.ImportSource
-	}
-	return "@solidjs/web" // the Solid compiler
 }
 
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
@@ -599,6 +598,21 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 		Production:   production,
 		Refresh:      !production && slices.Contains(m.Udone.Plugins, importmap.ReactRefreshPlugin),
 	}, nil
+}
+
+// missingRuntime is a note, for an app with no runtime plugin that declares a
+// framework, that its JSX compiles for none until the plugin is on, or empty:
+// check compiles nothing, so it is not told as tidy, dev and build are.
+func missingRuntime(runtime string, declared npm.Manifest) string {
+	if runtime != "" {
+		return ""
+	}
+	for _, name := range slices.Sorted(maps.Keys(declared.Dependencies)) {
+		if r := importmap.RuntimeOf(name); r != "" {
+			return fmt.Sprintf(`note: package.json declares %s, but no runtime plugin: JSX compiles for a framework only with its plugin, "udone": { "plugins": [%q] }`, name, r)
+		}
+	}
+	return ""
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

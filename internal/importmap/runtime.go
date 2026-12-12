@@ -65,21 +65,23 @@ func Runtime(plugins []string) (string, error) {
 	return runtime, nil
 }
 
-// JSXImportSource is the package whose jsx-runtime the JSX of runtime
-// imports, or empty for none and for solid, whose compiler has its own.
+// JSXImportSource is the package that gives the JSX of runtime its types and,
+// but for solid, whose compiler has its own, its jsx-runtime; empty for none.
 func JSXImportSource(runtime string) string {
 	switch runtime {
 	case HonoPlugin:
 		return "hono/jsx/dom"
 	case PreactPlugin, ReactPlugin:
 		return runtime
+	case SolidPlugin:
+		return "@solidjs/web"
 	}
 	return ""
 }
 
-// runtimeOf is the runtime plugin that an import of specifier shows the app is
-// written for, or empty.
-func runtimeOf(specifier string) string {
+// RuntimeOf is the runtime plugin that an import or a dependency named
+// specifier shows the app is written for, or empty.
+func RuntimeOf(specifier string) string {
 	for _, r := range runtimes {
 		if r.imports.MatchString(specifier) {
 			return r.name

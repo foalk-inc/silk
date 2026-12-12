@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/wasm"
@@ -135,4 +136,25 @@ func TestParse_Update(t *testing.T) {
 
 	assert.ErrorContains(t, err, "udone upgrade")
 	assert.ErrorContains(t, err, "udone tidy -u")
+}
+
+func TestMissingRuntime(t *testing.T) {
+	tests := map[string]struct {
+		runtime      string
+		dependencies map[string]string
+		want         string
+	}{
+		"a framework without its plugin": {
+			dependencies: map[string]string{"react": "^19", "lodash": "^4"},
+			want:         `note: package.json declares react, but no runtime plugin: JSX compiles for a framework only with its plugin, "udone": { "plugins": ["react"] }`,
+		},
+		"with its plugin":  {runtime: importmap.ReactPlugin, dependencies: map[string]string{"react": "^19"}},
+		"no framework":     {dependencies: map[string]string{"lodash": "^4"}},
+		"hono for its RPC": {dependencies: map[string]string{"hono": "^4"}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, missingRuntime(tt.runtime, npm.Manifest{Dependencies: tt.dependencies}))
+		})
+	}
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/foalk-inc/udone/internal/apptest"
 	"github.com/foalk-inc/udone/internal/importmap"
+	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
 	"github.com/foalk-inc/udone/internal/npm/npmtest"
 	"github.com/foalk-inc/udone/internal/wasm/wasmtest"
@@ -361,6 +362,64 @@ func TestMake_NeedsRuntime(t *testing.T) {
 
 	assert.ErrorContains(t, err, `preact         src/main.tsx imports "preact", to compile JSX for Preact`)
 	assert.ErrorContains(t, err, `"udone": { "plugins": ["preact"] }`)
+}
+
+func TestMake_RuntimeImports(t *testing.T) {
+	ctx := t.Context()
+	preact, _ := npmtest.Package(t, "preact", "11.0.0", map[string]string{
+		"package.json": `{"name":"preact","version":"11.0.0","type":"module","exports":{".":"./index.js"}}`,
+		"index.js":     `export const render = 1;`,
+	})
+	hono, _ := npmtest.Package(t, "hono", "4.0.0", map[string]string{
+		"package.json": `{"name":"hono","version":"4.0.0","type":"module","exports":{
+			"./jsx/dom":"./jsx/dom/index.js","./jsx/dom/jsx-runtime":"./jsx/dom/jsx-runtime.js",
+			"./jsx/dom/jsx-dev-runtime":"./jsx/dom/jsx-runtime.js","./client":"./client.js"}}`,
+		"jsx/dom/index.js":       `export const render = 1;`,
+		"jsx/dom/jsx-runtime.js": `export const jsx = 1, jsxDEV = 1, Fragment = 1;`,
+		"client.js":              `export const hc = 1;`,
+	})
+	packages := []npm.Package{preact, hono}
+	cache := t.TempDir()
+	tree := filepath.Join(cache, "tree")
+	require.NoError(t, npmtest.Client(t, "").Fetch(ctx, cache, tree, packages))
+	tests := map[string]struct {
+		main    string
+		plugins []string
+		jsx     string // the runtime's jsx-runtime, for the development compiler
+		wantErr string
+	}{
+		"hono's JSX with its plugin": {
+			main:    `import { render } from "hono/jsx/dom"; render(<div />);`,
+			plugins: []string{importmap.HonoPlugin}, jsx: "hono/jsx/dom",
+		},
+		"hono's client alone needs no runtime": {main: `import { hc } from "hono/client"; console.log(hc);`},
+		"hono's JSX without its plugin": {
+			main:    `import { render } from "hono/jsx/dom"; console.log(render);`,
+			wantErr: `"udone": { "plugins": ["hono"] }`,
+		},
+		"another framework than the runtime": {
+			main:    `import { render } from "preact"; console.log(render);`,
+			plugins: []string{importmap.HonoPlugin}, jsx: "hono/jsx/dom",
+			wantErr: `src/main.tsx imports "preact", which is for preact, but the app's runtime plugin is hono`,
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, map[string]string{"index.html": mainPage, "src/main.tsx": tt.main})
+			development, production := jsx.Compiler{ImportSource: tt.jsx}, jsx.Compiler{ImportSource: tt.jsx, Production: true}
+
+			record, err := importmap.Make(ctx, development, production, app, tree, packages, tt.plugins)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			if tt.jsx != "" {
+				assert.Contains(t, record.Imports, tt.jsx+"/jsx-dev-runtime", "dev compiles JSX for the runtime's jsx-runtime")
+			}
+		})
+	}
 }
 
 func TestProvided(t *testing.T) {

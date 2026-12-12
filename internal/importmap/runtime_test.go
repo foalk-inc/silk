@@ -53,7 +53,7 @@ func TestRuntimeOf(t *testing.T) {
 	}
 	for specifier, want := range tests {
 		t.Run(specifier, func(t *testing.T) {
-			assert.Equal(t, want, runtimeOf(specifier))
+			assert.Equal(t, want, RuntimeOf(specifier))
 		})
 	}
 }
