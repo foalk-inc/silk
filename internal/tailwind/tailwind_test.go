@@ -34,7 +34,7 @@ func TestUses(t *testing.T) {
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, Uses([]byte(tt.css)))
+			assert.Equal(t, tt.want, uses([]byte(tt.css)))
 		})
 	}
 }
@@ -168,6 +168,49 @@ func TestOpen_HashFromRecordIsChecked(t *testing.T) {
 	assert.ErrorContains(t, err, "not a SHA-256")
 }
 
+func TestUsesFile(t *testing.T) {
+	tw := &fstest.MapFile{Data: []byte(`@import "tailwindcss";`)}
+	tests := map[string]struct {
+		files map[string]string
+		want  bool
+	}{
+		"itself":                    {files: map[string]string{"src/a.css": `@import "tailwindcss";`}, want: true},
+		"plain":                     {files: map[string]string{"src/a.css": `p {}`}},
+		"through ./":                {files: map[string]string{"src/a.css": `@import "./tw.css";`}, want: true},
+		"through ../":               {files: map[string]string{"src/a.css": `@import "../src/tw.css";`}, want: true},
+		"through /, the app's root": {files: map[string]string{"src/a.css": `@import "/src/tw.css";`}, want: true},
+		"through url()":             {files: map[string]string{"src/a.css": `@import url("./tw.css") layer(base);`}, want: true},
+		"through two sheets":        {files: map[string]string{"src/a.css": `@import './b.css';`, "src/b.css": `@import "./tw.css";`}, want: true},
+		"with a query":              {files: map[string]string{"src/a.css": `@import "./tw.css?v=1";`}, want: true},
+		"to a plain sheet":          {files: map[string]string{"src/a.css": `@import "./b.css";`, "src/b.css": `p {}`}},
+		"in a comment":              {files: map[string]string{"src/a.css": `/* @import "./tw.css"; */`}},
+		"to a missing sheet":        {files: map[string]string{"src/a.css": `@import "./gone.css"; @import "./tw.css";`}, want: true},
+		"in a cycle":                {files: map[string]string{"src/a.css": `@import "./b.css";`, "src/b.css": `@import "./a.css";`}},
+		"to another site":           {files: map[string]string{"src/a.css": `@import "//cdn.example/tw.css";`}},
+		"to a package's sheet":      {files: map[string]string{"src/a.css": `@import "modern-normalize";`}},
+		"out of the app":            {files: map[string]string{"src/a.css": `@import "../../tw.css";`}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := fstest.MapFS{"src/tw.css": tw, "tw.css": tw}
+			for name, content := range tt.files {
+				app[name] = &fstest.MapFile{Data: []byte(content)}
+			}
+
+			got, err := UsesFile(app, "src/a.css")
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestUsesFile_Missing(t *testing.T) {
+	_, err := UsesFile(fstest.MapFS{}, "src/a.css")
+
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}
+
 func TestSheets(t *testing.T) {
 	tests := map[string]struct {
 		app  fs.FS
@@ -178,12 +221,13 @@ func TestSheets(t *testing.T) {
 				"src/app.css":        {Data: []byte(`@import "tailwindcss";`)},
 				"src/parts/more.css": {Data: []byte(`@reference "../app.css";`)},
 				"src/plain.css":      {Data: []byte(`p {}`)},
+				"src/index.css":      {Data: []byte(`@import "./app.css";`)},
 				"src/main.ts":        {Data: []byte(`@import "tailwindcss";`)},
 				"other/x.css":        {Data: []byte(`@import "tailwindcss";`)},
 				"src/.old/theme.css": {Data: []byte(`@import "tailwindcss";`)},
 				"src/.#app.css":      {Data: []byte(`@import "tailwindcss";`)},
 			},
-			want: []string{"src/app.css", "src/parts/more.css"},
+			want: []string{"src/app.css", "src/index.css", "src/parts/more.css"},
 		},
 		"no src": {app: fstest.MapFS{"index.html": {}}},
 		"a file gone as it is read": {

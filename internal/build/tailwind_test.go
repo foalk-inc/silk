@@ -30,6 +30,7 @@ func TestBuild_Tailwind(t *testing.T) {
 		"index.html":    testPage,
 		"src/main.tsx":  `import "greet";`,
 		"src/style.css": `@import "tailwindcss";`,
+		"src/index.css": `@import "./style.css";`,
 		"src/plain.css": `p { color: red }`,
 	})
 	out := filepath.Join(app, "dist")
@@ -39,6 +40,9 @@ func TestBuild_Tailwind(t *testing.T) {
 	compiled, err := os.ReadFile(filepath.Join(out, "src", "style.css"))
 	require.NoError(t, err)
 	assert.Equal(t, "/* tailwind of src/style.css */", string(compiled))
+	importing, err := os.ReadFile(filepath.Join(out, "src", "index.css"))
+	require.NoError(t, err)
+	assert.Equal(t, "/* tailwind of src/index.css */", string(importing), "a sheet that reaches Tailwind through its own @import")
 	plain, err := os.ReadFile(filepath.Join(out, "src", "plain.css"))
 	require.NoError(t, err)
 	assert.Equal(t, "p{color:red}\n", string(plain))

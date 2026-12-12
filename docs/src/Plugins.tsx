@@ -134,7 +134,8 @@ export default function Plugins() {
       <h2 data-since="0.4.0">tailwind</h2>
       <p data-since="0.4.0">
         Compiles the style sheets under <code>src</code> that import Tailwind CSS, in{" "}
-        <code>dev</code> and in <code>build</code>.
+        <code>dev</code> and in <code>build</code>: directly, or through a sheet of your own that
+        they <code>@import</code>, such as <code>./theme.css</code>.
       </p>
       <div data-since="0.4.0">
         <CodeBlock code={tailwindConfig} label="package.json" />

@@ -47,9 +47,67 @@ var needsTailwind = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']tailwindcss(?
 
 var comments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
-// Uses reports whether a style sheet is one that Tailwind has to compile.
-func Uses(css []byte) bool {
+// uses reports whether a style sheet, by its own content, is one that
+// Tailwind has to compile. UsesFile also follows its @imports.
+func uses(css []byte) bool {
 	return needsTailwind.Match(comments.ReplaceAll(css, nil))
+}
+
+// imports finds the URLs a style sheet @imports.
+var imports = regexp.MustCompile(`@import\s*(?:url\(\s*)?["']([^"']+)["']`)
+
+// UsesFile reports whether the style sheet name in app is one that Tailwind
+// has to compile: it uses Tailwind itself, or it @imports a sheet of the
+// app's that does, as Tailwind inlines a local @import when it compiles the
+// sheet. name is slash-separated, from app's root, as fs.FS names files; so
+// is an import that starts with "/".
+func UsesFile(app fs.FS, name string) (bool, error) {
+	return usesFile(app, name, map[string]bool{})
+}
+
+func usesFile(app fs.FS, name string, seen map[string]bool) (bool, error) {
+	seen[name] = true
+	content, err := fs.ReadFile(app, name)
+	if err != nil {
+		return false, err
+	}
+	if uses(content) {
+		return true, nil
+	}
+	for _, m := range imports.FindAllSubmatch(comments.ReplaceAll(content, nil), -1) {
+		imported, ok := local(name, string(m[1]))
+		if !ok || seen[imported] {
+			continue
+		}
+		found, err := usesFile(app, imported, seen)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // Tailwind, or the browser, reports it
+		}
+		if err != nil || found {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
+// local resolves url, which the sheet from names in an @import, to a file of
+// the app, if it is one: a relative URL or one that starts with "/". A
+// package, such as "tailwindcss", or another site is not.
+func local(from, url string) (string, bool) {
+	url, _, _ = strings.Cut(url, "?")
+	url, _, _ = strings.Cut(url, "#")
+	var name string
+	switch {
+	case strings.HasPrefix(url, "//"):
+		return "", false
+	case strings.HasPrefix(url, "/"):
+		name = path.Clean(strings.TrimPrefix(url, "/"))
+	case strings.HasPrefix(url, "./"), strings.HasPrefix(url, "../"):
+		name = path.Join(path.Dir(from), url)
+	default:
+		return "", false
+	}
+	return name, fs.ValidPath(name)
 }
 
 // Sheets lists the style sheets under src in app that Tailwind has to
@@ -70,11 +128,11 @@ func Sheets(app fs.FS) ([]string, error) {
 		case strings.HasPrefix(entry.Name(), ".") || entry.IsDir() || path.Ext(name) != ".css":
 			return nil
 		}
-		content, err := fs.ReadFile(app, name)
+		found, err := UsesFile(app, name)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if err == nil && Uses(content) {
+		if found {
 			names = append(names, name)
 		}
 		return err
