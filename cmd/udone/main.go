@@ -143,8 +143,8 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errTypeErrors) {
-		return 1 // check has printed them
+	if errors.Is(err, errReported) {
+		return 1 // check has printed what it found
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -153,9 +153,10 @@ func cli(args []string) int {
 	return 0
 }
 
-// errTypeErrors is what check returns once it has printed the app's type
-// errors: the exit status says it, as go vet's does.
-var errTypeErrors = errors.New("type errors")
+// errReported is what check returns once it has printed what it found, type
+// errors or uses of web features beyond the app's baseline: the exit status
+// says it, as go vet's does.
+var errReported = errors.New("check found problems")
 
 // upgradeSelf replaces this binary with the release of wanted, or the latest
 // when it is empty.
@@ -398,13 +399,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
 		}
-		var target *baseline.Target
-		if len(declared.Udone.Baseline) > 0 {
-			t, err := baseline.ParseTarget(declared.Udone.Baseline)
-			if err != nil {
-				return err
-			}
-			target = &t
+		target, err := baseline.ParseTarget(declared.Udone.Baseline)
+		if err != nil {
+			return err
 		}
 		var data *baseline.Data
 		if target != nil || cfg.browsers {
@@ -427,12 +424,16 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 			fmt.Println(line)
 		}
 		if cfg.browsers {
-			if err := printRequirements(os.Stdout, data.Requirements(result.Uses)); err != nil {
+			reqs, err := data.Requirements(result.Uses)
+			if err != nil {
+				return err
+			}
+			if err := printRequirements(os.Stdout, reqs); err != nil {
 				return err
 			}
 		}
 		if len(lines) > 0 {
-			return errTypeErrors
+			return errReported
 		}
 		return nil
 	case "build":
@@ -659,8 +660,6 @@ func compilerFor(m npm.Manifest, h *wasm.Helper, production bool) (compiler, err
 	return nil, fmt.Errorf("package.json declares more than one framework: %s", strings.Join(found, ", "))
 }
 
-// treeDir holds the unpacked packages of one lock content, so that a version
-// change never collides.
 // webFeatures reads the data of web-features, fetched into the cache once.
 func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*baseline.Data, error) {
 	dir := filepath.Join(cacheDir, "web-features", baseline.Package.Version)
@@ -673,7 +672,7 @@ func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*bas
 // printRequirements writes a table of the earliest version of each browser
 // that the app needs, with the feature that needs it.
 func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	var table strings.Builder
 	for _, r := range reqs {
 		version, by := r.Version, ""
 		switch {
@@ -685,12 +684,17 @@ func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
 		if r.By != nil {
 			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.Feature, r.By.Pos())
 		}
-		// tabwriter returns the error of w at Flush.
-		_, _ = fmt.Fprintf(tw, "%s\t%s%s\n", r.Name, version, by)
+		table.WriteString(r.Name + "\t" + version + by + "\n")
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(tw, table.String()); err != nil {
+		return err
 	}
 	return tw.Flush()
 }
 
+// treeDir holds the unpacked packages of one lock content, so that a version
+// change never collides.
 func treeDir(cacheDir, lockID string) string {
 	return filepath.Join(cacheDir, "trees", lockID)
 }

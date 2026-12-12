@@ -2,6 +2,7 @@ package baseline_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/baseline"
@@ -26,6 +27,10 @@ const data = `{
     "navigation": {"kind": "feature", "name": "Navigation API", "status": {"by_compat_key": {
       "api.Navigation.navigate": {"baseline": false,
         "support": {"chrome": "102", "chrome_android": "102", "edge": "102", "firefox": "147", "firefox_android": "147"}}}}},
+    "audio": {"kind": "feature", "name": "Audio", "status": {"by_compat_key": {
+      "api.HTMLMediaElement.play": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
+    "video": {"kind": "feature", "name": "Video", "status": {"by_compat_key": {
+      "api.HTMLMediaElement.play": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
     "old": {"kind": "moved", "redirect_target": "fetch"}
   }
 }`
@@ -55,17 +60,28 @@ func TestParse(t *testing.T) {
 	}, s)
 	assert.Equal(t, "Chrome", d.Browsers[0].Name)
 	assert.Len(t, d.Browsers, 7)
+	play, ok := d.Lookup("api.HTMLMediaElement.play")
+	require.True(t, ok)
+	assert.Equal(t, "Audio, Video", play.Feature, "a key in two features names both, in the order of their IDs")
+}
+
+func TestParse_VersionNotNumbers(t *testing.T) {
+	_, err := baseline.Parse([]byte(strings.Replace(data, `"safari": "18"`, `"safari": "TP"`, 1)))
+
+	assert.ErrorContains(t, err, `api.Document.startViewTransition: safari: version "TP" is not numbers`)
 }
 
 func TestParseTarget(t *testing.T) {
 	tests := map[string]struct {
 		raw     string
-		want    baseline.Target
+		want    *baseline.Target
 		wantErr bool
 	}{
-		"widely":   {raw: `"widely"`, want: baseline.Target{Level: baseline.Widely}},
-		"newly":    {raw: `"newly"`, want: baseline.Target{Level: baseline.Newly}},
-		"a year":   {raw: `2024`, want: baseline.Target{Level: baseline.Newly, Year: 2024}},
+		"widely":   {raw: `"widely"`, want: &baseline.Target{Level: baseline.Widely}},
+		"newly":    {raw: `"newly"`, want: &baseline.Target{Level: baseline.Newly}},
+		"a year":   {raw: `2024`, want: &baseline.Target{Level: baseline.Newly, Year: 2024}},
+		"none":     {raw: ``},
+		"null":     {raw: `null`},
 		"a word":   {raw: `"often"`, wantErr: true},
 		"too soon": {raw: `1999`, wantErr: true},
 	}
@@ -123,8 +139,9 @@ func TestRequirements(t *testing.T) {
 	d := load(t)
 	fetch, transition, navigate := use(t, d, "api.fetch", 1), use(t, d, "api.Document.startViewTransition", 2), use(t, d, "api.Navigation.navigate", 3)
 
-	got := d.Requirements([]baseline.Use{fetch, transition, navigate})
+	got, err := d.Requirements([]baseline.Use{fetch, transition, navigate})
 
+	require.NoError(t, err)
 	versions := map[string]string{}
 	by := map[string]string{}
 	for _, r := range got {
@@ -137,20 +154,46 @@ func TestRequirements(t *testing.T) {
 	assert.Equal(t, "api.Navigation.navigate", by["safari"])
 	assert.Equal(t, "api.Document.startViewTransition", by["chrome"])
 
-	edge := d.Requirements([]baseline.Use{fetch})[2]
-	assert.Equal(t, "14", edge.Version, "≤ is dropped")
-	assert.Nil(t, d.Requirements(nil)[0].By, "nothing used, nothing needed")
+	only, err := d.Requirements([]baseline.Use{fetch})
+	require.NoError(t, err)
+	assert.Equal(t, "14", only[2].Version, "≤ is dropped")
+	none, err := d.Requirements(nil)
+	require.NoError(t, err)
+	assert.Nil(t, none[0].By, "nothing used, nothing needed")
 }
 
 func TestRequirements_VersionsAsNumbers(t *testing.T) {
+	tests := map[string]struct {
+		a, b, want string
+	}{
+		"more digits":     {a: "9.1", b: "10", want: "10"},
+		"a minor version": {a: "15", b: "15.4", want: "15.4"},
+		"a later minor":   {a: "1.10", b: "1.5", want: "1.10"},
+		"≤ is dropped":    {a: "≤11", b: "≤5", want: "11"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			d := load(t)
+			a, b := use(t, d, "api.fetch", 1), use(t, d, "api.fetch", 2)
+			a.Support = map[string]string{"safari": tt.a}
+			b.Support = map[string]string{"safari": tt.b}
+
+			got, err := d.Requirements([]baseline.Use{a, b})
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got[5].Version)
+		})
+	}
+}
+
+func TestRequirements_VersionNotNumbers(t *testing.T) {
 	d := load(t)
-	a, b := use(t, d, "api.fetch", 1), use(t, d, "api.fetch", 2)
-	a.Support = map[string]string{"safari": "9.1"}
-	b.Support = map[string]string{"safari": "10"}
+	u := use(t, d, "api.fetch", 1)
+	u.Support = map[string]string{"chrome": "preview"}
 
-	got := d.Requirements([]baseline.Use{a, b})[5]
+	_, err := d.Requirements([]baseline.Use{u})
 
-	assert.Equal(t, "10", got.Version)
+	assert.ErrorContains(t, err, `api.fetch: chrome: version "preview" is not numbers`)
 }
 
 func TestName(t *testing.T) {

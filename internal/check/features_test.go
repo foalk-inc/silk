@@ -1,8 +1,8 @@
 package check_test
 
 import (
-	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/foalk-inc/udone/internal/apptest"
@@ -12,31 +12,35 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// features is web-features' data.json with the keys the tests look for, each
-// a feature of its own, named after its key.
-func features(t *testing.T, keys ...string) *baseline.Data {
+// data is web-features' data.json with the keys the tests look for, each a
+// feature of its own, named after its key.
+const data = `{
+  "browsers": {
+    "chrome": {"name": "Chrome"}, "chrome_android": {"name": "Chrome Android"}, "edge": {"name": "Edge"},
+    "firefox": {"name": "Firefox"}, "firefox_android": {"name": "Firefox for Android"},
+    "safari": {"name": "Safari"}, "safari_ios": {"name": "Safari on iOS"}
+  },
+  "features": {
+    "api.fetch": {"kind": "feature", "name": "api.fetch", "status": {"by_compat_key": {"api.fetch": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.structuredClone": {"kind": "feature", "name": "api.structuredClone", "status": {"by_compat_key": {"api.structuredClone": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.console.log": {"kind": "feature", "name": "api.console.log", "status": {"by_compat_key": {"api.console.log": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.Document.startViewTransition": {"kind": "feature", "name": "api.Document.startViewTransition", "status": {"by_compat_key": {"api.Document.startViewTransition": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.Element.append": {"kind": "feature", "name": "api.Element.append", "status": {"by_compat_key": {"api.Element.append": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.Element.animate": {"kind": "feature", "name": "api.Element.animate", "status": {"by_compat_key": {"api.Element.animate": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.ResizeObserver": {"kind": "feature", "name": "api.ResizeObserver", "status": {"by_compat_key": {"api.ResizeObserver": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.ResizeObserver.ResizeObserver": {"kind": "feature", "name": "api.ResizeObserver.ResizeObserver", "status": {"by_compat_key": {"api.ResizeObserver.ResizeObserver": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "api.ResizeObserver.observe": {"kind": "feature", "name": "api.ResizeObserver.observe", "status": {"by_compat_key": {"api.ResizeObserver.observe": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "javascript.builtins.Array.at": {"kind": "feature", "name": "javascript.builtins.Array.at", "status": {"by_compat_key": {"javascript.builtins.Array.at": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "javascript.builtins.TypedArray.at": {"kind": "feature", "name": "javascript.builtins.TypedArray.at", "status": {"by_compat_key": {"javascript.builtins.TypedArray.at": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "javascript.builtins.Object.groupBy": {"kind": "feature", "name": "javascript.builtins.Object.groupBy", "status": {"by_compat_key": {"javascript.builtins.Object.groupBy": {"baseline": "high", "support": {"chrome": "1"}}}}}
+  }
+}`
+
+func features(t *testing.T) *baseline.Data {
 	t.Helper()
-	all := map[string]any{}
-	for _, key := range keys {
-		all[key] = map[string]any{"kind": "feature", "name": key, "status": map[string]any{"by_compat_key": map[string]any{
-			key: map[string]any{"baseline": "high", "baseline_low_date": "2020-01-01", "support": map[string]string{"chrome": "1"}},
-		}}}
-	}
-	browsers := map[string]any{}
-	for _, id := range []string{"chrome", "chrome_android", "edge", "firefox", "firefox_android", "safari", "safari_ios"} {
-		browsers[id] = map[string]string{"name": id}
-	}
-	content, err := json.Marshal(map[string]any{"browsers": browsers, "features": all})
-	require.NoError(t, err)
-	d, err := baseline.Parse(content)
+	d, err := baseline.Parse([]byte(data))
 	require.NoError(t, err)
 	return d
-}
-
-var keys = []string{
-	"api.fetch", "api.structuredClone", "api.console.log", "api.Document.startViewTransition", "api.Element.append",
-	"api.ResizeObserver", "api.ResizeObserver.ResizeObserver", "api.ResizeObserver.observe",
-	"javascript.builtins.Array.at", "javascript.builtins.TypedArray.at", "javascript.builtins.Object.groupBy",
 }
 
 func TestCheck_Features(t *testing.T) {
@@ -76,6 +80,14 @@ func TestCheck_Features(t *testing.T) {
 			main: `const g = Object.groupBy([1], (n) => String(n));`,
 			want: []string{"1:18 javascript.builtins.Object.groupBy"},
 		},
+		"a method of the DOM, on a class of the app's that extends it": {
+			main: `class Item extends HTMLElement { connectedCallback() { this.animate([], 1); } }`,
+			want: []string{"1:61 api.Element.animate"},
+		},
+		"a global, through window": {
+			main: `window.fetch("/"); globalThis.structuredClone(1);`,
+			want: []string{"1:8 api.fetch", "1:31 api.structuredClone"},
+		},
 		"a type is no use": {
 			main: `let o: ResizeObserver | undefined; let f: typeof fetch | undefined; console.info(o, f);`,
 		},
@@ -94,7 +106,7 @@ func TestCheck_Features(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := apptest.App(t, map[string]string{"src/main.ts": tt.main + "\nexport {};"})
 
-			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree, Features: features(t, keys...)})
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: tree, Features: features(t)})
 
 			require.NoError(t, err)
 			assert.Empty(t, got.Errors)
@@ -106,6 +118,17 @@ func TestCheck_Features(t *testing.T) {
 			assert.Equal(t, tt.want, uses)
 		})
 	}
+}
+
+func TestCheck_FeaturesOfAnAppInNodeModules(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "node_modules", "app")
+	apptest.Write(t, filepath.Join(app, "src", "main.ts"), "fetch(\"/\");\nexport {};")
+
+	got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir(), Features: features(t)})
+
+	require.NoError(t, err)
+	require.Len(t, got.Uses, 1, "only the path within the app says a file is a package's")
+	assert.Equal(t, "src/main.ts", got.Uses[0].File)
 }
 
 func TestCheck_NoFeatures(t *testing.T) {

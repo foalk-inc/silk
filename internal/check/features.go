@@ -22,11 +22,13 @@ func features(ctx context.Context, program *compiler.Program, app string, d *bas
 	f := finder{program: program, checker: c, data: d}
 	var uses []baseline.Use
 	for _, file := range program.GetSourceFiles() {
+		name := strings.TrimPrefix(file.FileName(), app+"/")
+		// A package's own .ts is not an external library: its path says
+		// it is a package's, as format finds.
 		if program.IsSourceFileDefaultLibrary(file.Path()) || program.IsSourceFileFromExternalLibrary(file) ||
-			strings.Contains(file.FileName(), "/node_modules/") {
+			name == "node_modules" || strings.HasPrefix(name, "node_modules/") {
 			continue
 		}
-		name := strings.TrimPrefix(file.FileName(), app+"/")
 		var visit ast.Visitor
 		visit = func(n *ast.Node) bool {
 			if ast.IsIdentifier(n) {
@@ -73,7 +75,8 @@ func (f finder) status(id *ast.Node) (baseline.Status, bool) {
 // platform puts it on, which is not always where lib.dom.d.ts declares it:
 // Element.append is declared by the mixin ParentNode, and console.log by an
 // interface Console. So a member is looked up by its object, then by each
-// type the object's type extends, then by where it is declared.
+// type the object's type extends, then by where it is declared. A member of
+// the global object, such as window.fetch, is also looked up as a global.
 func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
 	name := id.Text()
 	parent := id.Parent
@@ -99,6 +102,11 @@ func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
 		if symbol.Parent != nil {
 			add(symbol.Parent.Name)
 		}
+		// Declared by the global object itself, or by a mixin of it, such as
+		// WindowOrWorkerGlobalScope.
+		if symbol.Parent == nil || strings.HasSuffix(symbol.Parent.Name, "GlobalScope") {
+			keys = append(keys, "api."+name, "javascript.builtins."+name)
+		}
 	case symbol.Parent == nil: // a global, such as fetch or ResizeObserver
 		if ast.IsNewExpression(parent) && parent.Expression() == id {
 			add(name) // its constructor
@@ -108,24 +116,28 @@ func (f finder) keys(id *ast.Node, symbol *ast.Symbol) []string {
 	return keys
 }
 
-// typeNames are the names of t's interfaces and of those they extend, nearest
-// first.
+// typeNames are the names of t's interfaces from TypeScript's own
+// declarations and of those they extend, nearest first. An interface or class
+// of the app's, such as a custom element's class, is passed through to those
+// it extends; an intersection, such as window's type, to its members.
 func (f finder) typeNames(t *checker.Type) []string {
-	t = f.checker.GetApparentType(t)
-	queue := []*checker.Type{t}
-	if t.IsUnion() {
-		queue = t.Types()
-	}
 	var names []string
 	seen := map[*ast.Symbol]bool{}
-	for len(queue) > 0 && len(names) < 16 {
+	queue := []*checker.Type{f.checker.GetApparentType(t)}
+	for len(queue) > 0 {
 		t, queue = queue[0], queue[1:]
+		if t.Flags()&checker.TypeFlagsUnionOrIntersection != 0 {
+			queue = append(queue, t.Types()...)
+			continue
+		}
 		s := t.Symbol()
-		if s == nil || seen[s] || s.Flags&(ast.SymbolFlagsInterface|ast.SymbolFlagsClass) == 0 || !f.inLib(s) {
+		if s == nil || seen[s] || s.Flags&(ast.SymbolFlagsInterface|ast.SymbolFlagsClass) == 0 {
 			continue
 		}
 		seen[s] = true
-		names = append(names, s.Name)
+		if f.inLib(s) {
+			names = append(names, s.Name)
+		}
 		queue = append(queue, f.checker.GetBaseTypes(f.checker.GetDeclaredTypeOfSymbol(s))...)
 	}
 	return names

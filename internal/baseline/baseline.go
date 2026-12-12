@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strconv"
@@ -41,8 +42,11 @@ const (
 
 // Status is the support of one key.
 type Status struct {
-	Key     string // such as "api.Document.startViewTransition"
-	Feature string // the name of the web feature it belongs to, such as "View transitions"
+	Key string // such as "api.Document.startViewTransition"
+	// Feature is the name of the web feature it belongs to, such as "View
+	// transitions"; of a key in more than one, such as
+	// "api.HTMLMediaElement.play", their names, as "Audio, Video".
+	Feature string
 	Level   Level
 	// LowDate and HighDate are when it became newly and widely available,
 	// as "2006-01-02", or empty. They may start with "≤": on or before.
@@ -106,11 +110,24 @@ func Parse(content []byte) (*Data, error) {
 	if len(d.Browsers) != len(browserOrder) {
 		return nil, errors.New("web-features: browsers are not the ones expected")
 	}
-	for _, f := range raw.Features {
+	// In the order of their IDs, so that a key in two features names them
+	// the same way each time.
+	for _, id := range slices.Sorted(maps.Keys(raw.Features)) {
+		f := raw.Features[id]
 		if f.Kind != "feature" {
 			continue // moved or split: the features it went to hold its keys
 		}
 		for key, s := range f.Status.ByCompatKey {
+			if old, ok := d.keys[key]; ok {
+				old.Feature += ", " + f.Name
+				d.keys[key] = old
+				continue
+			}
+			for browser, v := range s.Support {
+				if _, err := parseVersion(v); err != nil {
+					return nil, fmt.Errorf("web-features: %s: %s: %w", key, browser, err)
+				}
+			}
 			level := Limited
 			switch s.Baseline {
 			case "low":
@@ -147,9 +164,9 @@ func Name(key string) string {
 	return name
 }
 
-// Describe says how available s is, such as "Baseline 2025 (newly
+// describe says how available s is, such as "Baseline 2025 (newly
 // available)" or "not Baseline (limited availability)".
-func (s Status) Describe() string {
+func (s Status) describe() string {
 	switch s.Level {
 	case Widely:
 		return fmt.Sprintf("Baseline %s (widely available)", year(s.LowDate))
@@ -175,22 +192,25 @@ type Target struct {
 }
 
 // ParseTarget reads a target as package.json writes it: "widely", "newly" or
-// a year.
-func ParseTarget(raw json.RawMessage) (Target, error) {
+// a year. It returns nil when there is none: raw is empty or null.
+func ParseTarget(raw json.RawMessage) (*Target, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
 	var word string
 	if json.Unmarshal(raw, &word) == nil {
 		switch word {
 		case "widely":
-			return Target{Level: Widely}, nil
+			return &Target{Level: Widely}, nil
 		case "newly":
-			return Target{Level: Newly}, nil
+			return &Target{Level: Newly}, nil
 		}
 	}
 	var y int
 	if err := json.Unmarshal(raw, &y); err != nil || y < 2015 || y > time.Now().Year()+1 {
-		return Target{}, fmt.Errorf(`package.json: udone.baseline is "widely", "newly" or a year, such as 2024, not %s`, raw)
+		return nil, fmt.Errorf(`package.json: udone.baseline is "widely", "newly" or a year, such as 2024, not %s`, raw)
 	}
-	return Target{Level: Newly, Year: y}, nil
+	return &Target{Level: Newly, Year: y}, nil
 }
 
 func (t Target) String() string {
@@ -236,15 +256,15 @@ func (d *Data) Violations(t Target, uses []Use) []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("%s: %s (%s) is %s, beyond the baseline of %s: %s",
-			u.Pos(), Name(u.Key), u.Feature, u.Describe(), t, d.Support(u.Status)))
+			u.Pos(), Name(u.Key), u.Feature, u.describe(), t, d.support(u.Status)))
 	}
 	return lines
 }
 
-// Support lists the first version of each browser that supports s, such as
+// support lists the first version of each browser that supports s, such as
 // "Chrome 111, Chrome Android 111, …, Safari 18, Safari on iOS 18", with
 // "no" for a browser that does not.
-func (d *Data) Support(s Status) string {
+func (d *Data) support(s Status) string {
 	var parts []string
 	for _, b := range d.Browsers {
 		v, ok := s.Support[b.ID]
@@ -266,42 +286,42 @@ type Requirement struct {
 
 // Requirements returns, for each browser in d, the earliest version that
 // supports every use.
-func (d *Data) Requirements(uses []Use) []Requirement {
+func (d *Data) Requirements(uses []Use) ([]Requirement, error) {
 	var reqs []Requirement
 	for _, b := range d.Browsers {
 		r := Requirement{Browser: b}
+		var newest []int
 		for i, u := range uses {
 			v, ok := u.Support[b.ID]
 			if !ok {
 				r.Version, r.By = "", &uses[i]
 				break
 			}
-			v = strings.TrimPrefix(v, "≤")
-			if r.By == nil || compareVersions(v, r.Version) > 0 {
-				r.Version, r.By = v, &uses[i]
+			parts, err := parseVersion(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %s: %w", u.Key, b.ID, err)
+			}
+			if r.By == nil || slices.Compare(parts, newest) > 0 {
+				r.Version, r.By, newest = strings.TrimPrefix(v, "≤"), &uses[i], parts
 			}
 		}
 		reqs = append(reqs, r)
 	}
-	return reqs
+	return reqs, nil
 }
 
-// compareVersions compares versions such as "15.4" and "111" by number.
-func compareVersions(a, b string) int {
-	as, bs := strings.Split(a, "."), strings.Split(b, ".")
-	for i := range max(len(as), len(bs)) {
-		var x, y int
-		if i < len(as) {
-			x, _ = strconv.Atoi(as[i])
+// parseVersion reads a version of web-features, such as "15.4" or "≤79", as
+// its numbers.
+func parseVersion(v string) ([]int, error) {
+	var parts []int
+	for part := range strings.SplitSeq(strings.TrimPrefix(v, "≤"), ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return nil, fmt.Errorf("version %q is not numbers", v)
 		}
-		if i < len(bs) {
-			y, _ = strconv.Atoi(bs[i])
-		}
-		if c := cmp.Compare(x, y); c != 0 {
-			return c
-		}
+		parts = append(parts, n)
 	}
-	return 0
+	return parts, nil
 }
 
 // Sort orders uses by position.
