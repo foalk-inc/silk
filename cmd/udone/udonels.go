@@ -81,9 +81,6 @@ func udonels(ctx context.Context, cacheDir string) (string, error) {
 // udonelsVersion is the release of the udonels at name, or empty when there
 // is none or it does not say.
 func udonelsVersion(ctx context.Context, name string) string {
-	if _, err := os.Stat(name); err != nil {
-		return ""
-	}
 	out, err := exec.CommandContext(ctx, name, "version").Output()
 	if err != nil {
 		return ""
