@@ -5,6 +5,7 @@ package dev
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -57,6 +58,12 @@ type Options struct {
 	// Serve calls it in the background when it starts and after a source
 	// changes, so the page never waits for it. Nil writes none.
 	Types func(ctx context.Context) error
+	// Check type-checks the app, returning one line per error, as udone check
+	// prints them. Serve calls it in the background when it starts and after a
+	// source changes, and prints the errors to Out when they change. Nil
+	// checks nothing.
+	Check func(ctx context.Context) ([]string, error)
+	Out   io.Writer // for the type errors
 }
 
 type styleCompiler interface {
@@ -73,6 +80,7 @@ type server struct {
 	clients *hub
 	refresh bool          // the react-refresh plugin is on
 	types   chan struct{} // asks for Types; one waiting request stands for any number
+	checks  chan struct{} // asks for Check, as types does for Types
 	log     *slog.Logger
 }
 
@@ -110,6 +118,7 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
 		types:   make(chan struct{}, 1),
+		checks:  make(chan struct{}, 1),
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /@udone/ws", s.clients)
@@ -185,9 +194,16 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		return nil
 	})
 	if o.Types != nil {
-		s.askTypes()
+		ask(s.types)
 		g.Go(func() error {
 			s.writeTypes(ctx, o.Types)
+			return nil
+		})
+	}
+	if o.Check != nil {
+		ask(s.checks)
+		g.Go(func() error {
+			s.check(ctx, o.Check, o.Out)
 			return nil
 		})
 	}
@@ -206,15 +222,16 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	return g.Wait()
 }
 
-// askTypes asks for the editor's types to be written again.
-func (s *server) askTypes() {
+// ask asks the loop that waits on asked, writeTypes or check, to go round
+// again.
+func ask(asked chan struct{}) {
 	select {
-	case s.types <- struct{}{}:
+	case asked <- struct{}{}:
 	default: // already asked
 	}
 }
 
-// writeTypes calls write whenever askTypes asks, until ctx is done. A failure
+// writeTypes calls write whenever s.types is asked, until ctx is done. A failure
 // is a warning, given once until it changes: the app runs without the types.
 func (s *server) writeTypes(ctx context.Context, write func(context.Context) error) {
 	var last string
@@ -233,6 +250,60 @@ func (s *server) writeTypes(ctx context.Context, write func(context.Context) err
 			last = err.Error()
 		}
 	}
+}
+
+// maxTypeErrors is how many type errors dev prints; udone check prints all.
+const maxTypeErrors = 10
+
+// check type-checks the app whenever asked, until ctx is done, and prints
+// the type errors to out when they are not those it printed last: the block
+// printed last is the app's errors now. A failure to check is a warning,
+// given once until it changes.
+func (s *server) check(ctx context.Context, check func(context.Context) ([]string, error), out io.Writer) {
+	var printed []string
+	var failed string
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-s.checks:
+		}
+		lines, err := check(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			if err.Error() != failed {
+				s.log.Warn("type check", "err", err)
+			}
+			failed = err.Error()
+			continue
+		}
+		failed = ""
+		if slices.Equal(lines, printed) {
+			continue
+		}
+		if _, err := io.WriteString(out, typeErrors(lines)); err != nil {
+			s.log.Debug("type check", "err", err) // not actionable: the terminal has gone
+		}
+		printed = lines
+	}
+}
+
+// typeErrors is the block dev prints for the app's type errors now.
+func typeErrors(lines []string) string {
+	if len(lines) == 0 {
+		return "type errors now: none\n"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "type errors now: %d\n", len(lines))
+	for _, line := range lines[:min(len(lines), maxTypeErrors)] {
+		b.WriteString("  " + line + "\n")
+	}
+	if more := len(lines) - maxTypeErrors; more > 0 {
+		fmt.Fprintf(&b, "  and %d more; udone check lists them all\n", more)
+	}
+	return b.String()
 }
 
 // localHost reports whether a request's Host names this machine in a way no

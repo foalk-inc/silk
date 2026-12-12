@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `udone check` reports the app's type errors, one a line as `path:line:col: message`, and exits with 1 when there are any, as `go vet` does. TypeScript 7's compiler is built into udone, so it needs no Node.js, no `tsconfig.json` and no `node_modules`, and writes nothing into the app.
+- `udone dev` checks the types too, in the background, and prints the type errors whenever they change, as a block headed `type errors now:`, so the block printed last is where the app stands. The page never waits for it; `-check=false` turns it off.
 
 ### Changed
 

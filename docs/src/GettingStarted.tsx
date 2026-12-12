@@ -123,6 +123,13 @@ export default function GettingStarted() {
         nothing into the app. It resolves imports as <code>dev</code> and <code>build</code>{" "}
         do, so it and the page agree on where each import leads.
       </p>
+      <p data-since="0.5.0">
+        <code>udone dev</code>{" "}
+        checks too, in the background, and prints the errors whenever they change, as{" "}
+        <code>type errors now: 2</code>{" "}
+        followed by the errors: the block printed last is where the app stands. The page never
+        waits for it. <code>-check=false</code> turns it off.
+      </p>
 
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">
