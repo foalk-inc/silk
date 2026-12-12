@@ -163,7 +163,7 @@ func TestMissingRuntime(t *testing.T) {
 
 func TestPrintRequirements(t *testing.T) {
 	transition := baseline.Use{File: "src/main.ts", Line: 8, Col: 12, Status: baseline.Status{
-		Key: "api.Document.startViewTransition", Feature: "View transitions",
+		Key: "api.Document.startViewTransition", Features: []baseline.Feature{{Name: "View transitions"}},
 	}}
 	reqs := []baseline.Requirement{
 		{Browser: baseline.Browser{ID: "chrome", Name: "Chrome"}, Version: "111", By: &transition},

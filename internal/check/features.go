@@ -7,6 +7,7 @@ import (
 	"github.com/foalk-inc/udone/internal/baseline"
 
 	"github.com/foalk-inc/udone/internal/tsgo/ast"
+	"github.com/foalk-inc/udone/internal/tsgo/astnav"
 	"github.com/foalk-inc/udone/internal/tsgo/checker"
 	"github.com/foalk-inc/udone/internal/tsgo/compiler"
 	"github.com/foalk-inc/udone/internal/tsgo/scanner"
@@ -44,6 +45,20 @@ func features(ctx context.Context, program *compiler.Program, app string, d *bas
 	}
 	baseline.Sort(uses)
 	return uses
+}
+
+// FeatureAt returns the status of the feature of the web platform that the
+// identifier at pos in file uses, if any, for an editor to show on hover.
+// program is the app's, as Check or a language server builds it; pos is a
+// byte offset into file's text.
+func FeatureAt(ctx context.Context, program *compiler.Program, file *ast.SourceFile, pos int, d *baseline.Data) (baseline.Status, bool) {
+	id := astnav.GetTouchingPropertyName(file, pos)
+	if id == nil || !ast.IsIdentifier(id) {
+		return baseline.Status{}, false
+	}
+	c, done := program.GetTypeCheckerForFile(ctx, file)
+	defer done()
+	return finder{program: program, checker: c, data: d}.status(id)
 }
 
 type finder struct {

@@ -64,10 +64,26 @@ const configName = ".udone-check.tsconfig.json"
 // Check type-checks the app and finds the features of the web platform it
 // uses.
 func Check(ctx context.Context, c Config) (Result, error) {
+	program, errs, err := newProgram(c)
+	if err != nil || program == nil {
+		return Result{Errors: errs}, err
+	}
+	app := filepath.ToSlash(c.AppDir)
+	all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
+	r := Result{Errors: format(app, compiler.SortAndDeduplicateDiagnostics(all))}
+	if c.Features != nil {
+		r.Uses = features(ctx, program, app, c.Features)
+	}
+	return r, nil
+}
+
+// newProgram is the app's program, or nil with the errors of its options,
+// or nil when the app has no source in src, which leaves nothing to check.
+func newProgram(c Config) (*compiler.Program, []string, error) {
 	app := filepath.ToSlash(c.AppDir)
 	tsconfig, err := tsconfigFor(c, app)
 	if err != nil {
-		return Result{}, err
+		return nil, nil, err
 	}
 	fs := bundled.WrapFS(&overlay{
 		FS:    osvfs.FS(),
@@ -77,23 +93,16 @@ func Check(ctx context.Context, c Config) (Result, error) {
 	})
 	host := compiler.NewCachedFSCompilerHost(app, fs, bundled.LibPath(), nil, nil, nil)
 	config, diags := tsoptions.GetParsedCommandLineOfConfigFile(app+"/"+configName, nil, nil, host, nil)
-	// An app with no source in src has nothing to check.
 	diags = slices.DeleteFunc(diags, func(d *ast.Diagnostic) bool {
 		return d.Code() == diagnostics.No_inputs_were_found_in_config_file_0_Specified_include_paths_were_1_and_exclude_paths_were_2.Code()
 	})
 	if len(diags) > 0 {
-		return Result{Errors: format(app, diags)}, nil
+		return nil, format(app, diags), nil
 	}
 	if len(config.FileNames()) == 0 {
-		return Result{}, nil
+		return nil, nil, nil
 	}
-	program := compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host})
-	all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
-	r := Result{Errors: format(app, compiler.SortAndDeduplicateDiagnostics(all))}
-	if c.Features != nil {
-		r.Uses = features(ctx, program, app, c.Features)
-	}
-	return r, nil
+	return compiler.NewProgram(compiler.ProgramOptions{Config: config, Host: host}), nil, nil
 }
 
 // tsconfigFor is the tsconfig.json for the app at app, as udone compiles it.
