@@ -165,7 +165,10 @@ export default function GettingStarted() {
         <code>package.json</code>, as the templates have it, udone wrote the app's{" "}
         <code>tsconfig.json</code> itself, pointing each import at its types in the cache;{" "}
         <code>tidy</code> wrote it, and <code>dev</code> kept it up to date. From 0.5.0, delete
-        that file and the field: udone says so when it finds the file.
+        that file, which udone says when it finds it, and the field; take{" "}
+        <code>/tsconfig.json</code> out of <code>.gitignore</code>. Aliases in{" "}
+        <code>udone.compilerOptions.paths</code> go into a <code>tsconfig.json</code> of your
+        own, under <code>compilerOptions.paths</code>.
       </p>
     </>
   );
