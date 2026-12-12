@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -49,7 +50,7 @@ var dynamicStyleImport = regexp.MustCompile(`import\("` + regexp.QuoteMeta(style
 // double quotes because it holds none.
 var marked = regexp.MustCompile(`"` + regexp.QuoteMeta(pathMark) + `([^"]*)"`)
 
-// bundled is what bundle wrote.
+// bundled is what bundle made.
 type bundled struct {
 	// script is, relative to the output, the file that holds the app's
 	// modules.
@@ -60,6 +61,41 @@ type bundled struct {
 	// styles are the style sheets the app's modules import, relative to the
 	// app, in the order they apply.
 	styles []string
+	// files are what write writes: code by its name relative to the output.
+	files map[string]string
+	// imports are the package specifiers the modules import, which the
+	// bundle leaves to the import map.
+	imports map[string]bool
+	// rewritten is whether the bundle changed a module's code before esbuild
+	// read it, giving it the env or its own URL, and with it, perhaps, what
+	// the module imports.
+	rewritten bool
+}
+
+// write writes the files of b into outDir.
+func (b *bundled) write(outDir string) error {
+	for _, name := range slices.Sorted(maps.Keys(b.files)) {
+		if err := writeFile(outDir, name, b.files[name]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// covers reports whether made has every package the bundle imports, which
+// spares the build importmap.WalkApp. It cannot stand in for the walk when
+// the bundle rewrote a module, which the walk reads as compiled, nor when
+// made has barrels, whose names the walk reads; then it reports false.
+func (b *bundled) covers(made *importmap.Map) bool {
+	if b.rewritten || len(made.Barrels) > 0 {
+		return false
+	}
+	for specifier := range b.imports {
+		if _, ok := made.Imports[specifier]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // bundle bundles the app's own modules, which the entries reach through
@@ -75,7 +111,7 @@ type bundled struct {
 // The join starts each entry with import(), so that, as with separate
 // scripts, one that awaits at the top or throws does not hold up the next.
 //
-// Every file bundle writes is named by its content, as src/main.1a2b3c4d.js,
+// Every file bundle makes is named by its content, as src/main.1a2b3c4d.js,
 // so that a host can keep it for good; index.html, which names them, is
 // revalidated.
 //
@@ -86,8 +122,10 @@ type bundled struct {
 // file. Not so the packages: they are imports of the one file, so they all
 // load and run before the app's first module, even those only an import()
 // needs.
+//
+// bundle writes nothing; bundled.write does.
 func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir string, entries []string) (*bundled, error) {
-	made := &bundled{entries: map[string]string{}}
+	made := &bundled{entries: map[string]string{}, files: map[string]string{}, imports: map[string]bool{}}
 	relEntries := make([]string, len(entries))
 	for i, entry := range entries {
 		rel, err := filepath.Rel(appDir, entry)
@@ -115,7 +153,7 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 		LegalComments: api.LegalCommentsNone,
 		LogLevel:      api.LogLevelSilent,
 		TsconfigRaw:   compat.Tsconfig(appDir),
-		Plugins:       []api.Plugin{appModules(ctx, c, env, appDir, relEntries)},
+		Plugins:       []api.Plugin{appModules(ctx, c, env, appDir, relEntries, made)},
 	})
 	if len(result.Errors) > 0 {
 		return nil, bundleError(appDir, result.Errors[0])
@@ -133,9 +171,7 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 	code := dynamicStyleImport.ReplaceAllString(string(result.OutputFiles[0].Contents), "Promise.resolve({})")
 	code = relativePaths(code, path.Dir(script))
 	made.script = contentName(script, code)
-	if err := writeFile(outDir, made.script, code); err != nil {
-		return nil, err
-	}
+	made.files[made.script] = code
 	if len(entries) == 1 {
 		made.entries[relEntries[0]] = made.script
 		return made, nil
@@ -145,16 +181,17 @@ func bundle(ctx context.Context, c compiler, env viteenv.Env, appDir, outDir str
 		quotedURL, _ := json.Marshal(relativeURL(path.Dir(out), made.script))
 		code := `import ` + string(quotedURL) + `;`
 		made.entries[entry] = contentName(out, code)
-		if err := writeFile(outDir, made.entries[entry], code); err != nil {
-			return nil, err
-		}
+		made.files[made.entries[entry]] = code
 	}
 	return made, nil
 }
 
 // appModules resolves and loads the app's modules for esbuild, as the
-// browser would find them: by the exact file an import names.
-func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string, entries []string) api.Plugin {
+// browser would find them: by the exact file an import names. It notes in
+// made the packages they import, as importmap.WalkApp finds them, and whether
+// it rewrote one.
+func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string, entries []string, made *bundled) api.Plugin {
+	var mu sync.Mutex
 	return api.Plugin{Name: "app", Setup: func(b api.PluginBuild) {
 		resolve := compat.Resolver(b, appDir)
 		b.OnResolve(api.OnResolveOptions{Filter: `^app$`}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
@@ -186,6 +223,11 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 				return api.OnResolveResult{}, fmt.Errorf("%s imports %q, which is not a file of the app", importer, args.Path)
 			case !ok:
 				// Packages, for the import map, and URLs.
+				if !strings.HasPrefix(args.Path, ".") && !strings.HasPrefix(args.Path, "/") && !strings.Contains(args.Path, "://") {
+					mu.Lock()
+					made.imports[args.Path] = true
+					mu.Unlock()
+				}
 				return api.OnResolveResult{Path: args.Path, External: true}, nil
 			}
 			// As dev serves the app's modules: see compat.Rewrite.
@@ -239,6 +281,7 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 			if importmap.Compiled(filepath.Ext(args.Path)) {
 				code, err = c.Compile(ctx, filepath.Base(args.Path), source)
 			}
+			compiled := code
 			if err == nil {
 				code, err = env.Module(filepath.ToSlash(rel), code)
 			}
@@ -247,6 +290,11 @@ func appModules(ctx context.Context, c compiler, env viteenv.Env, appDir string,
 			}
 			if err != nil {
 				return api.OnLoadResult{}, fmt.Errorf("%s: %w", filepath.ToSlash(rel), err)
+			}
+			if code != compiled {
+				mu.Lock()
+				made.rewritten = true
+				mu.Unlock()
 			}
 			// It is a module, as the browser runs it, though it has no import
 			// or export: else esbuild takes one that names module or exports,
@@ -391,8 +439,8 @@ func writeFile(outDir, rel, code string) error {
 	return os.WriteFile(target, []byte(code), 0o644)
 }
 
-// cachedCompiler compiles each file once, though the build reads the app's
-// modules twice: to check the import map, then to bundle them.
+// cachedCompiler compiles each file once, though the build may read the
+// app's modules twice: to bundle them, then to check the import map.
 //
 // If c says what its output depends on besides the file, by a CacheKey
 // method, and dir and esbuild are not empty, it also keeps what c compiles in
