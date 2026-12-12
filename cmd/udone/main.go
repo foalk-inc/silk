@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"github.com/foalk-inc/udone/internal/build"
+	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
 	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
@@ -86,6 +87,7 @@ Usage:
   udone new [flags] DIR      write a new app into DIR (-template react, preact or solid)
   udone dev [flags] [DIR]    serve the app for development
   udone build [flags] [DIR]  write static files for production
+  udone check [flags] [DIR]  report the app's type errors
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -95,12 +97,12 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "tidy"}
+var commands = []string{"new", "dev", "build", "check", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose                                     bool
+	update, verbose, check                              bool
 }
 
 func main() {
@@ -138,12 +140,19 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
+	if errors.Is(err, errTypeErrors) {
+		return 1 // check has printed them
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
 		return 1
 	}
 	return 0
 }
+
+// errTypeErrors is what check returns once it has printed the app's type
+// errors: the exit status says it, as go vet's does.
+var errTypeErrors = errors.New("type errors")
 
 // upgradeSelf replaces this binary with the release of wanted, or the latest
 // when it is empty.
@@ -224,6 +233,7 @@ func parse(args []string, stderr io.Writer) (config, error) {
 	case "dev":
 		set.StringVar(&cfg.addr, "addr", "127.0.0.1:5199", "listen address")
 		set.StringVar(&cfg.cdn, "cdn", "https://cdn.jsdelivr.net/npm/", "where the browser loads packages that are not cached")
+		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -351,7 +361,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	var styles interface {
 		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 	}
-	if pin != nil && frozen {
+	if pin != nil && frozen && cfg.command != "check" { // check compiles no styles
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
@@ -368,7 +378,30 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
+	// typeCheck is udone check's, for check and for dev.
+	typeCheck := func(ctx context.Context) ([]string, error) {
+		pkgDir := treeDir(cacheDir, lockID)
+		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
+			return nil, err
+		}
+		return check.Check(ctx, check.Config{
+			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxImportSource(development),
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins,
+		})
+	}
 	switch cfg.command {
+	case "check":
+		lines, err := typeCheck(ctx)
+		if err != nil {
+			return err
+		}
+		for _, line := range lines {
+			fmt.Println(line)
+		}
+		if len(lines) > 0 {
+			return errTypeErrors
+		}
+		return nil
 	case "build":
 		out := cfg.out
 		if out == "" {
@@ -411,9 +444,14 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				return writeEditor(ctx, client, development, declared, packages, appDir, cacheDir, pkgDir)
 			}
 		}
+		var checkTypes func(context.Context) ([]string, error)
+		if cfg.check {
+			checkTypes = typeCheck
+		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log, Types: types,
+			Check: checkTypes, Out: os.Stdout,
 		})
 	}
 

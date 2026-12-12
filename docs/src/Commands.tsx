@@ -4,6 +4,7 @@ import CodeBlock from "./components/CodeBlock.tsx";
 const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
+udone check [flags] [DIR]
 udone tidy [flags] [DIR]
 udone version`;
 
@@ -28,6 +29,12 @@ const commands: readonly Command[] = [
     name: "tidy",
     body:
       "Makes dependencies in package.json match what src imports, then locks and records them: fetches and verifies the packages, then writes js.lock and js.importmap.json. A package js.lock already holds keeps its version; a new one gets the newest version old enough. With -u, every package is resolved again, to the newest version package.json allows: the only way versions you already have go up. devDependencies are left alone. Run it after changing package.json by hand.",
+  },
+  {
+    name: "check",
+    body:
+      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. TypeScript 7's compiler is built into udone. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does.",
+    since: "0.5.0",
   },
   {
     name: "upgrade",
@@ -68,6 +75,13 @@ const flags = [
     name: "-addr",
     value: "host:port",
     body: "dev only: where it listens. Default: 127.0.0.1:5199.",
+  },
+  {
+    name: "-check",
+    value: "=false",
+    body:
+      "dev only: check no types. Otherwise dev checks them as udone check does, when it starts and after each change, without making the page wait, and prints the type errors now whenever they change: up to 10, then how many more. The block printed last is the app's errors now.",
+    since: "0.5.0",
   },
   { name: "-out", value: "dir", body: "build only: where it writes. Default: DIR/dist." },
   {
@@ -121,12 +135,12 @@ export default function Commands() {
         <For each={flags}>
           {(flag) => (
             <>
-              <dt>
+              <dt data-since={"since" in flag ? flag.since : undefined}>
                 <code>
                   {flag.name} {flag.value}
                 </code>
               </dt>
-              <dd>{flag.body}</dd>
+              <dd data-since={"since" in flag ? flag.since : undefined}>{flag.body}</dd>
             </>
           )}
         </For>

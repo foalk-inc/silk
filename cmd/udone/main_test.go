@@ -75,15 +75,23 @@ func TestParse(t *testing.T) {
 		"unknown":      {args: []string{"install"}, wantErr: `unknown command "install"`},
 		"dev here": {
 			args: []string{"dev"},
-			want: config{command: "dev", app: ".", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", addr: "127.0.0.1:5199", minAge: 24 * time.Hour},
+			want: config{command: "dev", app: ".", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", addr: "127.0.0.1:5199", minAge: 24 * time.Hour, check: true},
 		},
 		"dev with flags and a directory": {
 			args: []string{"dev", "-addr", ":3000", "-cache", "/c", "my-app"},
-			want: config{command: "dev", app: "my-app", cache: "/c", cdn: "https://cdn.jsdelivr.net/npm/", addr: ":3000", minAge: 24 * time.Hour},
+			want: config{command: "dev", app: "my-app", cache: "/c", cdn: "https://cdn.jsdelivr.net/npm/", addr: ":3000", minAge: 24 * time.Hour, check: true},
+		},
+		"dev without checking": {
+			args: []string{"dev", "-check=false"},
+			want: config{command: "dev", app: ".", cache: "/cache", cdn: "https://cdn.jsdelivr.net/npm/", addr: "127.0.0.1:5199", minAge: 24 * time.Hour},
 		},
 		"new": {
 			args: []string{"new", "-template", "solid", "my-app"},
 			want: config{command: "new", app: "my-app", cache: "/cache", template: "solid", minAge: 24 * time.Hour},
+		},
+		"check": {
+			args: []string{"check", "my-app"},
+			want: config{command: "check", app: "my-app", cache: "/cache", minAge: 24 * time.Hour},
 		},
 		"new without a directory":  {args: []string{"new"}, wantErr: "usage: udone new"},
 		"flag after the directory": {args: []string{"build", "my-app", "-out", "x"}, wantErr: "flags before it"},

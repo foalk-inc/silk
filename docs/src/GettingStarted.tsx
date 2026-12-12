@@ -116,6 +116,23 @@ export default function GettingStarted() {
         <code>@import</code> them from your CSS with the <code>tailwind</code> plugin.
       </p>
 
+      <h2 data-since="0.5.0">Type errors</h2>
+      <p data-since="0.5.0">
+        <code>udone check</code>{" "}
+        prints the app's type errors, one a line as <code>path:line:col: message</code>, and exits
+        with 1 when there are any. TypeScript 7's compiler is built into udone, so it needs no
+        Node.js, no <code>tsconfig.json</code> and no <code>node_modules</code>, and it writes
+        nothing into the app. It resolves imports as <code>dev</code> and <code>build</code>{" "}
+        do, so it and the page agree on where each import leads.
+      </p>
+      <p data-since="0.5.0">
+        <code>udone dev</code>{" "}
+        checks too, in the background, and prints the errors whenever they change, as{" "}
+        <code>type errors now: 2</code>{" "}
+        followed by the errors: the block printed last is where the app stands. The page never
+        waits for it. <code>-check=false</code> turns it off.
+      </p>
+
       <h2 data-since="0.4.0">Types in your editor</h2>
       <p data-since="0.4.0">
         Your <code>tsconfig.json</code> is yours: commit it, with your aliases and options. Have it
