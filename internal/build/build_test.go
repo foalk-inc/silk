@@ -559,7 +559,9 @@ func packageTree(tb testing.TB, app string, contents map[string]string) string {
 		} else if !ok {
 			content = `export const file = "` + file + `";`
 		}
-		apptest.Write(tb, filepath.Join(tree, filepath.FromSlash(importmap.TreePath(file))), content)
+		treePath, err := importmap.TreePath(file)
+		require.NoError(tb, err)
+		apptest.Write(tb, filepath.Join(tree, filepath.FromSlash(treePath)), content)
 		made.Production.Integrity[file] = integrity([]byte(content))
 	}
 	_, err = importmap.Write(name, &made)

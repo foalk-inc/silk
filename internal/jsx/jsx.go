@@ -44,7 +44,7 @@ func (c Compiler) Compile(ctx context.Context, name string, source []byte) (stri
 	if len(result.Errors) > 0 {
 		return "", errors.New(result.Errors[0].Text)
 	}
-	if c.Refresh {
+	if c.Refresh && !c.Production {
 		return withRefresh(string(result.Code)), nil
 	}
 	return string(result.Code), nil

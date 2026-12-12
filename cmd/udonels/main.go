@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -68,6 +69,9 @@ func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	browsers := set.Bool("browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
 	envFile := set.String("env", "", `"-": the app as udone env writes it, on the standard input, as udone check gives it. Default: ask udone env`)
 	if err := set.Parse(args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, nil
+		}
 		return exitFailed, err
 	}
 	if set.NArg() > 1 {
@@ -101,6 +105,9 @@ func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	set.SetOutput(os.Stderr)
 	set.Bool("stdio", true, "talk over standard input and output, the only way it talks; for editors that pass it")
 	if err := set.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0, nil
+		}
 		return exitFailed, err
 	}
 	if set.NArg() > 1 {
@@ -118,10 +125,11 @@ func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
 	// With web-features, for the Baseline in hovers. Without it, as when it
 	// cannot be fetched, the server still serves the types.
 	env, err := readEnv(ctx, "", dir, true, stdin)
+	if err != nil && ctx.Err() == nil {
+		env, err = readEnv(ctx, "", dir, false, stdin)
+	}
 	if err != nil {
-		if env, err = readEnv(ctx, "", dir, false, stdin); err != nil {
-			return exitFailed, err
-		}
+		return exitFailed, err
 	}
 	var features *baseline.Data
 	if env.WebFeatures != "" {
@@ -152,13 +160,24 @@ func readEnv(ctx context.Context, file, dir string, webFeatures bool, stdin io.R
 	udone := os.Getenv("UDONE")
 	if udone == "" {
 		udone = "udone"
+		if exe, err := os.Executable(); err == nil {
+			beside := filepath.Join(filepath.Dir(exe), "udone")
+			if filepath.Ext(exe) == ".exe" {
+				beside += ".exe"
+			}
+			if info, err := os.Stat(beside); err == nil && !info.IsDir() {
+				udone = beside
+			}
+		}
 	}
 	args := []string{"env"}
 	if webFeatures {
 		args = append(args, "-web-features")
 	}
-	cmd := exec.CommandContext(ctx, udone, append(args, dir)...)
-	cmd.Stderr = os.Stderr // never stdout, which is the editor's in the server
+	cmd := exec.CommandContext(ctx, udone, append(args, "--", dir)...)
+	if !webFeatures {
+		cmd.Stderr = os.Stderr // never stdout, which is the editor's in the server
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		return appenv.Env{}, fmt.Errorf("udone env: %w", err)

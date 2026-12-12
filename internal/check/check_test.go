@@ -211,3 +211,21 @@ console.log(useState(0), createRoot, jsx, useShim);`})
 		})
 	}
 }
+
+func TestCheck_BuiltinCSSAssetAndViteEnv(t *testing.T) {
+	app := apptest.App(t, map[string]string{
+		"src/style.css": "body { color: red; }\n",
+		"src/logo.svg":  "<svg/>\n",
+		"src/main.ts": `import "./style.css";
+import logo from "./logo.svg";
+export const x: string = logo + import.meta.env.MODE;
+`,
+	})
+	got, err := check.Check(t.Context(), check.Config{
+		AppDir:  filepath.ToSlash(app),
+		PkgDir:  filepath.ToSlash(t.TempDir()),
+		Plugins: []string{"vite-env"},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, got.Errors)
+}

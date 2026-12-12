@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/tetratelabs/wazero"
@@ -25,20 +26,26 @@ import (
 // call; Compile talks to one long-lived instance, one file at a time.
 type Helper struct {
 	runtime wazero.Runtime
+	cache   wazero.CompilationCache
 	module  wazero.CompiledModule
+	ctx     context.Context
 
 	mu     sync.Mutex // guards the long-lived compile instance
+	closed bool
 	stdin  io.WriteCloser
 	stdout *bufio.Reader
 	done   chan struct{} // closed when the compile instance has exited
 }
 
 // New compiles the module binary, caching the machine code in cacheDir when
-// it is not empty, and starts the compile instance. Close releases it.
+// it is not empty. The compile instance is started lazily on first Compile.
+// Close releases it.
 func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) (*Helper, error) {
 	config := wazero.NewRuntimeConfig()
+	var cache wazero.CompilationCache
 	if cacheDir != "" {
-		cache, err := wazero.NewCompilationCacheWithDir(cacheDir)
+		var err error
+		cache, err = wazero.NewCompilationCacheWithDir(cacheDir)
 		if err != nil {
 			return nil, fmt.Errorf("wasm cache: %w", err)
 		}
@@ -48,17 +55,28 @@ func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) 
 	start := time.Now()
 	module, err := compile(ctx, runtime, binary)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(ctx))
+		var cerr error
+		if cache != nil {
+			cerr = cache.Close(ctx)
+		}
+		return nil, errors.Join(fmt.Errorf("compile wasm: %w", err), runtime.Close(ctx), cerr)
 	}
 	log.Debug("wasm loaded", "took", time.Since(start).Round(time.Millisecond))
+	return &Helper{runtime: runtime, cache: cache, module: module, ctx: ctx}, nil
+}
 
+func (h *Helper) startServe() {
+	if h.stdin != nil {
+		return
+	}
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
-	h := &Helper{runtime: runtime, module: module, stdin: stdinW, stdout: bufio.NewReader(stdoutR), done: make(chan struct{})}
+	done := make(chan struct{})
+	h.stdin, h.stdout, h.done = stdinW, bufio.NewReader(stdoutR), done
 	go func() {
-		defer close(h.done)
+		defer close(done)
 		// The instance runs until its stdin closes, or the runtime does.
-		_, err := runtime.InstantiateModule(ctx, module, wazero.NewModuleConfig().WithName("").
+		_, err := h.runtime.InstantiateModule(h.ctx, h.module, wazero.NewModuleConfig().WithName("").
 			WithArgs("udone-solid", "serve").WithStdin(stdinR).WithStdout(stdoutW).WithStderr(os.Stderr))
 		exited := errors.New("compiler exited")
 		if err != nil {
@@ -67,7 +85,6 @@ func New(ctx context.Context, binary []byte, cacheDir string, log *slog.Logger) 
 		stdoutW.CloseWithError(exited)
 		stdinR.CloseWithError(exited)
 	}()
-	return h, nil
 }
 
 func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero.CompiledModule, error) {
@@ -81,22 +98,37 @@ func compile(ctx context.Context, runtime wazero.Runtime, binary []byte) (wazero
 // ends at the end of its input; it is only stopped by force when ctx is done
 // first, since closing the runtime under a running instance races with it.
 func (h *Helper) Close(ctx context.Context) error {
-	err := h.stdin.Close()
-	select {
-	case <-h.done:
-	case <-ctx.Done():
+	h.mu.Lock()
+	h.closed = true
+	stdin, done := h.stdin, h.done
+	h.mu.Unlock()
+	var err error
+	if stdin != nil {
+		err = stdin.Close()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
 	}
 	err = errors.Join(err, h.runtime.Close(context.WithoutCancel(ctx)))
-	<-h.done
+	if done != nil {
+		<-done
+	}
+	if h.cache != nil {
+		err = errors.Join(err, h.cache.Close(context.WithoutCancel(ctx)))
+	}
 	return err
 }
 
 // Resolve runs the resolver on one JSON request and returns its JSON answer.
 func (h *Helper) Resolve(ctx context.Context, request []byte) ([]byte, error) {
 	var out, errOut bytes.Buffer
-	_, err := h.runtime.InstantiateModule(ctx, h.module, wazero.NewModuleConfig().WithName("").
+	mod, err := h.runtime.InstantiateModule(ctx, h.module, wazero.NewModuleConfig().WithName("").
 		WithArgs("udone-solid", "resolve").WithStdin(bytes.NewReader(request)).
 		WithStdout(&out).WithStderr(&errOut))
+	if mod != nil {
+		err = errors.Join(err, mod.Close(ctx))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("resolve: %w: %s", err, errOut.String())
 	}
@@ -125,11 +157,21 @@ func (p Production) Compile(ctx context.Context, name string, source []byte) (st
 // abandoned on cancellation, since its answer must still be read before the
 // next file.
 func (h *Helper) compileSource(ctx context.Context, name string, source []byte, production bool) (string, error) {
+	if strings.ContainsAny(name, "\t\n\r") {
+		return "", fmt.Errorf("invalid source name %q", name)
+	}
+	if !utf8.Valid(source) {
+		return "", fmt.Errorf("%s: invalid UTF-8", name)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.closed {
+		return "", errors.New("compiler closed")
+	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+	h.startServe()
 	mode := ""
 	if production {
 		mode = "\tproduction"

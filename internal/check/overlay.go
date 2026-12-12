@@ -2,6 +2,9 @@ package check
 
 import (
 	"errors"
+	"io/fs"
+	stdpath "path"
+	"slices"
 	"strings"
 	"time"
 
@@ -65,11 +68,58 @@ func (o *overlay) ReadFile(path string) (string, bool) {
 
 func (o *overlay) DirectoryExists(path string) bool { return o.FS.DirectoryExists(o.real(path)) }
 
-func (o *overlay) Stat(path string) vfs.FileInfo { return o.FS.Stat(o.real(path)) }
+func (o *overlay) Stat(path string) vfs.FileInfo {
+	if content, ok := o.memory(path); ok {
+		return memoryFileInfo{name: stdpath.Base(path), size: int64(len(content))}
+	}
+	return o.FS.Stat(o.real(path))
+}
+
+func (o *overlay) GetAccessibleEntries(path string) vfs.Entries {
+	entries := o.FS.GetAccessibleEntries(o.real(path))
+	if o.same(path, o.app) {
+		for name := range o.files {
+			dir := stdpath.Dir(name)
+			if o.same(dir, o.app) {
+				base := stdpath.Base(name)
+				if !slices.Contains(entries.Files, base) {
+					entries.Files = append(entries.Files, base)
+				}
+			}
+		}
+		if o.tree != "" && o.FS.DirectoryExists(o.tree) && !slices.Contains(entries.Directories, "node_modules") {
+			entries.Directories = append(entries.Directories, "node_modules")
+		}
+	}
+	return entries
+}
 
 func (o *overlay) WalkDir(root string, walkFn vfs.WalkDirFunc) error {
-	return o.FS.WalkDir(o.real(root), walkFn)
+	realRoot := o.real(root)
+	if realRoot == root {
+		return o.FS.WalkDir(root, walkFn)
+	}
+	return o.FS.WalkDir(realRoot, func(p string, d vfs.DirEntry, err error) error {
+		if o.same(p, o.tree) {
+			p = o.app + "/node_modules"
+		} else if len(p) > len(o.tree) && p[len(o.tree)] == '/' && o.same(p[:len(o.tree)], o.tree) {
+			p = o.app + "/node_modules" + p[len(o.tree):]
+		}
+		return walkFn(p, d, err)
+	})
 }
+
+type memoryFileInfo struct {
+	name string
+	size int64
+}
+
+func (m memoryFileInfo) Name() string       { return m.name }
+func (m memoryFileInfo) Size() int64        { return m.size }
+func (m memoryFileInfo) Mode() fs.FileMode  { return 0o444 }
+func (m memoryFileInfo) ModTime() time.Time { return time.Time{} }
+func (m memoryFileInfo) IsDir() bool        { return false }
+func (m memoryFileInfo) Sys() any           { return nil }
 
 // Realpath leaves a path below the app's node_modules as it is. Were the app
 // to have a node_modules of its own, such as pnpm's of links, the real one
