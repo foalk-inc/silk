@@ -215,8 +215,54 @@ func TestRequirements_VersionNotNumbers(t *testing.T) {
 }
 
 func TestName(t *testing.T) {
-	assert.Equal(t, "Document.startViewTransition", baseline.Name("api.Document.startViewTransition"))
-	assert.Equal(t, "Array.at", baseline.Name("javascript.builtins.Array.at"))
-	assert.Equal(t, "ResizeObserver()", baseline.Name("api.ResizeObserver.ResizeObserver"))
-	assert.Equal(t, "structuredClone", baseline.Name("api.structuredClone"))
+	tests := map[string]string{
+		"api.Document.startViewTransition":        "Document.startViewTransition",
+		"javascript.builtins.Array.at":            "Array.at",
+		"api.ResizeObserver.ResizeObserver":       "ResizeObserver()",
+		"api.structuredClone":                     "structuredClone",
+		"css.properties.display":                  "display",
+		"css.properties.display.grid":             "display: grid",
+		"css.at-rules.starting-style":             "@starting-style",
+		"css.at-rules.media.prefers-color-scheme": "@media prefers-color-scheme",
+		"css.at-rules.font-face.font-display":     "@font-face font-display",
+		"css.selectors.has":                       ":has",
+		"css.selectors.nesting":                   "&",
+		"css.types.color.color-mix":               "color-mix()",
+		"css.types.clamp":                         "clamp()",
+		"css.something-new.x":                     "css.something-new.x",
+	}
+	for key, want := range tests {
+		t.Run(key, func(t *testing.T) {
+			assert.Equal(t, want, baseline.Name(key))
+		})
+	}
+}
+
+func TestStatus_Title(t *testing.T) {
+	tests := map[string]struct {
+		status baseline.Status
+		want   string
+	}{
+		"the key, then its feature": {
+			status: baseline.Status{Key: "api.Document.startViewTransition", Features: []baseline.Feature{{Name: "View transitions"}}},
+			want:   "Document.startViewTransition (View transitions)",
+		},
+		"the key, then each of its features": {
+			status: baseline.Status{Key: "api.HTMLMediaElement.play", Features: []baseline.Feature{{Name: "Audio"}, {Name: "Video"}}},
+			want:   "HTMLMediaElement.play (Audio, Video)",
+		},
+		"the key alone, where its feature is named the same": {
+			status: baseline.Status{Key: "css.at-rules.starting-style", Features: []baseline.Feature{{Name: "@starting-style"}}},
+			want:   "@starting-style",
+		},
+		"the key alone, with no feature": {
+			status: baseline.Status{Key: "css.properties.display"},
+			want:   "display",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.status.Title())
+		})
+	}
 }

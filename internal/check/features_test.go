@@ -33,7 +33,11 @@ const data = `{
     "api.ResizeObserver.observe": {"kind": "feature", "name": "api.ResizeObserver.observe", "status": {"by_compat_key": {"api.ResizeObserver.observe": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "javascript.builtins.Array.at": {"kind": "feature", "name": "javascript.builtins.Array.at", "status": {"by_compat_key": {"javascript.builtins.Array.at": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "javascript.builtins.TypedArray.at": {"kind": "feature", "name": "javascript.builtins.TypedArray.at", "status": {"by_compat_key": {"javascript.builtins.TypedArray.at": {"baseline": "high", "support": {"chrome": "1"}}}}},
-    "javascript.builtins.Object.groupBy": {"kind": "feature", "name": "javascript.builtins.Object.groupBy", "status": {"by_compat_key": {"javascript.builtins.Object.groupBy": {"baseline": "high", "support": {"chrome": "1"}}}}}
+    "javascript.builtins.Object.groupBy": {"kind": "feature", "name": "javascript.builtins.Object.groupBy", "status": {"by_compat_key": {"javascript.builtins.Object.groupBy": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.properties.display": {"kind": "feature", "name": "css.properties.display", "status": {"by_compat_key": {"css.properties.display": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.properties.display.grid": {"kind": "feature", "name": "css.properties.display.grid", "status": {"by_compat_key": {"css.properties.display.grid": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.selectors.has": {"kind": "feature", "name": "css.selectors.has", "status": {"by_compat_key": {"css.selectors.has": {"baseline": "high", "support": {"chrome": "1"}}}}},
+    "css.at-rules.apply": {"kind": "feature", "name": "css.at-rules.apply", "status": {"by_compat_key": {"css.at-rules.apply": {"baseline": "high", "support": {"chrome": "1"}}}}}
   }
 }`
 
@@ -139,6 +143,54 @@ func TestCheck_NoFeatures(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Nil(t, got.Uses, "without data, nothing is looked up")
+}
+
+func TestCheck_Styles(t *testing.T) {
+	tests := map[string]struct {
+		files map[string]string
+		want  []string // "file:line:col key"
+	}{
+		"style sheets beside the code, sorted with it": {
+			files: map[string]string{
+				"src/main.ts":    "fetch(\"/\");\nexport {};",
+				"src/app.css":    ".a { display: grid }",
+				"src/b/b.css":    ".b:has(img) {}",
+				"src/.cache.css": ".c { display: grid }",
+				"public/x.css":   ".d { display: grid }",
+			},
+			want: []string{"src/app.css:1:6 css.properties.display", "src/app.css:1:15 css.properties.display.grid", "src/b/b.css:1:3 css.selectors.has", "src/main.ts:1:1 api.fetch"},
+		},
+		"an app of style sheets alone": {
+			files: map[string]string{"src/app.css": ".a { display: grid }"},
+			want:  []string{"src/app.css:1:6 css.properties.display", "src/app.css:1:15 css.properties.display.grid"},
+		},
+		"Tailwind's @apply, in a sheet Tailwind compiles through an @import": {
+			files: map[string]string{
+				"src/index.css": "@import \"./theme.css\";\n.a { @apply flex; }",
+				"src/theme.css": "@import \"tailwindcss\";",
+			},
+			want: nil,
+		},
+		"CSS's @apply, in a sheet Tailwind does not compile": {
+			files: map[string]string{"src/app.css": ".a { @apply --b; }"},
+			want:  []string{"src/app.css:1:6 css.at-rules.apply"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			app := apptest.App(t, tt.files)
+
+			got, err := check.Check(t.Context(), check.Config{AppDir: app, PkgDir: t.TempDir(), Features: features(t)})
+
+			require.NoError(t, err)
+			assert.Empty(t, got.Errors)
+			var uses []string
+			for _, u := range got.Uses {
+				uses = append(uses, fmt.Sprintf("%s:%d:%d %s", u.File, u.Line, u.Col, u.Key))
+			}
+			assert.Equal(t, tt.want, uses)
+		})
+	}
 }
 
 func TestFeatureAt(t *testing.T) {
