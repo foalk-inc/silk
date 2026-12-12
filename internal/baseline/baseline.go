@@ -84,6 +84,10 @@ type Browser struct {
 type Data struct {
 	Browsers []Browser // in the order of web-features
 	keys     map[string]Status
+	// cssFunctions are the keys of CSS's functions, by name: browser-compat-data
+	// puts each among the types, as "css.types.color.color-mix", so the
+	// shortest key a name ends is taken, "css.types.round" for round().
+	cssFunctions map[string]string
 }
 
 // Load reads web-features' data.json.
@@ -161,6 +165,17 @@ func Parse(content []byte) (*Data, error) {
 			}
 		}
 	}
+	d.cssFunctions = map[string]string{}
+	for key := range d.keys {
+		rest, ok := strings.CutPrefix(key, "css.types.")
+		if !ok {
+			continue
+		}
+		name := rest[strings.LastIndexByte(rest, '.')+1:]
+		if old, ok := d.cssFunctions[name]; !ok || len(key) < len(old) || len(key) == len(old) && key < old {
+			d.cssFunctions[name] = key
+		}
+	}
 	return d, nil
 }
 
@@ -174,14 +189,42 @@ func (d *Data) Lookup(key string) (Status, bool) {
 }
 
 // Name is how key is written in code, such as "Document.startViewTransition"
-// for "api.Document.startViewTransition", or "ResizeObserver()" for its
-// constructor, "api.ResizeObserver.ResizeObserver".
+// for "api.Document.startViewTransition", "ResizeObserver()" for its
+// constructor, "api.ResizeObserver.ResizeObserver", "display: grid" for
+// "css.properties.display.grid" or "color-mix()" for
+// "css.types.color.color-mix".
 func Name(key string) string {
+	if strings.HasPrefix(key, "css.") {
+		return cssName(key)
+	}
 	name := strings.TrimPrefix(strings.TrimPrefix(key, "api."), "javascript.builtins.")
 	if owner, member, ok := strings.Cut(name, "."); ok && owner == member {
 		return owner + "()"
 	}
 	return name
+}
+
+// cssName is how a key of CSS is written in a style sheet, or the key itself
+// for a group it does not know.
+func cssName(key string) string {
+	group, name, _ := strings.Cut(strings.TrimPrefix(key, "css."), ".")
+	switch group {
+	case "properties":
+		if property, keyword, ok := strings.Cut(name, "."); ok {
+			return property + ": " + keyword
+		}
+		return name
+	case "at-rules":
+		return "@" + strings.Replace(name, ".", " ", 1)
+	case "selectors":
+		if name == "nesting" {
+			return "&"
+		}
+		return ":" + name
+	case "types":
+		return name[strings.LastIndex(name, ".")+1:] + "()"
+	}
+	return key
 }
 
 // describe says how available s is, such as "Baseline 2025 (newly

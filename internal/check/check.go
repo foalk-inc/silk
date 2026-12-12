@@ -65,14 +65,25 @@ const configName = ".udone-check.tsconfig.json"
 // uses.
 func Check(ctx context.Context, c Config) (Result, error) {
 	program, errs, err := newProgram(c)
-	if err != nil || program == nil {
-		return Result{Errors: errs}, err
+	if err != nil {
+		return Result{}, err
 	}
+	r := Result{Errors: errs}
 	app := filepath.ToSlash(c.AppDir)
-	all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
-	r := Result{Errors: format(app, compiler.SortAndDeduplicateDiagnostics(all))}
+	if program != nil {
+		all := compiler.GetDiagnosticsOfAnyProgram(ctx, program, nil, false, program.GetBindDiagnostics, program.GetSemanticDiagnostics)
+		r.Errors = format(app, compiler.SortAndDeduplicateDiagnostics(all))
+		if c.Features != nil {
+			r.Uses = features(ctx, program, app, c.Features)
+		}
+	}
 	if c.Features != nil {
-		r.Uses = features(ctx, program, app, c.Features)
+		uses, err := styleFeatures(c.AppDir, c.Features)
+		if err != nil {
+			return Result{}, err
+		}
+		r.Uses = append(r.Uses, uses...)
+		baseline.Sort(r.Uses)
 	}
 	return r, nil
 }
