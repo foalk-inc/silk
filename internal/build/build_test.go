@@ -525,6 +525,65 @@ func TestBuild_Record(t *testing.T) {
 	}
 }
 
+func TestBuild_RecordWalked(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute) // the first test may compile the WASM
+	defer cancel()
+	tests := map[string]struct {
+		files   map[string]string
+		plugins []string
+	}{
+		// The bundle fails, but the record's error is the one to fix first.
+		"beside a bundle error": {files: map[string]string{
+			"src/main.tsx":     `import "greet"; import "other"; import "./a.module.css";`,
+			"src/a.module.css": `.a {}`,
+		}},
+		// The env drops the import from the bundle; the walk still finds it.
+		"only where the env is not": {
+			files:   map[string]string{"src/main.tsx": `import "greet"; if (import.meta.env.DEV) import("other");`},
+			plugins: []string{"vite-env"},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			tt.files["index.html"] = testPage
+			app := testBuildApp(t, tt.files)
+			recordPath := filepath.Join(app, "js.importmap.json")
+			made, err := importmap.Read(recordPath)
+			require.NoError(t, err)
+			made.Plugins = tt.plugins
+			_, err = importmap.Write(recordPath, &made)
+			require.NoError(t, err)
+
+			err = build(t, ctx, wasmtest.Helper(t).Production(), nil, app, filepath.Join(app, "dist"), importmap.LockID([]byte(testLock)), tt.plugins)
+
+			assert.ErrorContains(t, err, "does not cover other; run udone tidy")
+			assert.NoDirExists(t, filepath.Join(app, "dist"), "a failed check must write nothing")
+		})
+	}
+}
+
+func TestBundled_Covers(t *testing.T) {
+	record := &importmap.Map{Imports: map[string]string{"greet": "greet@1.0.0/index.js"}}
+	tests := map[string]struct {
+		scripts *bundled
+		made    *importmap.Map
+		want    bool
+	}{
+		"covered":      {scripts: &bundled{imports: map[string]bool{"greet": true}}, made: record, want: true},
+		"not covering": {scripts: &bundled{imports: map[string]bool{"greet": true, "other": true}}, made: record},
+		"rewritten":    {scripts: &bundled{imports: map[string]bool{"greet": true}, rewritten: true}, made: record},
+		"with barrels": {scripts: &bundled{imports: map[string]bool{"greet": true}}, made: &importmap.Map{
+			Imports: record.Imports,
+			Barrels: map[string]importmap.Barrel{"greet": {Names: []string{"hello"}}},
+		}},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.scripts.covers(tt.made))
+		})
+	}
+}
+
 func TestClearOut(t *testing.T) {
 	tests := map[string]struct {
 		out      string // relative to a directory holding "app"
