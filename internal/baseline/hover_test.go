@@ -96,7 +96,7 @@ Limited availability: not in every browser of Baseline
 		},
 		"no dates": {
 			key: "api.Undated",
-			want: `**Undated** · Undated
+			want: `**Undated**
 
 Baseline: widely available
 

@@ -56,6 +56,18 @@ type Status struct {
 	Support map[string]string
 }
 
+// Title is how a message names s: its key as written in code, then its
+// features, such as "Document.startViewTransition (View transitions)", or
+// the key alone where the features' names say the same, as for
+// "@starting-style".
+func (s Status) Title() string {
+	name, features := Name(s.Key), s.FeatureNames()
+	if features == "" || features == name {
+		return name
+	}
+	return name + " (" + features + ")"
+}
+
 // Feature is a web feature of web-features.
 type Feature struct {
 	ID          string   // such as "view-transitions"
@@ -328,8 +340,8 @@ func (d *Data) Violations(t Target, uses []Use) []string {
 		if t.Allows(u.Status) {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("%s: %s (%s) is %s, beyond the baseline of %s: %s",
-			u.Pos(), Name(u.Key), u.FeatureNames(), u.describe(), t, d.support(u.Status)))
+		lines = append(lines, fmt.Sprintf("%s: %s is %s, beyond the baseline of %s: %s",
+			u.Pos(), u.Title(), u.describe(), t, d.support(u.Status)))
 	}
 	return lines
 }

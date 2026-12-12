@@ -237,3 +237,32 @@ func TestName(t *testing.T) {
 		})
 	}
 }
+
+func TestStatus_Title(t *testing.T) {
+	tests := map[string]struct {
+		status baseline.Status
+		want   string
+	}{
+		"the key, then its feature": {
+			status: baseline.Status{Key: "api.Document.startViewTransition", Features: []baseline.Feature{{Name: "View transitions"}}},
+			want:   "Document.startViewTransition (View transitions)",
+		},
+		"the key, then each of its features": {
+			status: baseline.Status{Key: "api.HTMLMediaElement.play", Features: []baseline.Feature{{Name: "Audio"}, {Name: "Video"}}},
+			want:   "HTMLMediaElement.play (Audio, Video)",
+		},
+		"the key alone, where its feature is named the same": {
+			status: baseline.Status{Key: "css.at-rules.starting-style", Features: []baseline.Feature{{Name: "@starting-style"}}},
+			want:   "@starting-style",
+		},
+		"the key alone, with no feature": {
+			status: baseline.Status{Key: "css.properties.display"},
+			want:   "display",
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, tt.status.Title())
+		})
+	}
+}

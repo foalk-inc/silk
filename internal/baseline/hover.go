@@ -18,7 +18,12 @@ import (
 //	| 111 | 111 | … | 18 |
 func (d *Data) Hover(s Status) string {
 	var b strings.Builder
-	b.WriteString("**" + escape(Name(s.Key)) + "** · " + escape(s.FeatureNames()) + "\n\n")
+	name, features := Name(s.Key), s.FeatureNames()
+	b.WriteString("**" + escape(name) + "**")
+	if features != "" && features != name {
+		b.WriteString(" · " + escape(features))
+	}
+	b.WriteString("\n\n")
 	switch s.Level {
 	case Widely:
 		b.WriteString(since(s.baselineName()+": widely available", s.HighDate))

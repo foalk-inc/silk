@@ -225,7 +225,7 @@ func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
 			version = "none"
 		}
 		if r.By != nil {
-			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.FeatureNames(), r.By.Pos())
+			by = "\t" + r.By.Title() + "\t" + r.By.Pos()
 		}
 		table.WriteString(r.Name + "\t" + version + by + "\n")
 	}
