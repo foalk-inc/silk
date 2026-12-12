@@ -153,6 +153,9 @@ func TestFeatureAt(t *testing.T) {
 		"its object, not a feature": {at: "document", off: 2},
 		"a type":                    {at: "ResizeObserver", off: 1},
 		"a literal":                 {at: "0)", off: 0},
+		// As TypeScript's own hover, whose text this follows: an editor
+		// asks for the character after a name too.
+		"just after a method": {at: "(0)", want: "javascript.builtins.Array.at"},
 	}
 	app := apptest.App(t, map[string]string{"src/main.ts": main})
 	program, errs, err := check.NewProgram(check.Config{AppDir: app, PkgDir: t.TempDir()})

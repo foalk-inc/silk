@@ -1,6 +1,7 @@
 package baseline
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -20,9 +21,9 @@ func (d *Data) Hover(s Status) string {
 	b.WriteString("**" + escape(Name(s.Key)) + "** · " + escape(s.FeatureNames()) + "\n\n")
 	switch s.Level {
 	case Widely:
-		b.WriteString(since("Baseline "+year(s.LowDate)+": widely available", s.HighDate))
+		b.WriteString(since(s.baselineName()+": widely available", s.HighDate))
 	case Newly:
-		b.WriteString(since("Baseline "+year(s.LowDate)+": newly available", s.LowDate))
+		b.WriteString(since(s.baselineName()+": newly available", s.LowDate))
 	default:
 		b.WriteString("Limited availability: not in every browser of Baseline\n\n")
 	}
@@ -44,9 +45,14 @@ func (d *Data) Hover(s Status) string {
 			b.WriteString("\n" + escape(f.Description) + "\n")
 		}
 	}
+	// Two features of a key may be one of caniuse.com's.
 	var caniuse []string
 	for _, f := range s.Features {
-		caniuse = append(caniuse, f.Caniuse...)
+		for _, id := range f.Caniuse {
+			if !slices.Contains(caniuse, id) {
+				caniuse = append(caniuse, id)
+			}
+		}
 	}
 	links := []string{"[MDN](" + mdn(s.Key) + ")"}
 	for _, id := range caniuse {

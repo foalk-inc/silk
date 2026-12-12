@@ -189,17 +189,27 @@ func Name(key string) string {
 func (s Status) describe() string {
 	switch s.Level {
 	case Widely:
-		return fmt.Sprintf("Baseline %s (widely available)", year(s.LowDate))
+		return s.baselineName() + " (widely available)"
 	case Newly:
-		return fmt.Sprintf("Baseline %s (newly available)", year(s.LowDate))
+		return s.baselineName() + " (newly available)"
 	}
 	return "not Baseline (limited availability)"
 }
 
+// baselineName is "Baseline" and the year s became newly available, such as
+// "Baseline 2025", or "Baseline" alone when that is not known.
+func (s Status) baselineName() string {
+	if y := year(s.LowDate); y != "" {
+		return "Baseline " + y
+	}
+	return "Baseline"
+}
+
+// year is the year of date, or empty when it has none.
 func year(date string) string {
 	date = strings.TrimPrefix(date, "≤")
 	if len(date) < 4 {
-		return "?"
+		return ""
 	}
 	return date[:4]
 }

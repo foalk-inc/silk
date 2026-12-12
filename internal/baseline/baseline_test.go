@@ -39,6 +39,12 @@ const data = `{
       "api.HTMLMediaElement.pause": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
     "html-video": {"kind": "feature", "name": "<video>", "caniuse": ["video"], "status": {"by_compat_key": {
       "api.HTMLMediaElement.pause": {"baseline": "high", "baseline_low_date": "2015-07-29", "support": {"chrome": "3"}}}}},
+    "ad-selection": {"kind": "feature", "name": "Ad selection", "caniuse": ["ad-auctions"], "status": {"by_compat_key": {
+      "api.Navigator.runAdAuction": {"baseline": false, "support": {"chrome": "115"}}}}},
+    "protected-audience": {"kind": "feature", "name": "Protected Audience", "caniuse": ["ad-auctions"], "status": {"by_compat_key": {
+      "api.Navigator.runAdAuction": {"baseline": false, "support": {"chrome": "115"}}}}},
+    "undated": {"kind": "feature", "name": "Undated", "status": {"by_compat_key": {
+      "api.Undated": {"baseline": "high", "support": {"chrome": "1"}}}}},
     "old": {"kind": "moved", "redirect_target": "fetch"}
   }
 }`

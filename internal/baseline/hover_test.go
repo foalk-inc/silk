@@ -81,6 +81,32 @@ The \<audio\> element plays \*sound\*.
 [MDN](https://developer.mozilla.org/docs/Web/API/HTMLMediaElement/pause) · [caniuse: audio](https://caniuse.com/audio) · [caniuse: video](https://caniuse.com/video)
 `,
 		},
+		"two features of one caniuse feature, linked once": {
+			key: "api.Navigator.runAdAuction",
+			want: `**Navigator.runAdAuction** · Ad selection, Protected Audience
+
+Limited availability: not in every browser of Baseline
+
+| Chrome | Chrome Android | Edge | Firefox | Firefox for Android | Safari | Safari on iOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 115 | no | no | no | no | no | no |
+
+[MDN](https://developer.mozilla.org/docs/Web/API/Navigator/runAdAuction) · [caniuse](https://caniuse.com/ad-auctions)
+`,
+		},
+		"no dates": {
+			key: "api.Undated",
+			want: `**Undated** · Undated
+
+Baseline: widely available
+
+| Chrome | Chrome Android | Edge | Firefox | Firefox for Android | Safari | Safari on iOS |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | no | no | no | no | no | no |
+
+[MDN](https://developer.mozilla.org/docs/Web/API/Undated)
+`,
+		},
 		"in two features": {
 			key: "api.HTMLMediaElement.play",
 			want: `**HTMLMediaElement.play** · Audio, Video
