@@ -27,33 +27,6 @@ func TestStandard(t *testing.T) {
 	}
 }
 
-func TestExtendsGenerated(t *testing.T) {
-	tests := map[string]struct {
-		file              string
-		has, wantExtended bool
-	}{
-		"none":            {},
-		"extends it":      {file: `{"extends": "./.udone/tsconfig.json"}`, has: true, wantExtended: true},
-		"among others":    {file: `{"extends": ["@tsconfig/strictest", ".udone/tsconfig.json"]}`, has: true, wantExtended: true},
-		"its own options": {file: `{"compilerOptions": {"strict": true}}`, has: true},
-	}
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			app := t.TempDir()
-			if tt.file != "" {
-				require.NoError(t, os.WriteFile(filepath.Join(app, "tsconfig.json"), []byte(tt.file), 0o644))
-			}
-
-			has, extended := ExtendsGenerated(app)
-
-			assert.Equal(t, tt.has, has)
-			assert.Equal(t, tt.wantExtended, extended)
-		})
-	}
-}
-
-// What a file extends is overridden by it, and the paths of a file without a
-// baseUrl are relative to that file.
 func TestAliases(t *testing.T) {
 	app := t.TempDir()
 	write := func(name, content string) {
@@ -68,4 +41,16 @@ func TestAliases(t *testing.T) {
 	got := Aliases(app)
 
 	assert.Equal(t, map[string][]string{"y": {filepath.ToSlash(filepath.Join(app, "b", "by"))}}, got)
+}
+
+// The tsconfig.json udone 0.4.0 wrote maps each import to types in the cache:
+// no aliases of the app.
+func TestAliases_WrittenByUdone(t *testing.T) {
+	app := t.TempDir()
+	content := "// Written by udone from package.json: set compilerOptions in \"udone\" there.\n" +
+		`{"compilerOptions":{"paths":{"react":["C:/cache/trees/abc/@types/react/index.d.ts"]}}}`
+	require.NoError(t, os.WriteFile(filepath.Join(app, "tsconfig.json"), []byte(content), 0o644))
+
+	assert.True(t, WrittenByUdone(app))
+	assert.Nil(t, Aliases(app))
 }

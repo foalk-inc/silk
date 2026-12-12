@@ -54,10 +54,6 @@ type Options struct {
 	Declared npm.Manifest
 	CDN      string
 	Log      *slog.Logger
-	// Types writes the tsconfig.json that gives the app's editor its types.
-	// Serve calls it in the background when it starts and after a source
-	// changes, so the page never waits for it. Nil writes none.
-	Types func(ctx context.Context) error
 	// Check type-checks the app, returning one line per error, as udone check
 	// prints them. Serve calls it in the background when it starts and after a
 	// source changes, and prints the errors to Out when they change. Nil
@@ -79,8 +75,7 @@ type server struct {
 	imports *mapping
 	clients *hub
 	refresh bool          // the react-refresh plugin is on
-	types   chan struct{} // asks for Types; one waiting request stands for any number
-	checks  chan struct{} // asks for Check, as types does for Types
+	checks  chan struct{} // asks for Check; one waiting request stands for any number
 	log     *slog.Logger
 }
 
@@ -117,7 +112,6 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		plugins: o.Declared.Udone.Plugins,
 		clients: &hub{log: o.Log, conns: map[*websocket.Conn]bool{}}, log: o.Log,
 		refresh: slices.Contains(o.Declared.Udone.Plugins, importmap.ReactRefreshPlugin),
-		types:   make(chan struct{}, 1),
 		checks:  make(chan struct{}, 1),
 	}
 	mux := http.NewServeMux()
@@ -193,13 +187,6 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 		s.watch(ctx)
 		return nil
 	})
-	if o.Types != nil {
-		ask(s.types)
-		g.Go(func() error {
-			s.writeTypes(ctx, o.Types)
-			return nil
-		})
-	}
 	if o.Check != nil {
 		ask(s.checks)
 		g.Go(func() error {
@@ -222,33 +209,11 @@ func Serve(ctx context.Context, ln net.Listener, o Options) (err error) {
 	return g.Wait()
 }
 
-// ask asks the loop that waits on asked, writeTypes or check, to go round
-// again.
+// ask asks the loop that waits on asked, check's, to go round again.
 func ask(asked chan struct{}) {
 	select {
 	case asked <- struct{}{}:
 	default: // already asked
-	}
-}
-
-// writeTypes calls write whenever s.types is asked, until ctx is done. A failure
-// is a warning, given once until it changes: the app runs without the types.
-func (s *server) writeTypes(ctx context.Context, write func(context.Context) error) {
-	var last string
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-s.types:
-		}
-		err := write(ctx)
-		if err != nil && err.Error() != last && ctx.Err() == nil {
-			s.log.Warn("editor types", "err", err)
-		}
-		last = ""
-		if err != nil {
-			last = err.Error()
-		}
 	}
 }
 

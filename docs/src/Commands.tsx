@@ -5,6 +5,7 @@ const usage = `udone new [flags] DIR
 udone dev [flags] [DIR]
 udone build [flags] [DIR]
 udone check [flags] [DIR]
+udone env [flags] [DIR]
 udone tidy [flags] [DIR]
 udone version`;
 
@@ -33,7 +34,13 @@ const commands: readonly Command[] = [
   {
     name: "check",
     body:
-      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. TypeScript 7's compiler is built into udone. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does. With \"udone\": {\"baseline\": \"widely\"} in package.json (or \"newly\", or a year such as 2024), check also reports each use of a web feature beyond that Baseline, such as document.startViewTransition, with the first version of each browser that supports it, and exits with 1 for those too; with -browsers it prints the earliest version of each browser that supports every feature the app uses, and the use that needs it. Only what TypeScript's own declarations declare counts: the DOM, the other web APIs and JavaScript's built-ins, not packages or CSS. The data is web-features (what caniuse.com and MDN show as Baseline), fetched into the cache once, at a version udone pins.",
+      "Reports the app's type errors, one a line as path:line:col: message, and exits with 1 when there are any, like go vet. It runs udonels, which holds TypeScript 7's compiler, so that udone stays small for whoever never checks a type: udone downloads udonels from its own release the first time, checked against the release's SHA256SUMS, and puts it beside itself, or in the cache where it cannot write there; it uses one named in UDONELS instead. The app needs no tsconfig.json and no node_modules, and check writes nothing into it: TypeScript finds the packages' types in the cache, and takes how JSX compiles, the aliases and preact-compat from what dev and build use. Needs js.lock, as dev does. With \"udone\": {\"baseline\": \"widely\"} in package.json (or \"newly\", or a year such as 2024), check also reports each use of a web feature beyond that Baseline, such as document.startViewTransition, with the first version of each browser that supports it, and exits with 1 for those too; with -browsers it prints the earliest version of each browser that supports every feature the app uses, and the use that needs it. Only what TypeScript's own declarations declare counts: the DOM, the other web APIs and JavaScript's built-ins, not packages or CSS. The data is web-features (what caniuse.com and MDN show as Baseline), fetched into the cache once, at a version udone pins.",
+    since: "0.5.0",
+  },
+  {
+    name: "env",
+    body:
+      "Prints the app as udonels takes it, as JSON: where its packages are in the cache, the package that gives its JSX its types, its aliases and plugins, and its baseline. It fetches the packages first. udonels asks for it when it runs by itself; udone check and dev hand it over. -web-features fetches web-features too.",
     since: "0.5.0",
   },
   {

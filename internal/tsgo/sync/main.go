@@ -31,7 +31,7 @@ const (
 )
 
 // users are udone's packages that use the copy: what they need is kept.
-var users = []string{"github.com/foalk-inc/udone/internal/check"}
+var users = []string{"github.com/foalk-inc/udone/cmd/udonels"}
 
 // systems are those udone is released for, whose build tags may need
 // different packages.

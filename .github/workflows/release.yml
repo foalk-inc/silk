@@ -48,12 +48,18 @@ jobs:
             name="udone-$os-$arch"; [ "$os" = windows ] && name="$name.exe"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "-s -w -X main.version=$version -X main.date=$date" -o "dist/$name" ./cmd/udone
+            # udonels, which udone downloads from this release when it first checks types.
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags "-s -w -X main.version=$version" -o "dist/${name/udone-/udonels-}" ./cmd/udonels
           done
-          (cd dist && sha256sum udone-* > SHA256SUMS && cat SHA256SUMS)
+          (cd dist && sha256sum udone-* udonels-* > SHA256SUMS && cat SHA256SUMS)
           ./dist/udone-linux-amd64 version | grep -qx "udone $version ($date)"
+          ./dist/udonels-linux-amd64 version | grep -qx "udonels $version"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: dist/udone-*
+          subject-path: |
+            dist/udone-*
+            dist/udonels-*
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,4 +106,5 @@ jobs:
             udone new -template "$template" "$RUNNER_TEMP/app-$template"
             udone build "$RUNNER_TEMP/app-$template"
             test -f "$RUNNER_TEMP/app-$template/dist/index.html"
+            udone check "$RUNNER_TEMP/app-$template" # downloads udonels from this release
           done

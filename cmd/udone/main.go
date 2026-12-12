@@ -51,15 +51,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
+	"github.com/foalk-inc/udone/internal/appenv"
 	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/build"
-	"github.com/foalk-inc/udone/internal/check"
 	"github.com/foalk-inc/udone/internal/dev"
-	"github.com/foalk-inc/udone/internal/editor"
 	"github.com/foalk-inc/udone/internal/files"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
@@ -91,6 +90,7 @@ Usage:
   udone build [flags] [DIR]  write static files for production
   udone check [flags] [DIR]  report the app's type errors, and web features
                              beyond its baseline (-browsers: the browsers it needs)
+  udone env [flags] [DIR]    print the app as udonels takes it, as JSON
   udone tidy [flags] [DIR]   match package.json and js.lock to the imports
                              (-u also takes the newest versions)
   udone upgrade              replace udone with the latest release
@@ -100,12 +100,12 @@ DIR is the app, the current directory by default. Flags come before it.
 Run "udone <command> -h" for a command's flags. Docs: https://docs.udone.dev
 `
 
-var commands = []string{"new", "dev", "build", "check", "tidy"}
+var commands = []string{"new", "dev", "build", "check", "env", "tidy"}
 
 type config struct {
 	command, wasm, app, cache, cdn, addr, out, template string
 	minAge                                              time.Duration
-	update, verbose, check, browsers                    bool
+	update, verbose, check, browsers, webFeatures       bool
 }
 
 func main() {
@@ -143,8 +143,8 @@ func cli(args []string) int {
 	} else {
 		err = run(ctx, cfg, log)
 	}
-	if errors.Is(err, errReported) {
-		return 1 // check has printed what it found
+	if errors.Is(err, errReported) || errors.Is(err, errUdonelsFailed) {
+		return 1 // check, or udonels, has printed what it found or why it failed
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "udone:", err)
@@ -171,19 +171,36 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: upgrade.Release(wanted), Asset: upgrade.Asset(), Executable: exe})
+	release := upgrade.Release(wanted)
+	replaced, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udone"), Executable: exe})
 	if err != nil {
 		return err
 	}
 	if !replaced {
 		fmt.Printf("%s is up to date\n", versionLine())
+	} else {
+		installed, err := exec.CommandContext(ctx, exe, "version").Output()
+		if err != nil {
+			return fmt.Errorf("the new udone does not run: %w", err)
+		}
+		fmt.Printf("upgraded from %s to %s", versionLine(), installed)
+	}
+	// udonels, where udone put it, goes with udone: it reads what this udone
+	// says of an app. A release from before udonels has none to take.
+	if ls := filepath.Join(filepath.Dir(exe), udonelsName()); fileExists(ls) {
+		lsReplaced, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udonels"), Executable: ls})
+		switch {
+		case errors.Is(err, upgrade.ErrNoAsset):
+			fmt.Printf("this release has no udonels; %s is left as it was\n", ls)
+		case err != nil:
+			return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+		case lsReplaced:
+			fmt.Printf("upgraded %s\n", ls)
+		}
+	}
+	if !replaced {
 		return nil
 	}
-	installed, err := exec.CommandContext(ctx, exe, "version").Output()
-	if err != nil {
-		return fmt.Errorf("the new udone does not run: %w", err)
-	}
-	fmt.Printf("upgraded from %s to %s", versionLine(), installed)
 	fmt.Printf("To verify where it was built: gh attestation verify %s --repo %s\n", exe, upgrade.Repo)
 	return nil
 }
@@ -240,6 +257,8 @@ func parse(args []string, stderr io.Writer) (config, error) {
 		set.BoolVar(&cfg.check, "check", true, "print the app's type errors as they change, as udone check finds them")
 	case "check":
 		set.BoolVar(&cfg.browsers, "browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+	case "env":
+		set.BoolVar(&cfg.webFeatures, "web-features", false, "fetch web-features too, as udonels check -browsers needs")
 	case "build":
 		set.StringVar(&cfg.out, "out", "", "output directory (default DIR/dist)")
 	case "new":
@@ -328,6 +347,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
+	if tsconfig.WrittenByUdone(appDir) {
+		fmt.Fprintln(os.Stderr, `note: udone 0.4.0 wrote tsconfig.json for the editor, which udonels now serves: delete tsconfig.json, and "tsconfig": true from package.json`)
+	}
 	// From the plugins, which tidy leaves as they are.
 	runtime, err := importmap.Runtime(declared.Udone.Plugins)
 	if err != nil {
@@ -372,7 +394,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	var styles interface {
 		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 	}
-	if pin != nil && frozen && cfg.command != "check" { // check compiles no styles
+	if pin != nil && (cfg.command == "dev" || cfg.command == "build") { // the others compile no styles
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
@@ -389,56 +411,55 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		styles = opened
 	}
 
-	// checkApp is udone check's, for check and for dev. With features, it
-	// also finds the web features the app uses.
-	checkApp := func(ctx context.Context, features *baseline.Data) (check.Result, error) {
+	// appEnv fetches the app's packages, and web-features if asked, and says
+	// what udonels needs to know of the app.
+	appEnv := func(ctx context.Context, withWebFeatures bool) (appenv.Env, error) {
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-			return check.Result{}, err
+			return appenv.Env{}, err
 		}
-		// The types of React and the like are packages of their own, which
-		// only the editor's types fetch otherwise.
+		// The types of React and the like are packages of their own.
 		if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-			return check.Result{}, err
+			return appenv.Env{}, err
 		}
-		return check.Check(ctx, check.Config{
-			AppDir: appDir, PkgDir: pkgDir, JSXImportSource: jsxSource,
-			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Features: features,
-		})
+		env := appenv.Env{
+			App: filepath.ToSlash(appDir), Packages: filepath.ToSlash(pkgDir), JSXImportSource: jsxSource,
+			Aliases: tsconfig.Aliases(appDir), Plugins: declared.Udone.Plugins, Baseline: declared.Udone.Baseline,
+		}
+		if withWebFeatures || len(declared.Udone.Baseline) > 0 {
+			data, err := webFeatures(ctx, client, cacheDir)
+			if err != nil {
+				return appenv.Env{}, err
+			}
+			env.WebFeatures = filepath.ToSlash(data)
+		}
+		return env, nil
 	}
 	switch cfg.command {
+	case "env":
+		env, err := appEnv(ctx, cfg.webFeatures)
+		if err != nil {
+			return err
+		}
+		return appenv.Write(os.Stdout, env)
 	case "check":
-		target, err := baseline.ParseTarget(declared.Udone.Baseline)
+		env, err := appEnv(ctx, cfg.browsers)
 		if err != nil {
 			return err
 		}
-		var data *baseline.Data
-		if target != nil || cfg.browsers {
-			if data, err = webFeatures(ctx, client, cacheDir); err != nil {
-				return err
-			}
-		}
-		result, err := checkApp(ctx, data)
-		if err != nil {
-			return err
-		}
-		lines := result.Errors
-		if target != nil {
-			lines = append(lines, data.Violations(*target, result.Uses)...)
-		}
-		for _, line := range lines {
-			fmt.Println(line)
-		}
+		var args []string
 		if cfg.browsers {
-			reqs, err := data.Requirements(result.Uses)
-			if err != nil {
-				return err
-			}
-			if err := printRequirements(os.Stdout, reqs); err != nil {
-				return err
-			}
+			args = append(args, "-browsers")
 		}
-		if len(lines) > 0 {
+		ls, err := udonels(ctx, cacheDir)
+		if err != nil {
+			return err
+		}
+		found, err := runUdonels(ctx, ls, env, args, os.Stdout, os.Stderr)
+		if err != nil {
+			return err
+		}
+		if found {
 			if note := missingRuntime(runtime, declared); note != "" {
 				fmt.Fprintln(os.Stderr, note)
 			}
@@ -478,25 +499,27 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		var types func(context.Context) error
-		if _, extended := tsconfig.ExtendsGenerated(appDir); extended {
-			types = func(ctx context.Context) error {
-				if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
-					return err
-				}
-				return writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir)
-			}
-		}
 		var checkTypes func(context.Context) ([]string, error)
 		if cfg.check {
+			// Found once: offline, dev warns once, not at every save.
+			findUdonels := sync.OnceValues(func() (string, error) { return udonels(ctx, cacheDir) })
 			checkTypes = func(ctx context.Context) ([]string, error) {
-				result, err := checkApp(ctx, nil)
-				return result.Errors, err
+				ls, err := findUdonels()
+				if err != nil {
+					return nil, err
+				}
+				env, err := appEnv(ctx, false)
+				if err != nil {
+					return nil, err
+				}
+				// dev prints type errors only: the baseline is check's.
+				env.Baseline, env.WebFeatures = nil, ""
+				return checkLines(ctx, ls, env)
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
-			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log, Types: types,
+			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
 			Check: checkTypes, Out: os.Stdout,
 		})
 	}
@@ -534,61 +557,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	}
 	report(recordPath, changed)
 	warn(made.Slow)
-	// The app runs without its editor's types, so a failure is no reason to fail.
-	switch has, extended := tsconfig.ExtendsGenerated(appDir); {
-	case extended:
-		if err := writeEditor(ctx, client, jsxSource, declared, packages, appDir, cacheDir, pkgDir); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: editor types: %v\n", err)
-		}
-	case has:
-		fmt.Fprintf(os.Stderr, "note: for your editor to find the packages' types, add \"extends\": %q to tsconfig.json\n", "./"+tsconfig.Generated)
-	}
 	return nil
-}
-
-// writeEditor writes .udone/tsconfig.json, which the app's tsconfig.json
-// extends, so that its editor finds the types of the packages in pkgDir.
-// jsxSource gives the app's JSX its types.
-func writeEditor(ctx context.Context, client *npm.Client, jsxSource string, declared npm.Manifest, packages []npm.Package, appDir, cacheDir, pkgDir string) error {
-	if err := client.FetchTypes(ctx, cacheDir, pkgDir, packages); err != nil {
-		return err
-	}
-	name := filepath.Join(appDir, filepath.FromSlash(tsconfig.Generated))
-	_, err := os.Stat(name)
-	created := errors.Is(err, fs.ErrNotExist)
-	changed, err := editor.Write(appDir, editor.Config{
-		PkgDir:          pkgDir,
-		Dependencies:    slices.Concat(slices.Collect(maps.Keys(declared.Dependencies)), slices.Collect(maps.Keys(declared.DevDependencies))),
-		JSXImportSource: jsxSource,
-		Plugins:         declared.Udone.Plugins,
-	})
-	if err != nil {
-		return err
-	}
-	if changed {
-		fmt.Printf("wrote %s\n", tsconfig.Generated)
-	} else {
-		fmt.Printf("%s unchanged\n", tsconfig.Generated)
-	}
-	if created && !gitIgnored(appDir, ".udone") {
-		fmt.Fprintf(os.Stderr, "warning: .udone holds paths of this machine: add /.udone/ to .gitignore\n")
-	}
-	return nil
-}
-
-// gitIgnored reports whether the app's .gitignore names the file name at its
-// root, as the templates do.
-func gitIgnored(appDir, name string) bool {
-	content, err := os.ReadFile(filepath.Join(appDir, ".gitignore"))
-	if err != nil {
-		return false
-	}
-	for line := range strings.Lines(string(content)) {
-		if line = strings.TrimSuffix(strings.TrimSpace(line), "/"); line == name || line == "/"+name {
-			return true
-		}
-	}
-	return false
 }
 
 // tailwindPin returns the pin of the Tailwind that the app's plugin runs, or
@@ -653,37 +622,19 @@ func missingRuntime(runtime string, declared npm.Manifest) string {
 	return ""
 }
 
-// webFeatures reads the data of web-features, fetched into the cache once.
-func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (*baseline.Data, error) {
+// webFeatures fetches web-features into the cache, once, and returns its
+// data.json.
+func webFeatures(ctx context.Context, client *npm.Client, cacheDir string) (string, error) {
 	dir := filepath.Join(cacheDir, "web-features", baseline.Package.Version)
 	if err := client.Fetch(ctx, cacheDir, dir, []npm.Package{baseline.Package}); err != nil {
-		return nil, err
+		return "", err
 	}
-	return baseline.Load(filepath.Join(dir, "web-features", "data.json"))
+	return filepath.Join(dir, "web-features", "data.json"), nil
 }
 
-// printRequirements writes a table of the earliest version of each browser
-// that the app needs, with the feature that needs it.
-func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
-	var table strings.Builder
-	for _, r := range reqs {
-		version, by := r.Version, ""
-		switch {
-		case r.By == nil:
-			version = "any"
-		case version == "":
-			version = "none"
-		}
-		if r.By != nil {
-			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.FeatureNames(), r.By.Pos())
-		}
-		table.WriteString(r.Name + "\t" + version + by + "\n")
-	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	if _, err := io.WriteString(tw, table.String()); err != nil {
-		return err
-	}
-	return tw.Flush()
+func fileExists(name string) bool {
+	_, err := os.Stat(name)
+	return err == nil
 }
 
 // treeDir holds the unpacked packages of one lock content, so that a version

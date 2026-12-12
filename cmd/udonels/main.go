@@ -1,0 +1,227 @@
+// Command udonels holds what udone does with TypeScript's own compiler,
+// which it embeds: udone check runs it, and so does udone dev to print the
+// type errors. It is a binary of its own so that udone stays small for those
+// who never check a type. It resolves nothing itself: udone says what the app
+// is, its packages included, as appenv's JSON.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+
+	"github.com/foalk-inc/udone/internal/appenv"
+	"github.com/foalk-inc/udone/internal/baseline"
+	"github.com/foalk-inc/udone/internal/check"
+)
+
+const usage = `udonels holds what udone does with TypeScript's compiler. udone runs it.
+
+Usage:
+  udonels [DIR]                serve an editor TypeScript's language server for
+                               the app, over standard input and output
+  udonels check [flags] [DIR]  print the app's type errors, and web features
+                               beyond its baseline (-browsers: the browsers it needs)
+  udonels version              print the release it is of, which udone compares with its own
+
+Run as udone check, it gets the app from udone on its standard input (-env -).
+Run by itself, it asks udone env, from UDONE or else the PATH.
+`
+
+// version is the release, set when it is built for one, as udone's is.
+var version = "dev"
+
+// Exit statuses: what check found, as go vet's, and a failure to check.
+const (
+	exitFound  = 1
+	exitFailed = 2
+)
+
+func main() {
+	exit, err := cli(os.Args[1:], os.Stdin, os.Stdout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "udonels:", err)
+	}
+	os.Exit(exit)
+}
+
+// cli runs the command in args and returns the exit status, with the error
+// that made it fail, if any.
+func cli(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	if len(args) > 0 && args[0] == "version" {
+		_, err := fmt.Fprintln(stdout, "udonels", version)
+		return 0, err
+	}
+	if len(args) == 0 || args[0] != "check" {
+		return serve(args, stdin, stdout) // what an editor starts
+	}
+	set := flag.NewFlagSet("udonels check", flag.ContinueOnError)
+	set.SetOutput(os.Stderr) // the flags' own messages
+	browsers := set.Bool("browsers", false, "also print the earliest version of each browser that supports every web feature the app uses")
+	envFile := set.String("env", "", `"-": the app as udone env writes it, on the standard input, as udone check gives it. Default: ask udone env`)
+	if err := set.Parse(args[1:]); err != nil {
+		return exitFailed, err
+	}
+	if set.NArg() > 1 {
+		return exitFailed, errors.New("check: one directory at most, and flags before it")
+	}
+	dir := set.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	env, err := readEnv(ctx, *envFile, dir, *browsers, stdin)
+	if err != nil {
+		return exitFailed, err
+	}
+	found, err := run(ctx, env, *browsers, stdout)
+	switch {
+	case err != nil:
+		return exitFailed, err
+	case found:
+		return exitFound, nil
+	}
+	return 0, nil
+}
+
+// serve serves the language server for the app at the directory args name,
+// or the current one, until the editor ends it, as gopls does with no command.
+// The app comes from udone env.
+func serve(args []string, stdin io.Reader, stdout io.Writer) (int, error) {
+	set := flag.NewFlagSet("udonels", flag.ContinueOnError)
+	set.SetOutput(os.Stderr)
+	set.Bool("stdio", true, "talk over standard input and output, the only way it talks; for editors that pass it")
+	if err := set.Parse(args); err != nil {
+		return exitFailed, err
+	}
+	if set.NArg() > 1 {
+		return exitFailed, errors.New(strings.TrimRight(usage, "\n"))
+	}
+	dir := set.Arg(0)
+	if dir == "" {
+		dir = "."
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return exitFailed, fmt.Errorf("%q is neither a command nor the app's directory\n\n%s", dir, strings.TrimRight(usage, "\n"))
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	env, err := readEnv(ctx, "", dir, false, stdin)
+	if err != nil {
+		return exitFailed, err
+	}
+	err = check.Serve(ctx, check.Config{
+		AppDir: env.App, PkgDir: env.Packages, JSXImportSource: env.JSXImportSource,
+		Aliases: env.Aliases, Plugins: env.Plugins,
+	}, stdin, stdout, os.Stderr)
+	if err != nil {
+		return exitFailed, err
+	}
+	return 0, nil
+}
+
+// readEnv is the app at dir as udone describes it: on stdin when file is
+// "-", or else from udone env.
+func readEnv(ctx context.Context, file, dir string, webFeatures bool, stdin io.Reader) (appenv.Env, error) {
+	switch file {
+	case "-":
+		return appenv.Read(stdin)
+	case "":
+	default:
+		return appenv.Env{}, fmt.Errorf(`-env takes "-", for the standard input, not %q`, file)
+	}
+	udone := os.Getenv("UDONE")
+	if udone == "" {
+		udone = "udone"
+	}
+	args := []string{"env"}
+	if webFeatures {
+		args = append(args, "-web-features")
+	}
+	cmd := exec.CommandContext(ctx, udone, append(args, dir)...)
+	cmd.Stderr = os.Stderr // never stdout, which is the editor's in the server
+	out, err := cmd.Output()
+	if err != nil {
+		return appenv.Env{}, fmt.Errorf("udone env: %w", err)
+	}
+	return appenv.Read(strings.NewReader(string(out)))
+}
+
+// run checks the app and prints what it found; found is whether it found
+// anything to fix.
+func run(ctx context.Context, env appenv.Env, browsers bool, stdout io.Writer) (found bool, err error) {
+	target, err := baseline.ParseTarget(env.Baseline)
+	if err != nil {
+		return false, err
+	}
+	var data *baseline.Data
+	if target != nil || browsers {
+		if env.WebFeatures == "" {
+			return false, errors.New("udone did not fetch web-features: run udone env with -web-features")
+		}
+		if data, err = baseline.Load(env.WebFeatures); err != nil {
+			return false, err
+		}
+	}
+	result, err := check.Check(ctx, check.Config{
+		AppDir: env.App, PkgDir: env.Packages, JSXImportSource: env.JSXImportSource,
+		Aliases: env.Aliases, Plugins: env.Plugins, Features: data,
+	})
+	if err != nil {
+		return false, err
+	}
+	lines := result.Errors
+	if target != nil {
+		lines = append(lines, data.Violations(*target, result.Uses)...)
+	}
+	var out strings.Builder
+	for _, line := range lines {
+		out.WriteString(line + "\n")
+	}
+	if _, err := io.WriteString(stdout, out.String()); err != nil {
+		return false, err
+	}
+	if browsers {
+		reqs, err := data.Requirements(result.Uses)
+		if err != nil {
+			return false, err
+		}
+		if err := printRequirements(stdout, reqs); err != nil {
+			return false, err
+		}
+	}
+	return len(lines) > 0, nil
+}
+
+// printRequirements writes a table of the earliest version of each browser
+// that the app needs, with the feature that needs it.
+func printRequirements(w io.Writer, reqs []baseline.Requirement) error {
+	var table strings.Builder
+	for _, r := range reqs {
+		version, by := r.Version, ""
+		switch {
+		case r.By == nil:
+			version = "any"
+		case version == "":
+			version = "none"
+		}
+		if r.By != nil {
+			by = fmt.Sprintf("\t%s (%s)\t%s", baseline.Name(r.By.Key), r.By.FeatureNames(), r.By.Pos())
+		}
+		table.WriteString(r.Name + "\t" + version + by + "\n")
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := io.WriteString(tw, table.String()); err != nil {
+		return err
+	}
+	return tw.Flush()
+}

@@ -1,0 +1,112 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/foalk-inc/udone/internal/appenv"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestMain lets the test binary stand in for udonels: with
+// UDONE_TEST_UDONELS_EXIT set, it prints a line to each output and exits with
+// that status, as udonels check does.
+func TestMain(m *testing.M) {
+	if status := os.Getenv("UDONE_TEST_UDONELS_EXIT"); status != "" {
+		code, err := strconv.Atoi(status)
+		if err != nil {
+			panic(err)
+		}
+		if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+			panic(err)
+		}
+		if _, err := fmt.Println("src/main.ts:1:1: x"); err != nil {
+			panic(err)
+		}
+		if _, err := fmt.Fprintln(os.Stderr, "why it failed"); err != nil {
+			panic(err)
+		}
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
+
+func TestRunUdonels(t *testing.T) {
+	tests := map[string]struct {
+		status    int
+		wantFound bool
+		wantErr   string
+	}{
+		"nothing found":         {status: 0},
+		"something to fix":      {status: 1, wantFound: true},
+		"failed, and said why":  {status: 2, wantErr: errUdonelsFailed.Error()},
+		"failed some other way": {status: 3, wantErr: "udonels: exit status 3"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("UDONE_TEST_UDONELS_EXIT", strconv.Itoa(tt.status))
+
+			found, err := runUdonels(t.Context(), os.Args[0], appenv.Env{App: "/app"}, nil, io.Discard, io.Discard)
+
+			if tt.wantErr != "" {
+				assert.ErrorContains(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFound, found)
+		})
+	}
+}
+
+// A check that ends because udone stops is neither a finding nor a failure
+// of udonels, whatever status it ends with.
+func TestRunUdonels_Stopped(t *testing.T) {
+	t.Setenv("UDONE_TEST_UDONELS_EXIT", "1")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	found, err := runUdonels(ctx, os.Args[0], appenv.Env{App: "/app"}, nil, io.Discard, io.Discard)
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.False(t, found)
+}
+
+func TestCheckLines(t *testing.T) {
+	tests := map[string]struct {
+		status  string
+		want    []string
+		wantErr string
+	}{
+		"its lines":            {status: "1", want: []string{"src/main.ts:1:1: x"}},
+		"its reason, as error": {status: "2", wantErr: "why it failed"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("UDONE_TEST_UDONELS_EXIT", tt.status)
+
+			got, err := checkLines(t.Context(), os.Args[0], appenv.Env{App: "/app"})
+
+			if tt.wantErr != "" {
+				assert.Equal(t, tt.wantErr, strings.TrimSpace(err.Error()))
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestUdonels_Named(t *testing.T) {
+	t.Setenv("UDONELS", "/opt/udonels")
+
+	got, err := udonels(t.Context(), t.TempDir())
+
+	require.NoError(t, err)
+	assert.Equal(t, "/opt/udonels", got)
+}

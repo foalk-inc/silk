@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -32,9 +33,10 @@ func Release(version string) string {
 	return "https://github.com/" + Repo + "/releases/download/v" + strings.TrimPrefix(version, "v")
 }
 
-// Asset is the name of the release's binary for this system.
-func Asset() string {
-	name := "udone-" + runtime.GOOS + "-" + runtime.GOARCH
+// Asset is the name of the release's binary of command, udone or udonels,
+// for this system.
+func Asset(command string) string {
+	name := command + "-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -105,6 +107,55 @@ func Run(ctx context.Context, o Options) (replaced bool, err error) {
 	return true, nil
 }
 
+// Download returns the release's asset, checked against the release's
+// SHA256SUMS, as the installers check udone.
+func Download(ctx context.Context, release, asset string) ([]byte, error) {
+	sums, err := download(ctx, release+"/SHA256SUMS")
+	if err != nil {
+		return nil, err
+	}
+	want, err := checksum(sums, asset)
+	if err != nil {
+		return nil, err
+	}
+	binary, err := download(ctx, release+"/"+asset)
+	if err != nil {
+		return nil, err
+	}
+	if got := sum(binary); got != want {
+		return nil, fmt.Errorf("checksum mismatch for %s: expected %s, got %s", asset, want, got)
+	}
+	return binary, nil
+}
+
+// Install writes binary to file, as an executable. It is renamed into place
+// from a file of its own, so that no other udone runs half of it, even one
+// installing it at the same time.
+func Install(file string, binary []byte) (err error) {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	next, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".*.new")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(next.Name()))
+		}
+	}()
+	if _, err := next.Write(binary); err != nil {
+		return errors.Join(err, next.Close())
+	}
+	if err := next.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(next.Name(), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(next.Name(), file)
+}
+
 // limit is more than any release file is.
 const limit = 256 << 20
 
@@ -124,6 +175,9 @@ func download(ctx context.Context, url string) (body []byte, err error) {
 	return io.ReadAll(io.LimitReader(res.Body, limit))
 }
 
+// ErrNoAsset is that the release has no file of the name asked for.
+var ErrNoAsset = errors.New("not in the release")
+
 // checksum is the SHA-256 that sums, a SHA256SUMS file, gives for name.
 func checksum(sums []byte, name string) (string, error) {
 	for line := range strings.Lines(string(sums)) {
@@ -131,7 +185,7 @@ func checksum(sums []byte, name string) (string, error) {
 			return strings.ToLower(fields[0]), nil
 		}
 	}
-	return "", fmt.Errorf("the release's SHA256SUMS has no entry for %s", name)
+	return "", fmt.Errorf("the release's SHA256SUMS has no entry for %s: %w", name, ErrNoAsset)
 }
 
 func sum(b []byte) string {

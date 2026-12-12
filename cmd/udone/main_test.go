@@ -3,11 +3,9 @@ package main
 import (
 	"io"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"github.com/foalk-inc/udone/internal/baseline"
 	"github.com/foalk-inc/udone/internal/importmap"
 	"github.com/foalk-inc/udone/internal/jsx"
 	"github.com/foalk-inc/udone/internal/npm"
@@ -159,23 +157,4 @@ func TestMissingRuntime(t *testing.T) {
 			assert.Equal(t, tt.want, missingRuntime(tt.runtime, npm.Manifest{Dependencies: tt.dependencies}))
 		})
 	}
-}
-
-func TestPrintRequirements(t *testing.T) {
-	transition := baseline.Use{File: "src/main.ts", Line: 8, Col: 12, Status: baseline.Status{
-		Key: "api.Document.startViewTransition", Features: []baseline.Feature{{Name: "View transitions"}},
-	}}
-	reqs := []baseline.Requirement{
-		{Browser: baseline.Browser{ID: "chrome", Name: "Chrome"}, Version: "111", By: &transition},
-		{Browser: baseline.Browser{ID: "safari", Name: "Safari"}, By: &transition},
-		{Browser: baseline.Browser{ID: "edge", Name: "Edge"}},
-	}
-	var out strings.Builder
-
-	require.NoError(t, printRequirements(&out, reqs))
-
-	assert.Equal(t, `Chrome  111   Document.startViewTransition (View transitions)  src/main.ts:8:12
-Safari  none  Document.startViewTransition (View transitions)  src/main.ts:8:12
-Edge    any
-`, out.String())
 }
