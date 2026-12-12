@@ -51,6 +51,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -175,22 +176,31 @@ func upgradeSelf(ctx context.Context, wanted string) error {
 	if err != nil {
 		return err
 	}
+	if !replaced {
+		fmt.Printf("%s is up to date\n", versionLine())
+	} else {
+		installed, err := exec.CommandContext(ctx, exe, "version").Output()
+		if err != nil {
+			return fmt.Errorf("the new udone does not run: %w", err)
+		}
+		fmt.Printf("upgraded from %s to %s", versionLine(), installed)
+	}
 	// udonels, where udone put it, goes with udone: it reads what this udone
-	// says of an app.
+	// says of an app. A release from before udonels has none to take.
 	if ls := filepath.Join(filepath.Dir(exe), udonelsName()); fileExists(ls) {
-		if _, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udonels"), Executable: ls}); err != nil {
-			return fmt.Errorf("udonels: %w", err)
+		lsReplaced, err := upgrade.Run(ctx, upgrade.Options{Release: release, Asset: upgrade.Asset("udonels"), Executable: ls})
+		switch {
+		case errors.Is(err, upgrade.ErrNoAsset):
+			fmt.Printf("this release has no udonels; %s is left as it was\n", ls)
+		case err != nil:
+			return fmt.Errorf("udone is upgraded, but not udonels: %w", err)
+		case lsReplaced:
+			fmt.Printf("upgraded %s\n", ls)
 		}
 	}
 	if !replaced {
-		fmt.Printf("%s is up to date\n", versionLine())
 		return nil
 	}
-	installed, err := exec.CommandContext(ctx, exe, "version").Output()
-	if err != nil {
-		return fmt.Errorf("the new udone does not run: %w", err)
-	}
-	fmt.Printf("upgraded from %s to %s", versionLine(), installed)
 	fmt.Printf("To verify where it was built: gh attestation verify %s --repo %s\n", exe, upgrade.Repo)
 	return nil
 }
@@ -337,6 +347,9 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	if err != nil {
 		return err
 	}
+	if tsconfig.WrittenByUdone(appDir) {
+		fmt.Fprintln(os.Stderr, `note: udone 0.4.0 wrote tsconfig.json for the editor, which udonels now serves: delete tsconfig.json, and "tsconfig": true from package.json`)
+	}
 	// From the plugins, which tidy leaves as they are.
 	runtime, err := importmap.Runtime(declared.Udone.Plugins)
 	if err != nil {
@@ -381,7 +394,7 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 	var styles interface {
 		Compile(ctx context.Context, file string, minify bool) ([]byte, error)
 	}
-	if pin != nil && frozen && cfg.command != "check" { // check compiles no styles
+	if pin != nil && (cfg.command == "dev" || cfg.command == "build") { // the others compile no styles
 		pkgDir := treeDir(cacheDir, lockID)
 		if err := client.Fetch(ctx, cacheDir, pkgDir, packages); err != nil {
 			return err
@@ -438,7 +451,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if cfg.browsers {
 			args = append(args, "-browsers")
 		}
-		found, err := runUdonels(ctx, cacheDir, env, args, os.Stdout, os.Stderr)
+		ls, err := udonels(ctx, cacheDir)
+		if err != nil {
+			return err
+		}
+		found, err := runUdonels(ctx, ls, env, args, os.Stdout, os.Stderr)
 		if err != nil {
 			return err
 		}
@@ -484,12 +501,20 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		}
 		var checkTypes func(context.Context) ([]string, error)
 		if cfg.check {
+			// Found once: offline, dev warns once, not at every save.
+			findUdonels := sync.OnceValues(func() (string, error) { return udonels(ctx, cacheDir) })
 			checkTypes = func(ctx context.Context) ([]string, error) {
+				ls, err := findUdonels()
+				if err != nil {
+					return nil, err
+				}
 				env, err := appEnv(ctx, false)
 				if err != nil {
 					return nil, err
 				}
-				return checkLines(ctx, cacheDir, env)
+				// dev prints type errors only: the baseline is check's.
+				env.Baseline, env.WebFeatures = nil, ""
+				return checkLines(ctx, ls, env)
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{

@@ -45,11 +45,26 @@ func Read(name string) (File, error) {
 	return f, nil
 }
 
+// oldHeader opens the tsconfig.json that udone 0.4.0 wrote for the editor,
+// with "udone": {"tsconfig": true}: its paths point each import at types in
+// the cache, which are no aliases of the app.
+const oldHeader = "// Written by udone from package.json"
+
+// WrittenByUdone reports whether the app's tsconfig.json is one udone 0.4.0
+// wrote. Aliases leaves it out; whoever reads it says to delete it.
+func WrittenByUdone(appDir string) bool {
+	content, err := os.ReadFile(filepath.Join(appDir, "tsconfig.json"))
+	return err == nil && strings.HasPrefix(string(content), oldHeader)
+}
+
 // Aliases are the paths of the app's tsconfig.json, or of what it extends,
 // with every target made absolute: TypeScript takes them relative to the
 // baseUrl, or else to the file that has them. An app without the file, or
 // with one udone cannot read, has none; whoever reads it says what is wrong.
 func Aliases(appDir string) map[string][]string {
+	if WrittenByUdone(appDir) {
+		return nil
+	}
 	paths, _, base := aliases(filepath.Join(appDir, "tsconfig.json"), map[string]bool{})
 	for _, targets := range paths {
 		for i, target := range targets {

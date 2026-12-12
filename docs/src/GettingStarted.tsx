@@ -20,7 +20,10 @@ const app = `my-app/
     └── style.css`;
 
 const neovim = `vim.lsp.config("udonels", {
-  cmd = { "udonels" },
+  -- udonels takes the app's directory, where js.lock is.
+  cmd = function(dispatchers, config)
+    return vim.lsp.rpc.start({ "udonels", config.root_dir }, dispatchers)
+  end,
   filetypes = { "typescript", "typescriptreact", "javascript", "javascriptreact" },
   root_markers = { "js.lock" },
 })
@@ -144,17 +147,23 @@ export default function GettingStarted() {
         <code>node_modules</code> and no file of udone's for it, and the errors it shows are those{" "}
         <code>check</code> prints. udone downloads <code>udonels</code> beside itself the first
         time it checks types, so it is on your <code>PATH</code>; run <code>udone check</code>{" "}
-        once. Have your editor start <code>udonels</code> in the app's directory, the one with{" "}
-        <code>js.lock</code>. In Neovim:
+        once. Have your editor start <code>udonels</code> with the app's directory, the one with{" "}
+        <code>js.lock</code>; after <code>tidy</code> changes the packages, restart it. In
+        Neovim:
       </p>
       <div data-since="0.5.0">
         <CodeBlock code={neovim} label="init.lua" />
       </div>
       <p data-since="0.5.0">
         A <code>tsconfig.json</code> is yours to keep or not: udone reads its{" "}
-        <code>paths</code>, your aliases, and nothing else. Before 0.5.0, <code>tidy</code>{" "}
-        wrote <code>.udone/tsconfig.json</code> for the app's to extend; udone writes it no more,
-        so delete <code>.udone/</code> and the <code>"extends"</code>.
+        <code>paths</code>, your aliases, and nothing else.
+      </p>
+      <p data-since="0.4.0">
+        Before 0.5.0, with <code>"udone": {"{"}"tsconfig": true{"}"}</code> in{" "}
+        <code>package.json</code>, as the templates have it, udone wrote the app's{" "}
+        <code>tsconfig.json</code> itself, pointing each import at its types in the cache;{" "}
+        <code>tidy</code> wrote it, and <code>dev</code> kept it up to date. From 0.5.0, delete
+        that file and the field: udone says so when it finds the file.
       </p>
     </>
   );

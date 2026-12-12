@@ -42,3 +42,15 @@ func TestAliases(t *testing.T) {
 
 	assert.Equal(t, map[string][]string{"y": {filepath.ToSlash(filepath.Join(app, "b", "by"))}}, got)
 }
+
+// The tsconfig.json udone 0.4.0 wrote maps each import to types in the cache:
+// no aliases of the app.
+func TestAliases_WrittenByUdone(t *testing.T) {
+	app := t.TempDir()
+	content := "// Written by udone from package.json: set compilerOptions in \"udone\" there.\n" +
+		`{"compilerOptions":{"paths":{"react":["C:/cache/trees/abc/@types/react/index.d.ts"]}}}`
+	require.NoError(t, os.WriteFile(filepath.Join(app, "tsconfig.json"), []byte(content), 0o644))
+
+	assert.True(t, WrittenByUdone(app))
+	assert.Nil(t, Aliases(app))
+}

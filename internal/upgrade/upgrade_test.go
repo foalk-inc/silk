@@ -126,7 +126,7 @@ func TestRelease(t *testing.T) {
 	assert.Equal(t, "https://github.com/foalk-inc/udone/releases/download/v0.2.0", upgrade.Release("v0.2.0"))
 }
 
-func TestFetch(t *testing.T) {
+func TestDownload_Install(t *testing.T) {
 	tests := map[string]struct {
 		files   map[string]string
 		wantErr string
@@ -144,14 +144,15 @@ func TestFetch(t *testing.T) {
 			defer cancel()
 			file := filepath.Join(t.TempDir(), "udonels", "1.0.0", "udonels")
 
-			err := upgrade.Fetch(ctx, release(t, tt.files), "udonels-x", file)
+			binary, err := upgrade.Download(ctx, release(t, tt.files), "udonels-x")
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
-				assert.NoFileExists(t, file, "nothing that does not check")
+				assert.Nil(t, binary, "nothing that does not check")
 				return
 			}
 			require.NoError(t, err)
+			require.NoError(t, upgrade.Install(file, binary))
 			got, err := os.ReadFile(file)
 			require.NoError(t, err)
 			assert.Equal(t, "ls", string(got))

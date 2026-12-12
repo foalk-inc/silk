@@ -41,6 +41,16 @@ func TestCli_Check(t *testing.T) {
 	}
 }
 
+func TestCli_Version(t *testing.T) {
+	var out bytes.Buffer
+
+	exit, err := cli([]string{"version"}, strings.NewReader(""), &out)
+
+	require.NoError(t, err)
+	assert.Equal(t, 0, exit)
+	assert.Equal(t, "udonels dev\n", out.String(), "what udone compares with its own release")
+}
+
 func TestCli_Failures(t *testing.T) {
 	tests := map[string]struct {
 		args    []string
@@ -50,6 +60,7 @@ func TestCli_Failures(t *testing.T) {
 		"another command":   {args: []string{"lint"}, wantErr: `"lint" is neither a command nor the app's directory`},
 		"another env":       {args: []string{"check", "-env", "-"}, stdin: `{"version":99}`, wantErr: "version 99"},
 		"two directories":   {args: []string{"check", "a", "b"}, wantErr: "one directory at most"},
+		"an env file":       {args: []string{"check", "-env", "app.json"}, wantErr: `-env takes "-"`},
 		"baseline, no data": {args: []string{"check", "-env", "-"}, stdin: `{"version":1,"app":"/app","baseline":"widely"}`, wantErr: "udone did not fetch web-features"},
 	}
 	for name, tt := range tests {
