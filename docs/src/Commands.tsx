@@ -87,7 +87,7 @@ const flags = [
     name: "-check",
     value: "=false",
     body:
-      "dev only: check no types. Otherwise dev checks them as udone check does, when it starts and after each change, without making the page wait, and prints the type errors now whenever they change: up to 10, then how many more. The block printed last is the app's errors now.",
+      "dev only: check nothing. Otherwise dev checks the app as udone check does, when it starts and after each change, without making the page wait, and prints what it finds whenever it changes, headed check now: the type errors and, with \"udone\": {\"baseline\": ...} in package.json, the uses beyond the baseline; up to 10, then how many more. The block printed last is where the app stands.",
     since: "0.5.0",
   },
   { name: "-out", value: "dir", body: "build only: where it writes. Default: DIR/dist." },

@@ -54,12 +54,13 @@ type Options struct {
 	Declared npm.Manifest
 	CDN      string
 	Log      *slog.Logger
-	// Check type-checks the app, returning one line per error, as udone check
+	// Check checks the app as udone check does, returning one line per type
+	// error or use of a feature beyond the app's baseline, as udone check
 	// prints them. Serve calls it in the background when it starts and after a
-	// source changes, and prints the errors to Out when they change. Nil
-	// checks nothing.
+	// source changes, and prints the lines to Out when they change. Nil checks
+	// nothing.
 	Check func(ctx context.Context) ([]string, error)
-	Out   io.Writer // for the type errors
+	Out   io.Writer // for what Check finds
 }
 
 type styleCompiler interface {
@@ -217,13 +218,13 @@ func ask(asked chan struct{}) {
 	}
 }
 
-// maxTypeErrors is how many type errors dev prints; udone check prints all.
-const maxTypeErrors = 10
+// maxProblems is how many lines of check dev prints; udone check prints all.
+const maxProblems = 10
 
-// check type-checks the app whenever asked, until ctx is done, and prints
-// the type errors to out when they are not those it printed last: the block
-// printed last is the app's errors now. A failure to check is a warning,
-// given once until it changes.
+// check checks the app whenever asked, until ctx is done, and prints what it
+// finds to out when it is not what it printed last: the block printed last is
+// where the app stands now. A failure to check is a warning, given once until
+// it changes.
 func (s *server) check(ctx context.Context, check func(context.Context) ([]string, error), out io.Writer) {
 	var printed []string
 	var failed string
@@ -239,7 +240,7 @@ func (s *server) check(ctx context.Context, check func(context.Context) ([]strin
 		}
 		if err != nil {
 			if err.Error() != failed {
-				s.log.Warn("type check", "err", err)
+				s.log.Warn("check", "err", err)
 			}
 			failed = err.Error()
 			continue
@@ -248,24 +249,24 @@ func (s *server) check(ctx context.Context, check func(context.Context) ([]strin
 		if slices.Equal(lines, printed) {
 			continue
 		}
-		if _, err := io.WriteString(out, typeErrors(lines)); err != nil {
-			s.log.Debug("type check", "err", err) // not actionable: the terminal has gone
+		if _, err := io.WriteString(out, report(lines)); err != nil {
+			s.log.Debug("check", "err", err) // not actionable: the terminal has gone
 		}
 		printed = lines
 	}
 }
 
-// typeErrors is the block dev prints for the app's type errors now.
-func typeErrors(lines []string) string {
+// report is the block dev prints for what check finds now.
+func report(lines []string) string {
 	if len(lines) == 0 {
-		return "type errors now: none\n"
+		return "check now: none\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "type errors now: %d\n", len(lines))
-	for _, line := range lines[:min(len(lines), maxTypeErrors)] {
+	fmt.Fprintf(&b, "check now: %d\n", len(lines))
+	for _, line := range lines[:min(len(lines), maxProblems)] {
 		b.WriteString("  " + line + "\n")
 	}
-	if more := len(lines) - maxTypeErrors; more > 0 {
+	if more := len(lines) - maxProblems; more > 0 {
 		fmt.Fprintf(&b, "  and %d more; udone check lists them all\n", more)
 	}
 	return b.String()

@@ -133,10 +133,11 @@ export default function GettingStarted() {
       </p>
       <p data-since="0.5.0">
         <code>udone dev</code>{" "}
-        checks too, in the background, and prints the errors whenever they change, as{" "}
-        <code>type errors now: 2</code>{" "}
-        followed by the errors: the block printed last is where the app stands. The page never
-        waits for it. <code>-check=false</code> turns it off.
+        checks too, in the background, and prints what it finds whenever it changes, as{" "}
+        <code>check now: 2</code>{" "}
+        followed by the type errors and, with a baseline in <code>package.json</code>, the uses
+        beyond it: the block printed last is where the app stands. The page never waits for it.{" "}
+        <code>-check=false</code> turns it off.
       </p>
 
       <h2 data-since="0.4.0">Types in your editor</h2>

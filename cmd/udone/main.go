@@ -499,11 +499,11 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 		if err != nil {
 			return err
 		}
-		var checkTypes func(context.Context) ([]string, error)
+		var checkApp func(context.Context) ([]string, error)
 		if cfg.check {
 			// Found once: offline, dev warns once, not at every save.
 			findUdonels := sync.OnceValues(func() (string, error) { return udonels(ctx, cacheDir) })
-			checkTypes = func(ctx context.Context) ([]string, error) {
+			checkApp = func(ctx context.Context) ([]string, error) {
 				ls, err := findUdonels()
 				if err != nil {
 					return nil, err
@@ -512,15 +512,13 @@ func run(ctx context.Context, cfg config, log *slog.Logger) (err error) {
 				if err != nil {
 					return nil, err
 				}
-				// dev prints type errors only: the baseline is check's.
-				env.Baseline, env.WebFeatures = nil, ""
 				return checkLines(ctx, ls, env)
 			}
 		}
 		return dev.Serve(ctx, ln, dev.Options{
 			Compiler: development, Production: production, Styles: styles, Tailwind: pin, Fetcher: client, AppDir: appDir, CacheDir: cacheDir, PkgDir: pkgDir,
 			LockID: lockID, Packages: packages, Declared: declared, CDN: cfg.cdn, Log: log,
-			Check: checkTypes, Out: os.Stdout,
+			Check: checkApp, Out: os.Stdout,
 		})
 	}
 

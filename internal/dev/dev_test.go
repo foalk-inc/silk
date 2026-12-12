@@ -226,17 +226,17 @@ func TestServer_Check(t *testing.T) {
 			warnings int    // of the failures so far
 		}{
 			{name: "none at the start: nothing to say"},
-			{name: "one comes", lines: []string{"a.ts:1:1: x"}, printed: "type errors now: 1\n  a.ts:1:1: x\n"},
+			{name: "one comes", lines: []string{"a.ts:1:1: x"}, printed: "check now: 1\n  a.ts:1:1: x\n"},
 			{name: "the same again", lines: []string{"a.ts:1:1: x"}},
 			{
 				name: "another joins", lines: []string{"a.ts:1:1: x", "b.ts:2:1: y"},
-				printed: "type errors now: 2\n  a.ts:1:1: x\n  b.ts:2:1: y\n",
+				printed: "check now: 2\n  a.ts:1:1: x\n  b.ts:2:1: y\n",
 			},
 			{name: "a failure is a warning, and leaves the block", err: errors.New("boom"), warnings: 1},
 			{name: "the same failure again", err: errors.New("boom"), warnings: 1},
 			{name: "another failure", err: errors.New("bang"), warnings: 2},
 			{name: "after a failure, the same errors are not printed again", lines: []string{"a.ts:1:1: x", "b.ts:2:1: y"}, warnings: 2},
-			{name: "they go", printed: "type errors now: none\n", warnings: 2},
+			{name: "they go", printed: "check now: none\n", warnings: 2},
 			{name: "the first failure, once more, is new again", err: errors.New("boom"), warnings: 3},
 		}
 		next := make(chan int, 1) // the step the next check answers
@@ -292,8 +292,8 @@ func TestServer_Check_Stopping(t *testing.T) {
 	})
 }
 
-func TestTypeErrors(t *testing.T) {
-	many := make([]string, maxTypeErrors+2)
+func TestReport(t *testing.T) {
+	many := make([]string, maxProblems+2)
 	for i := range many {
 		many[i] = fmt.Sprintf("a.ts:%d:1: x", i+1)
 	}
@@ -301,20 +301,20 @@ func TestTypeErrors(t *testing.T) {
 		lines []string
 		want  string
 	}{
-		"none": {want: "type errors now: none\n"},
+		"none": {want: "check now: none\n"},
 		"as many as are printed": {
-			lines: many[:maxTypeErrors],
-			want:  "type errors now: 10\n  " + strings.Join(many[:maxTypeErrors], "\n  ") + "\n",
+			lines: many[:maxProblems],
+			want:  "check now: 10\n  " + strings.Join(many[:maxProblems], "\n  ") + "\n",
 		},
-		"some": {lines: []string{"a.ts:1:1: x", "b.ts:2:3: y"}, want: "type errors now: 2\n  a.ts:1:1: x\n  b.ts:2:3: y\n"},
+		"some": {lines: []string{"a.ts:1:1: x", "b.ts:2:3: y"}, want: "check now: 2\n  a.ts:1:1: x\n  b.ts:2:3: y\n"},
 		"more than are printed": {
 			lines: many,
-			want:  "type errors now: 12\n  " + strings.Join(many[:maxTypeErrors], "\n  ") + "\n  and 2 more; udone check lists them all\n",
+			want:  "check now: 12\n  " + strings.Join(many[:maxProblems], "\n  ") + "\n  and 2 more; udone check lists them all\n",
 		},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.want, typeErrors(tt.lines))
+			assert.Equal(t, tt.want, report(tt.lines))
 		})
 	}
 }
